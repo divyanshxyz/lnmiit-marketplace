@@ -11,9 +11,12 @@ let baseUrl: string;
 
 beforeAll(async () => {
   server = http.createServer(createApp());
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve()),
+  );
   const addr = server.address();
-  if (addr === null || typeof addr === "string") throw new Error("no port assigned");
+  if (addr === null || typeof addr === "string")
+    throw new Error("no port assigned");
   baseUrl = `http://127.0.0.1:${addr.port}`;
 });
 

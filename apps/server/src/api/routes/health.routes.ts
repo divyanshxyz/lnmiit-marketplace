@@ -12,7 +12,7 @@ healthRouter.get("/health", async (_req, res) => {
     await prisma.$queryRaw`SELECT 1`;
     dbConnected = true;
   } catch {
-    dbConnected = false;
+    // probe failed — dbConnected stays false
   }
 
   // SC1: Zod-validated environment config — validate what you send, too.

@@ -19,10 +19,14 @@ describe("healthResponseSchema", () => {
   });
 
   it("rejects a fixture missing ok", () => {
-    expect(() => healthResponseSchema.parse({ ...validFixture, ok: undefined })).toThrow();
+    expect(() =>
+      healthResponseSchema.parse({ ...validFixture, ok: undefined }),
+    ).toThrow();
   });
 
   it("rejects a fixture where port is a string", () => {
-    expect(() => healthResponseSchema.parse({ ...validFixture, port: "3000" })).toThrow();
+    expect(() =>
+      healthResponseSchema.parse({ ...validFixture, port: "3000" }),
+    ).toThrow();
   });
 });

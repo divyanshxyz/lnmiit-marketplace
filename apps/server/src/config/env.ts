@@ -4,7 +4,9 @@ import { z } from "zod";
 // Fail-fast at import: any process entry point that imports this module with an invalid
 // environment crashes at startup, not at first request.
 export const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.url(), // pooled -pooler host (runtime, adapter)
   DIRECT_URL: z.url(), // direct host (CLI/migrations via prisma.config.ts)

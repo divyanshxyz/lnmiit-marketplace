@@ -1,0 +1,6 @@
+node_modules/
+dist/
+apps/server/src/generated/
+.planning/
+.zcode/
+package-lock.json

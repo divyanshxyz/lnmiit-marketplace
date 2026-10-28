@@ -21,12 +21,16 @@ describe("errorResponseSchema", () => {
 
   it("rejects an unknown code string", () => {
     expect(() =>
-      errorResponseSchema.parse({ error: { code: "SOMETHING_ELSE", message: "x" } }),
+      errorResponseSchema.parse({
+        error: { code: "SOMETHING_ELSE", message: "x" },
+      }),
     ).toThrow();
   });
 
   it("rejects a body missing the error wrapper", () => {
-    expect(() => errorResponseSchema.parse({ code: "INTERNAL", message: "x" })).toThrow();
+    expect(() =>
+      errorResponseSchema.parse({ code: "INTERNAL", message: "x" }),
+    ).toThrow();
     expect(() => errorResponseSchema.parse({})).toThrow();
   });
 });
@@ -46,7 +50,9 @@ describe("echoRequestSchema", () => {
   });
 
   it("rejects a 281-char message", () => {
-    expect(() => echoRequestSchema.parse({ message: "x".repeat(281) })).toThrow();
+    expect(() =>
+      echoRequestSchema.parse({ message: "x".repeat(281) }),
+    ).toThrow();
   });
 
   it("rejects a non-string message", () => {

@@ -19,7 +19,9 @@ class ApiRequestError extends Error {
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const [error, setError] = useState<{ code: string; message: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -75,7 +77,11 @@ export function App() {
             <dt className="text-slate-400">port</dt>
             <dd>{health.port}</dd>
             <dt className="text-slate-400">db</dt>
-            <dd className={health.dbConnected ? "text-emerald-400" : "text-red-400"}>
+            <dd
+              className={
+                health.dbConnected ? "text-emerald-400" : "text-red-400"
+              }
+            >
               {health.dbConnected ? "connected" : "unreachable"}
             </dd>
           </dl>

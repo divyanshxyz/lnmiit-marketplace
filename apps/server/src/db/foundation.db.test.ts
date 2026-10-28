@@ -28,7 +28,10 @@ function createListing(): Promise<{ id: string }> {
 }
 
 beforeAll(async () => {
-  const user = await prisma.user.create({ data: { email }, select: { id: true } });
+  const user = await prisma.user.create({
+    data: { email },
+    select: { id: true },
+  });
   sellerId = user.id;
 });
 

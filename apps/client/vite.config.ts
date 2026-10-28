@@ -8,7 +8,11 @@ export default defineConfig({
     proxy: {
       "/api": { target: "http://localhost:3000", changeOrigin: true },
       // Wired now per D-07, consumed in Phase 5:
-      "/socket.io": { target: "ws://localhost:3000", ws: true, rewriteWsOrigin: true },
+      "/socket.io": {
+        target: "ws://localhost:3000",
+        ws: true,
+        rewriteWsOrigin: true,
+      },
     },
   },
 });

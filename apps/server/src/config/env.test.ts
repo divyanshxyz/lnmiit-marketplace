@@ -23,7 +23,7 @@ describe("envSchema", () => {
     expect(envSchema.safeParse(bad).success).toBe(false);
   });
 
-  it("coerces PORT \"3000\" to number 3000 and applies the CLIENT_URL default", () => {
+  it('coerces PORT "3000" to number 3000 and applies the CLIENT_URL default', () => {
     const parsed = envSchema.safeParse(baseFixture);
     expect(parsed.success).toBe(true);
     if (parsed.success) {

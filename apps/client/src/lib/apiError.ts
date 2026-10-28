@@ -10,7 +10,10 @@ export function parseApiError(
   try {
     const parsed = errorResponseSchema.safeParse(JSON.parse(bodyText));
     if (parsed.success) {
-      return { code: parsed.data.error.code, message: parsed.data.error.message };
+      return {
+        code: parsed.data.error.code,
+        message: parsed.data.error.message,
+      };
     }
   } catch {
     // Not JSON, or not the shared shape (e.g. an HTML error page) — fall through.

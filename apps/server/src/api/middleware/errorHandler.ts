@@ -41,7 +41,13 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (err instanceof ZodError) {
     // Invalid input: 422 with Zod's own field-level details (T-01-04 allows these —
     // they describe the request, never internals).
-    sendError(res, 422, "VALIDATION_ERROR", "Invalid input", z.treeifyError(err));
+    sendError(
+      res,
+      422,
+      "VALIDATION_ERROR",
+      "Invalid input",
+      z.treeifyError(err),
+    );
     return;
   }
 
@@ -74,6 +80,8 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     500,
     "INTERNAL",
     "Internal server error",
-    env.NODE_ENV === "development" ? { stack: err instanceof Error ? err.stack : String(err) } : undefined,
+    env.NODE_ENV === "development"
+      ? { stack: err instanceof Error ? err.stack : String(err) }
+      : undefined,
   );
 };
