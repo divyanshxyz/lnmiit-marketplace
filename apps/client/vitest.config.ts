@@ -4,6 +4,6 @@ export default defineProject({
   test: {
     name: "client",
     environment: "node",
-    include: ["src/**/*.test.tsx"],
+    include: ["src/**/*.test.tsx", "src/**/*.test.ts"],
   },
 });
