@@ -1,1 +1,12 @@
+# GSD planning artifacts — local-only by design (commit_docs: false)
 .planning/
+
+# Local environment — never commit secrets
+.env
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Generated Prisma client (prisma generate output, never committed)
+apps/server/src/generated/
