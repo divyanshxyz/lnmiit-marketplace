@@ -1,0 +1,73 @@
+// Prisma 7 schema. URLs live in prisma.config.ts (CLI/migrations: DIRECT host) and in the
+// runtime driver adapter (POOLED host) — never in this file; the v6-style `directUrl` is
+// removed in v7 and `url` here is not read by the runtime client at all.
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+enum ListingStatus {
+  AVAILABLE
+  RESERVED
+  SOLD
+  ARCHIVED
+}
+
+enum Condition {
+  NEW
+  LIKE_NEW
+  GOOD
+  FAIR
+}
+
+enum Hostel {
+  BH1
+  BH2
+  BH3
+  BH4
+  GH
+}
+
+enum UserRole {
+  STUDENT
+  ADMIN
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  displayName  String?
+  hostel       Hostel?
+  batch        Int?
+  role         UserRole  @default(STUDENT) // anti-retrofit: Phase 6 admin
+  tokenVersion Int       @default(0) // anti-retrofit: ban / logout-everywhere session kill
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  listings     Listing[]
+}
+
+model Listing {
+  id          String        @id @default(cuid())
+  sellerId    String
+  seller      User          @relation(fields: [sellerId], references: [id])
+  title       String
+  description String
+  category    String // PG enum lands in Phase 3 — settles Q2
+  price       Int // integer paise — never float
+  condition   Condition
+  negotiable  Boolean       @default(false)
+  hostel      Hostel
+  status      ListingStatus @default(AVAILABLE)
+  slug        String // uniqueness owned by the partial unique index in the init migration — Prisma cannot express WHERE predicates
+  expiresAt   DateTime? // WORK-02 auto-archive needs it; cheap now
+  deletedAt   DateTime? // tombstone pattern — hard deletes: never
+  createdAt   DateTime      @default(now()) // cursor-pagination key
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status, createdAt(sort: Desc)]) // default feed: status filter + keyset order
+  @@index([sellerId, createdAt(sort: Desc)]) // "more from this seller"
+}
