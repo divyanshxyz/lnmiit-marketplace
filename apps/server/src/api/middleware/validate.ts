@@ -13,6 +13,8 @@ export const validate =
       next(result.error);
       return;
     }
-    // Assign the parsed (coerced/stripped) data back onto the request.
+    // Assign the parsed (coerced/stripped) data back onto the request, then continue
+    // the chain — a middleware that neither responds nor calls next() hangs the request.
     Object.assign(req, { [source]: result.data });
+    next();
   };
