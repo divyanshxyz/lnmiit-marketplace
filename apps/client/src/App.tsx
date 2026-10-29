@@ -68,12 +68,24 @@ function AppShell({ children }: { children: ReactNode }) {
       <header className="bg-card border-border flex h-14 items-center justify-between border-b px-4">
         <span className="font-heading font-semibold">LNMIIT Marketplace</span>
         <div className="flex items-center gap-3">
-          <span
-            className="text-muted-foreground max-w-40 truncate text-sm"
-            title={user?.displayName ?? user?.email ?? ""}
+          {/* Chrome display-name affordance — the E6-sanctioned profile entry
+              point (02-UAT gap G-2-1 closure): visible chrome composition
+              unchanged, contract copy "Edit profile" carried in the accessible
+              name (suffixed with the displayed identity for WCAG 2.5.3). */}
+          <Button
+            variant="ghost"
+            type="button"
+            className="cursor-pointer"
+            onClick={() => navigate("/profile")}
+            aria-label={`Edit profile: ${user?.displayName ?? user?.email}`}
           >
-            {user?.displayName ?? user?.email}
-          </span>
+            <span
+              className="text-muted-foreground max-w-40 truncate text-sm"
+              title={user?.displayName ?? user?.email ?? ""}
+            >
+              {user?.displayName ?? user?.email}
+            </span>
+          </Button>
           <Badge>
             <BadgeCheck />
             Verified
