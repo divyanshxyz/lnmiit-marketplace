@@ -38,11 +38,23 @@ const requestOtpFormSchema = requestOtpSchema.extend({
 
 type RequestOtpForm = z.infer<typeof requestOtpFormSchema>;
 
+interface RouterState {
+  email?: string;
+  sessionEnded?: boolean;
+  signedOutEverywhere?: boolean;
+}
+
+// Copywriting Contract rows for the recovery paths (Task 3 behaviors).
+const SESSION_ENDED_COPY =
+  "Your session ended. Sign in again with your @lnmiit.ac.in email.";
+const SIGNED_OUT_EVERYWHERE_COPY = "You have been signed out on all devices.";
+
 // E2 (UI-SPEC): centered Card max-w-sm, campus email Field, "Send code" CTA.
 // The success response's non-enumerable copy rides router state into the OTP screen.
 export function RequestOtpScreen() {
   const navigate = useNavigate();
   const location = useLocation();
+  const routerState = (location.state ?? {}) as RouterState;
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -51,7 +63,7 @@ export function RequestOtpScreen() {
   } = useForm<RequestOtpForm>({
     resolver: zodResolver(requestOtpFormSchema),
     mode: "onTouched",
-    defaultValues: { email: location.state?.email ?? "" },
+    defaultValues: { email: routerState.email ?? "" },
   });
 
   const onSubmit = handleSubmit(async (values) => {
@@ -90,6 +102,16 @@ export function RequestOtpScreen() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          {routerState.sessionEnded && (
+            <Alert>
+              <AlertDescription>{SESSION_ENDED_COPY}</AlertDescription>
+            </Alert>
+          )}
+          {routerState.signedOutEverywhere && (
+            <Alert>
+              <AlertDescription>{SIGNED_OUT_EVERYWHERE_COPY}</AlertDescription>
+            </Alert>
+          )}
           {formError && (
             <Alert variant="destructive">
               <AlertDescription>{formError}</AlertDescription>

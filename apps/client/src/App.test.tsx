@@ -1,15 +1,79 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { useSession } from "./stores/session";
 
-// Render smoke (SC3 client side): no jsdom needed — server-render the component and
-// assert the boot splash (02-05: App is the routed shell; while the initial session
-// check is in flight it renders the full-screen Skeleton splash, never a logged-out
-// UI). The import itself proves @lnm/shared resolves from the client workspace; any
-// resolution error throws before the assertion.
+// Render smoke (SC3 client side) + the 02-05 Task 3 chrome behavior: server-render
+// the loading splash, and prove the header's "Log out" (AUTH-03: from any page, no
+// confirmation) calls the logout endpoint and lands anonymous on the request screen.
+// The imports prove @lnm/shared resolves from the client workspace.
+
+const AUTHED_PAYLOAD = {
+  user: {
+    id: "u1",
+    email: "student@lnmiit.ac.in",
+    displayName: "Test Student",
+    hostel: "BH1",
+    batch: 2023,
+  },
+  profileComplete: true,
+};
+
+function jsonRes(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  useSession.setState({ status: "loading", user: null });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe("App", () => {
   it("renders the boot splash and resolves @lnm/shared imports", () => {
     const html = renderToString(<App />);
     expect(html).toContain('data-slot="skeleton"');
+  });
+
+  it("chrome Log out calls the logout endpoint and lands anonymous on /auth", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      if (path === "/api/auth/logout") {
+        return jsonRes({ message: "Logged out." });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    // Boot resolves -> chrome shows display name + Log out.
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    expect(screen.getByText("Test Student")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+    await waitFor(() => expect(useSession.getState().status).toBe("anonymous"));
+    expect(
+      fetchMock.mock.calls.some(([i]) => String(i) === "/api/auth/logout"),
+    ).toBe(true);
+    // The single-device logout needs NO confirmation — the request screen mounts.
+    expect(
+      await screen.findByText("Sign in to LNMIIT Marketplace"),
+    ).toBeTruthy();
   });
 });

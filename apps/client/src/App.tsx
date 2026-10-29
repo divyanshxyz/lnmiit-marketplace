@@ -1,11 +1,15 @@
 import { healthResponseSchema, type HealthResponse } from "@lnm/shared";
-import { useEffect, useState } from "react";
-import { Route, Routes } from "react-router-dom";
+import { BadgeCheck } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Route, Routes, useNavigate } from "react-router-dom";
 import { CompleteProfileScreen } from "./auth/CompleteProfileScreen";
+import { ProfileScreen } from "./auth/ProfileScreen";
 import { RequestOtpScreen } from "./auth/RequestOtpScreen";
 import { RequireAuth, Splash } from "./auth/RequireAuth";
 import { VerifyOtpScreen } from "./auth/VerifyOtpScreen";
-import { apiFetch } from "./lib/apiFetch";
+import { Badge } from "./badge";
+import { Button } from "./button";
+import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
 import { useSession } from "./stores/session";
 
@@ -37,11 +41,58 @@ function useSessionBootstrap() {
   }, []);
 }
 
+// App chrome (UI-SPEC): h-14 top bar (bg-card, border-b border-border) — app name
+// left; display name (truncated, full value in title), Verified badge, ghost
+// "Log out" (AUTH-03: available from any page, no confirmation for single-device).
+function AppShell({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
+  const user = useSession((s) => s.user);
+
+  async function logout() {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+      useSession.getState().setAnonymous();
+      navigate("/auth", { replace: true });
+    } catch (err) {
+      // SessionEndedError: the wrapper already set anonymous — land on the
+      // request screen with the session-ended Alert (auth-error-recovery row).
+      navigate("/auth", {
+        state: { sessionEnded: err instanceof SessionEndedError },
+        replace: true,
+      });
+    }
+  }
+
+  return (
+    <div className="bg-background text-foreground min-h-screen">
+      <header className="bg-card border-border flex h-14 items-center justify-between border-b px-4">
+        <span className="font-heading font-semibold">LNMIIT Marketplace</span>
+        <div className="flex items-center gap-3">
+          <span
+            className="text-muted-foreground max-w-40 truncate text-sm"
+            title={user?.displayName ?? user?.email ?? ""}
+          >
+            {user?.displayName ?? user?.email}
+          </span>
+          <Badge>
+            <BadgeCheck />
+            Verified
+          </Badge>
+          <Button variant="ghost" onClick={logout}>
+            Log out
+          </Button>
+        </div>
+      </header>
+      {children}
+    </div>
+  );
+}
+
 // Minimal signed-in landing this phase (Phase 3 builds the real marketplace shell).
 function Landing() {
   const user = useSession((s) => s.user);
   return (
-    <main className="bg-background text-foreground flex min-h-screen items-center justify-center">
+    <main className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-6">
       <p className="text-muted-foreground text-sm">
         Signed in{user?.displayName ? ` as ${user.displayName}` : ""} — the
         marketplace arrives in Phase 3.
@@ -143,7 +194,19 @@ export function App() {
         path="/"
         element={
           <RequireAuth>
-            <Landing />
+            <AppShell>
+              <Landing />
+            </AppShell>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <RequireAuth>
+            <AppShell>
+              <ProfileScreen />
+            </AppShell>
           </RequireAuth>
         }
       />
@@ -151,7 +214,9 @@ export function App() {
         path="*"
         element={
           <RequireAuth>
-            <Landing />
+            <AppShell>
+              <Landing />
+            </AppShell>
           </RequireAuth>
         }
       />

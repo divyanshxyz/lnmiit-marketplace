@@ -10,6 +10,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { ProfileScreen } from "./ProfileScreen";
 import { RequireAuth } from "./RequireAuth";
 import { RequestOtpScreen } from "./RequestOtpScreen";
 import { VerifyOtpScreen } from "./VerifyOtpScreen";
@@ -177,5 +178,179 @@ describe("apiFetch single-flight refresh", () => {
     expect(b.status).toBe(200);
     expect(refreshCalls).toBe(1);
     expect(recordsCalls).toBe(4); // 2 initial 401s + 2 successful replays
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 02-05 Task 3: profile display/edit, badges, and the logout behaviors.
+// ---------------------------------------------------------------------------
+
+const PROFILE_USER = {
+  id: "u2",
+  email: "student@lnmiit.ac.in",
+  displayName: "Test Student",
+  hostel: "BH1" as const,
+  batch: 2023,
+};
+
+function jsonRes(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function renderProfile() {
+  return render(
+    <MemoryRouter>
+      <ProfileScreen />
+    </MemoryRouter>,
+  );
+}
+
+describe("ProfileScreen badges (E5)", () => {
+  it("renders Verified/hostel/batch in fixed order, batch as 2023-27 format", () => {
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const { container } = renderProfile();
+    const badges = Array.from(
+      container.querySelectorAll('[data-slot="badge"]'),
+    ).map((b) => b.textContent);
+    expect(badges).toEqual(["Verified", "BH1", "2023–27"]);
+  });
+
+  it("omits a badge whose backing field is null — no placeholder chip", () => {
+    useSession.setState({
+      status: "authenticated",
+      user: { ...PROFILE_USER, batch: null, hostel: null },
+    });
+    const { container } = renderProfile();
+    const badges = Array.from(
+      container.querySelectorAll('[data-slot="badge"]'),
+    ).map((b) => b.textContent);
+    expect(badges).toEqual(["Verified"]);
+    expect(container.textContent).not.toContain("Select your");
+  });
+
+  it("wraps the badge row via flex-wrap", () => {
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const { container } = renderProfile();
+    expect(
+      container.querySelector(".flex-wrap.items-center.gap-2"),
+    ).not.toBeNull();
+  });
+});
+
+describe("ProfileScreen edit form", () => {
+  it("prefills current values and Discard returns to the read card", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const user = userEvent.setup();
+    const { container } = renderProfile();
+    await user.click(screen.getByRole("button", { name: "Edit profile" }));
+    const nameInput = screen.getByLabelText("Display name") as HTMLInputElement;
+    expect(nameInput.value).toBe("Test Student");
+    expect(screen.getByText("BH1")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('[data-slot="badge"]').length).toBe(3);
+  });
+
+  it("saves changes through PUT /api/users/me and returns to the read card", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/users/me") {
+        return jsonRes({
+          user: { ...PROFILE_USER, displayName: "New Name" },
+          profileComplete: true,
+        });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const user = userEvent.setup();
+    renderProfile();
+    await user.click(screen.getByRole("button", { name: "Edit profile" }));
+    await user.clear(screen.getByLabelText("Display name"));
+    await user.type(screen.getByLabelText("Display name"), "New Name");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(useSession.getState().user?.displayName).toBe("New Name"),
+    );
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/users/me");
+    expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy();
+  });
+});
+
+describe("ProfileScreen logout everywhere (D-03)", () => {
+  it("requires the confirm step before calling the endpoint", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
+      jsonRes({ message: "Logged out everywhere." }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const user = userEvent.setup();
+    renderProfile();
+    await user.click(
+      screen.getByRole("button", { name: "Log out everywhere" }),
+    );
+    // The dialog must be up BEFORE any network call happens.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Log out everywhere?")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This signs you out on every device. You'll need to request a new email code to sign in again.",
+      ),
+    ).toBeTruthy();
+    // The dialog's confirm button is the SECOND "Log out everywhere" button.
+    const confirms = screen.getAllByRole("button", {
+      name: "Log out everywhere",
+    });
+    await user.click(confirms[confirms.length - 1]!);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0]?.[0] ?? "")).toBe(
+      "/api/auth/logout-all",
+    );
+    expect(useSession.getState().status).toBe("anonymous");
+  });
+});
+
+describe("session-ended recovery (E7)", () => {
+  it("mounts the session-ended Alert on the request screen via router state", () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/auth",
+            state: { sessionEnded: true },
+          },
+        ]}
+      >
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByText(
+        "Your session ended. Sign in again with your @lnmiit.ac.in email.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("mounts the neutral signed-out-everywhere notice after logout-all", () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/auth",
+            state: { signedOutEverywhere: true },
+          },
+        ]}
+      >
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByText("You have been signed out on all devices."),
+    ).toBeTruthy();
   });
 });
