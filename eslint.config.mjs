@@ -24,6 +24,21 @@ export default defineConfig([
   js.configs.recommended,
   ...tseslint.configs.recommended,
 
+  // D-05: the phase's fetch-test mocks legitimately receive arguments their
+  // implementations ignore — the tests assert via the mock's recorded calls
+  // (e.g. apps/client/src/auth/auth.screens.test.tsx:311 reads
+  // fetchMock.mock.calls[0]?.[0]). An underscore prefix already marks those
+  // args as intentionally unused, so the config honors that convention
+  // instead of failing the lint gate.
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_" },
+      ],
+    },
+  },
+
   // Server-side packages run in Node.
   {
     files: ["packages/shared/**/*.ts", "apps/server/**/*.ts"],
