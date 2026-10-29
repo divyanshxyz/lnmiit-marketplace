@@ -15,6 +15,15 @@ vi.mock("../../workers/queues", () => ({
   mailQueue: { add: vi.fn().mockResolvedValue(undefined) },
 }));
 
+// Route tests all arrive from one loopback IP, so the real per-IP send windows
+// (30/hour) exhaust across repeated runs within the hour. The real Upstash windows
+// are exercised with unique per-call fake IPs in otp.service.test.ts; here the
+// limiter seam is stubbed so route-level wire shapes stay deterministic.
+vi.mock("../../api/middleware/rateLimit", () => ({
+  limitOtpSend: vi.fn().mockResolvedValue(undefined),
+  limitOtpVerify: vi.fn().mockResolvedValue(undefined),
+}));
+
 // Route-level AUTH-01 tests over real HTTP (supertest, echo.routes.test.ts harness
 // shape). Hits the real service stack: Neon (OtpCode rows), the 02-02 mail queue, and
 // the real Upstash REST rate-limit windows with collision-proof unique per-test emails
@@ -118,11 +127,11 @@ describe("POST /api/auth/verify-otp", () => {
     const expiredEmail = addEmail(
       `route-verify-expired-${suffix}@lnmiit.ac.in`,
     );
-    const { sha256 } = await import("node:crypto");
+    const { createHash } = await import("node:crypto");
     await prisma.otpCode.create({
       data: {
         email: expiredEmail,
-        codeHash: sha256("222222"),
+        codeHash: createHash("sha256").update("222222").digest("hex"),
         expiresAt: new Date(Date.now() - 1000),
       },
     });

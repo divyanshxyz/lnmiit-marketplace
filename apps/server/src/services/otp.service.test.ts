@@ -207,13 +207,15 @@ describe("verifyOtp", () => {
     // First verify creates the user.
     await requestOtp(email, fakeIp());
     await verifyOtp(email, lastOtpCodeFor(email), fakeIp());
-    // Second cycle via a directly-seeded (backdated, cooldown-clear) code.
+    // Second cycle via a directly-seeded code. Its createdAt is nudged 1s into the
+    // future so latestOtpFor (createdAt desc) picks it over the just-consumed first
+    // row — verifyOtp must always operate on the LATEST code for the email.
     await prisma.otpCode.create({
       data: {
         email,
         codeHash: sha256("444444"),
         expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-        createdAt: new Date(Date.now() - 2 * 60 * 1000),
+        createdAt: new Date(Date.now() + 1000),
       },
       select: { id: true },
     });

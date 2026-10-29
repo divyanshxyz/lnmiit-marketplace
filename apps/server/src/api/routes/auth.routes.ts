@@ -1,5 +1,10 @@
 import { Router } from "express";
-import { requestOtpResponseSchema, requestOtpSchema } from "@lnm/shared";
+import {
+  requestOtpResponseSchema,
+  requestOtpSchema,
+  sessionResponseSchema,
+  verifyOtpSchema,
+} from "@lnm/shared";
 import { validate } from "../middleware/validate";
 import * as otpService from "../../services/otp.service";
 
@@ -18,5 +23,20 @@ authRouter.post(
       req.ip ?? "",
     );
     res.json(requestOtpResponseSchema.parse({ message }));
+  },
+);
+
+// No cookies this plan — 02-04 extends this same handler to issue the first session
+// family and set cookies (the service already returns exactly the data it needs).
+authRouter.post(
+  "/verify-otp",
+  validate(verifyOtpSchema, "body"),
+  async (req, res) => {
+    const { user, profileComplete } = await otpService.verifyOtp(
+      req.body.email,
+      req.body.code,
+      req.ip ?? "",
+    );
+    res.json(sessionResponseSchema.parse({ user, profileComplete }));
   },
 );
