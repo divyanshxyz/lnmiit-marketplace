@@ -20,7 +20,7 @@ import * as tokenService from "../../services/token.service";
 export const authRouter = Router();
 
 /** Project a DB user row onto the shared session surface (no role/token internals). */
-function toSessionUser(user: {
+export function toSessionUser(user: {
   id: string;
   email: string;
   displayName: string | null;
@@ -36,7 +36,7 @@ function toSessionUser(user: {
   });
 }
 
-function profileCompleteFor(user: {
+export function profileCompleteFor(user: {
   displayName: string | null;
   hostel: string | null;
   batch: number | null;

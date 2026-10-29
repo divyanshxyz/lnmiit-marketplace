@@ -3,6 +3,7 @@ import cookieParser from "cookie-parser";
 import { echoRouter } from "./api/routes/echo.routes";
 import { healthRouter } from "./api/routes/health.routes";
 import { authRouter } from "./api/routes/auth.routes";
+import { usersRouter } from "./api/routes/users.routes";
 import { errorHandler } from "./api/middleware/errorHandler";
 
 export function createApp() {
@@ -13,6 +14,8 @@ export function createApp() {
   app.use("/api", healthRouter);
   app.use("/api", echoRouter);
   app.use("/api/auth", authRouter);
+  // AUTH-04 (02-05): profile completion/edit — every route carries requireAuth.
+  app.use("/api/users", usersRouter);
   // Phase 2: requireAuth middleware slots in here.
   // Registration order is the contract: errorHandler is LAST — Express forwards every
   // thrown/rejected error here. Anything registered after it in later phases is a bug.
