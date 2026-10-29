@@ -45,4 +45,16 @@ export default defineConfig([
     plugins: { "react-refresh": reactRefresh },
     rules: { "react-refresh/only-export-components": "warn" },
   },
+
+  // Vendored shadcn/ui registry components (base-nova style, flat in client
+  // src/ per shadcn 4.x layout). They export variant constants
+  // (buttonVariants, badgeVariants, …) by design, so the component-only
+  // export rule does not apply. Extend the brace list when `npx shadcn add`
+  // introduces new components in later phases.
+  {
+    files: [
+      "apps/client/src/{alert,badge,button,card,field,input-otp,input,label,select,separator,skeleton}.tsx",
+    ],
+    rules: { "react-refresh/only-export-components": "off" },
+  },
 ]);
