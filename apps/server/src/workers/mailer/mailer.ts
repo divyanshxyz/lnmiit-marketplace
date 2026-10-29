@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { envSchema } from "../../config/env";
 
 import { createConsoleMailer } from "./console.mailer";
+import { createGmailMailer } from "./gmail.mailer";
 
 // The Mailer port (D-01/D-02 seam): every transactional email in the product's lifetime
 // goes through this interface, so swapping the Gmail transport for Resend later is a
@@ -49,16 +50,5 @@ export function resolveMailer(env: Env): Mailer {
   return createConsoleMailer();
 }
 
-// Seam stub — the real factory is implemented in Task 3 (gmail.mailer.ts, Pattern 4:
-// smtp.gmail.com:465, secure true, app-password auth) and replaces this declaration
-// without changing resolveMailer's resolution rule. The console branch keeps every
-// dev/test flow unblocked until the D-01 gate resolves.
-function createGmailMailer(): Mailer {
-  return {
-    async send() {
-      throw new Error(
-        "MAIL: gmail transport is wired in 02-02 Task 3 — console transport covers dev until then (D-02)",
-      );
-    },
-  };
-}
+// Seam filled (Task 3): the real factory per Pattern 4 (smtp.gmail.com:465, secure true,
+// app-password auth). resolveMailer's resolution rule is unchanged from Task 1.

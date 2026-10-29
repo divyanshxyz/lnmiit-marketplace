@@ -4,6 +4,7 @@ import type { Worker } from "bullmq";
 
 import { createApp } from "./app";
 import { env } from "./config/env";
+import { redis } from "./config/redis";
 import { prisma } from "./lib/prisma";
 import { startMailWorker } from "./workers/mail.worker";
 import type { MailJob } from "./workers/mail.types";
