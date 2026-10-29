@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "../lib/prisma";
-import { generateOtp, requestOtp, sha256 } from "./otp.service";
+import { generateOtp, requestOtp, sha256, verifyOtp } from "./otp.service";
 import { limitOtpSend, limitOtpVerify } from "../api/middleware/rateLimit";
 import { AppError } from "../api/middleware/appError";
+import { mailQueue } from "../workers/queues";
 
 // The real shared "mail" queue on Upstash belongs to mail.worker.test.ts's integration
 // suite — a worker there consumes EVERY pending job on the queue, so enqueuing real
@@ -32,9 +33,22 @@ const fakeIp = () =>
   `10.${Math.floor(Math.random() * 250) + 1}.${Math.floor(Math.random() * 250) + 1}.${Math.floor(Math.random() * 250) + 1}`;
 
 afterAll(async () => {
+  // Child-first cleanup (foundation.db.test.ts discipline): OtpCode rows reference
+  // Users; verifyOtp tests create User rows.
   await prisma.otpCode.deleteMany({ where: { email: { in: usedEmails } } });
+  await prisma.user.deleteMany({ where: { email: { in: usedEmails } } });
   await prisma.$disconnect();
 });
+
+/** The plaintext code the service handed to the (stubbed) producer for this email. */
+function lastOtpCodeFor(email: string): string {
+  const call = vi
+    .mocked(mailQueue.add)
+    .mock.calls.reverse()
+    .find(([, payload]) => payload.to === email);
+  if (!call) throw new Error(`no enqueued OTP for ${email}`);
+  return call[1].code;
+}
 
 describe("generateOtp", () => {
   it("returns a zero-padded 6-digit raw code and its 64-hex SHA-256 hash", () => {
@@ -123,5 +137,98 @@ describe("rate-limit windows (real Upstash REST)", () => {
 
   it("AppError is what the limiter throws (the errorHandler's typed target)", () => {
     expect(new AppError(429, "RATE_LIMITED", "x")).toBeInstanceOf(AppError);
+  });
+});
+
+describe("verifyOtp", () => {
+  it("consumes the code and upserts the User on the correct code within TTL (Test 1)", async () => {
+    const email = testEmail("verify-ok");
+    await requestOtp(email, fakeIp());
+    const code = lastOtpCodeFor(email);
+    const result = await verifyOtp(email, code, fakeIp());
+    expect(result.profileComplete).toBe(false); // fresh user: profile fields all null
+    expect(result.user.email).toBe(email);
+    const row = await prisma.otpCode.findFirst({
+      where: { email },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(row?.consumedAt).not.toBeNull();
+    const users = await prisma.user.findMany({ where: { email } });
+    expect(users).toHaveLength(1);
+    expect(result.user.id).toBe(users[0]!.id);
+  });
+
+  it("wrong code increments attempts; after 5 failures the code is dead and the 6th attempt still returns the same 401 (Test 2)", async () => {
+    const email = testEmail("attempts");
+    await requestOtp(email, fakeIp());
+    const code = lastOtpCodeFor(email);
+    const wrong = code === "000000" ? "000001" : "000000";
+    for (let i = 0; i < 5; i += 1) {
+      await expect(verifyOtp(email, wrong, fakeIp())).rejects.toMatchObject({
+        status: 401,
+        code: "INVALID_OTP",
+      });
+    }
+    const row = await prisma.otpCode.findFirst({
+      where: { email },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(row?.attempts).toBe(5);
+    // The correct code is now invalid too — same generic 401, never a distinction.
+    await expect(verifyOtp(email, code, fakeIp())).rejects.toMatchObject({
+      status: 401,
+      code: "INVALID_OTP",
+    });
+  });
+
+  it("expired code and never-requested address both return the generic 401 (Test 3)", async () => {
+    const email = testEmail("expired");
+    await prisma.otpCode.create({
+      data: {
+        email,
+        codeHash: sha256("222222"),
+        expiresAt: new Date(Date.now() - 1000), // already expired
+      },
+      select: { id: true },
+    });
+    await expect(verifyOtp(email, "222222", fakeIp())).rejects.toMatchObject({
+      status: 401,
+      code: "INVALID_OTP",
+    });
+    const never = testEmail("never-requested");
+    await expect(verifyOtp(never, "333333", fakeIp())).rejects.toMatchObject({
+      status: 401,
+      code: "INVALID_OTP",
+    });
+  });
+
+  it("repeat verify on an address that already has a User upserts — no duplicate row, same id (Test 6)", async () => {
+    const email = testEmail("upsert");
+    // First verify creates the user.
+    await requestOtp(email, fakeIp());
+    await verifyOtp(email, lastOtpCodeFor(email), fakeIp());
+    // Second cycle via a directly-seeded (backdated, cooldown-clear) code.
+    await prisma.otpCode.create({
+      data: {
+        email,
+        codeHash: sha256("444444"),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        createdAt: new Date(Date.now() - 2 * 60 * 1000),
+      },
+      select: { id: true },
+    });
+    const second = await verifyOtp(email, "444444", fakeIp());
+    const users = await prisma.user.findMany({ where: { email } });
+    expect(users).toHaveLength(1);
+    expect(second.user.id).toBe(users[0]!.id);
+  });
+
+  it("rejects non-campus addresses with 422 INVALID_EMAIL_DOMAIN (defense-in-depth)", async () => {
+    await expect(
+      verifyOtp("student@gmail.com", "123456", fakeIp()),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "INVALID_EMAIL_DOMAIN",
+    });
   });
 });

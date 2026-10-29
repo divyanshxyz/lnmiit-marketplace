@@ -1,8 +1,13 @@
 import request from "supertest";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { errorResponseSchema, requestOtpResponseSchema } from "@lnm/shared";
+import {
+  errorResponseSchema,
+  requestOtpResponseSchema,
+  sessionResponseSchema,
+} from "@lnm/shared";
 import { createApp } from "../../app";
 import { prisma } from "../../lib/prisma";
+import { mailQueue } from "../../workers/queues";
 
 // Same isolation rule as otp.service.test.ts: the real shared "mail" queue is owned by
 // the worker integration suite — stub the producer seam here.
@@ -19,6 +24,21 @@ const app = createApp();
 const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const campusEmail = `route-test-${suffix}@lnmiit.ac.in`;
 const otherCampusEmail = `route-test-other-${suffix}@lnmiit.ac.in`;
+const usedEmails = [campusEmail, otherCampusEmail];
+const addEmail = (email: string) => {
+  if (!usedEmails.includes(email)) usedEmails.push(email);
+  return email;
+};
+
+/** The plaintext code the service handed to the (stubbed) producer for this email. */
+function lastOtpCodeFor(email: string): string {
+  const call = vi
+    .mocked(mailQueue.add)
+    .mock.calls.reverse()
+    .find(([, payload]) => payload.to === email);
+  if (!call) throw new Error(`no enqueued OTP for ${email}`);
+  return call[1].code;
+}
 
 // The exact UI-SPEC success copy (email is the caller's own input — it reveals
 // nothing about registration status).
@@ -26,9 +46,9 @@ const template = (email: string) =>
   `If ${email} is an @lnmiit.ac.in address, a 6-digit code is on its way. It expires in 10 minutes.`;
 
 afterAll(async () => {
-  await prisma.otpCode.deleteMany({
-    where: { email: { in: [campusEmail, otherCampusEmail] } },
-  });
+  // Child-first cleanup: OtpCode rows reference Users.
+  await prisma.otpCode.deleteMany({ where: { email: { in: usedEmails } } });
+  await prisma.user.deleteMany({ where: { email: { in: usedEmails } } });
   await prisma.$disconnect();
 });
 
@@ -62,6 +82,91 @@ describe("POST /api/auth/request-otp", () => {
     expect(body.message).toBe(template(otherCampusEmail));
     expect(body.message.replaceAll(otherCampusEmail, "<email>")).toBe(
       template(campusEmail).replaceAll(campusEmail, "<email>"),
+    );
+  });
+});
+
+describe("POST /api/auth/verify-otp", () => {
+  it("returns 200 with the shared session shape and consumes the code on the correct OTP (Test 1)", async () => {
+    const email = addEmail(`route-verify-ok-${suffix}@lnmiit.ac.in`);
+    await request(app).post("/api/auth/request-otp").send({ email });
+    const code = lastOtpCodeFor(email);
+    const res = await request(app)
+      .post("/api/auth/verify-otp")
+      .send({ email, code });
+    expect(res.status).toBe(200);
+    const body = sessionResponseSchema.parse(res.body);
+    expect(body.user.email).toBe(email);
+    expect(body.profileComplete).toBe(false);
+    const row = await prisma.otpCode.findFirst({
+      where: { email },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(row?.consumedAt).not.toBeNull();
+  });
+
+  it("wrong, expired, and never-requested all return the field-for-field identical 401 body (Test 4)", async () => {
+    // wrong code (a real, unconsumed row exists)
+    const wrongEmail = addEmail(`route-verify-wrong-${suffix}@lnmiit.ac.in`);
+    await request(app)
+      .post("/api/auth/request-otp")
+      .send({ email: wrongEmail });
+    const wrongRes = await request(app)
+      .post("/api/auth/verify-otp")
+      .send({ email: wrongEmail, code: "000000" });
+    // expired code (seeded directly, already past TTL)
+    const expiredEmail = addEmail(
+      `route-verify-expired-${suffix}@lnmiit.ac.in`,
+    );
+    const { sha256 } = await import("node:crypto");
+    await prisma.otpCode.create({
+      data: {
+        email: expiredEmail,
+        codeHash: sha256("222222"),
+        expiresAt: new Date(Date.now() - 1000),
+      },
+    });
+    const expiredRes = await request(app)
+      .post("/api/auth/verify-otp")
+      .send({ email: expiredEmail, code: "222222" });
+    // never-requested address
+    const neverEmail = addEmail(`route-verify-never-${suffix}@lnmiit.ac.in`);
+    const neverRes = await request(app)
+      .post("/api/auth/verify-otp")
+      .send({ email: neverEmail, code: "333333" });
+
+    for (const res of [wrongRes, expiredRes, neverRes]) {
+      expect(res.status).toBe(401);
+    }
+    // Field-for-field identical through the shared error contract.
+    const bodies = [wrongRes, expiredRes, neverRes].map((r) =>
+      errorResponseSchema.parse(r.body),
+    );
+    expect(bodies[0]).toEqual(bodies[1]);
+    expect(bodies[1]).toEqual(bodies[2]);
+    expect(bodies[0].error.code).toBe("INVALID_OTP");
+  });
+
+  it("request-otp success copy is byte-identical for an address with a User row vs one that never will (Test 5)", async () => {
+    const withUser = addEmail(`route-enum-with-user-${suffix}@lnmiit.ac.in`);
+    const withoutUser = addEmail(`route-enum-no-user-${suffix}@lnmiit.ac.in`);
+    await prisma.user.create({ data: { email: withUser } }); // registered directly
+    const resA = await request(app)
+      .post("/api/auth/request-otp")
+      .send({ email: withUser });
+    const resB = await request(app)
+      .post("/api/auth/request-otp")
+      .send({ email: withoutUser });
+    expect(resA.status).toBe(200);
+    expect(resB.status).toBe(200);
+    // The copy interpolates the caller-supplied email (UI-SPEC), so byte-identity is
+    // asserted with each body's own email normalized out — what must not vary is
+    // anything the SERVER knows about registration status.
+    const norm = (text: string, email: string) =>
+      text.replaceAll(email, "<email>");
+    expect(norm(resA.text, withUser)).toBe(norm(resB.text, withoutUser));
+    expect(norm(resA.text, withUser)).toBe(
+      norm(JSON.stringify({ message: template(withUser) }), withUser),
     );
   });
 });
