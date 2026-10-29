@@ -36,6 +36,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Cleanup guard (01-REVIEW CRITICAL CR-01): a failed beforeAll leaves sellerId
+  // unset — Prisma deleteMany ignores `undefined` filters, so an unguarded cleanup
+  // here would wipe every User+Listing row on the shared Neon dev branch.
+  if (!sellerId) return;
   await prisma.listing.deleteMany({ where: { sellerId } });
   await prisma.user.deleteMany({ where: { id: sellerId } });
   await prisma.$disconnect();

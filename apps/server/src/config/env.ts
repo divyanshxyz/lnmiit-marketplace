@@ -11,6 +11,18 @@ export const envSchema = z.object({
   DATABASE_URL: z.url(), // pooled -pooler host (runtime, adapter)
   DIRECT_URL: z.url(), // direct host (CLI/migrations via prisma.config.ts)
   CLIENT_URL: z.url().default("http://localhost:5173"),
+  REDIS_URL: z.url(), // Upstash TCP rediss:// endpoint — the ONE ioredis connection BullMQ shares (config/redis.ts)
+  UPSTASH_REDIS_REST_URL: z.url(), // @upstash/ratelimit REST endpoint — vendor-verified Redis.fromEnv() name
+  UPSTASH_REDIS_REST_TOKEN: z.string().min(1), // @upstash/ratelimit REST token — Redis.fromEnv() name
+  JWT_ACCESS_SECRET: z.string().min(32), // HS256 signing secret for 15-min access tokens (T-02-01: no default, boot crashes without it)
+  MAIL_TRANSPORT: z.enum(["console", "gmail"]).default("console"), // D-02: console = OTP printed in terminal (dev); production forces gmail
+  GMAIL_USER: z.email().optional(), // Gmail SMTP sender — absent → console transport per D-02 (collected at 02-02's gate)
+  GMAIL_APP_PASSWORD: z.string().optional(), // 16-digit Gmail app password — never the account password
+  MAIL_FROM: z.string().default("LNMIIT Marketplace"), // From header for all transactional mail
+  OTP_SEND_PER_EMAIL: z.coerce.number().int().positive().default(5), // rate limit: request-otp per-email window (02-RESEARCH Pitfall 4 / A7)
+  OTP_SEND_PER_IP: z.coerce.number().int().positive().default(30), // rate limit: request-otp per-IP window
+  OTP_VERIFY_PER_IP: z.coerce.number().int().positive().default(20), // rate limit: verify-otp per-IP window
+  OTP_DAILY_BUDGET: z.coerce.number().int().positive().default(300), // global daily send budget — keeps ~200 sends under Gmail's 500/day
 });
 
 const parsed = envSchema.safeParse(process.env);
