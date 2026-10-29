@@ -1,22 +1,57 @@
 import { healthResponseSchema, type HealthResponse } from "@lnm/shared";
 import { useEffect, useState } from "react";
+import { Route, Routes } from "react-router-dom";
+import { CompleteProfileScreen } from "./auth/CompleteProfileScreen";
+import { RequestOtpScreen } from "./auth/RequestOtpScreen";
+import { RequireAuth, Splash } from "./auth/RequireAuth";
+import { VerifyOtpScreen } from "./auth/VerifyOtpScreen";
+import { apiFetch } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
+import { useSession } from "./stores/session";
 
-// Distinguishes a non-OK API response (render the shared error contract's code/message)
-// from a network failure (generic unreachable line) inside this single component.
-class ApiRequestError extends Error {
-  readonly api: { code: string; message: string };
-  constructor(api: { code: string; message: string }) {
-    super(api.message);
-    this.name = "ApiRequestError";
-    this.api = api;
-  }
+// Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
+// wrapper's silent refresh + one replay (the /me path is NOT excluded); only a
+// second 401 means there is genuinely no session -> anonymous. SessionEndedError is
+// already backed by the wrapper's setAnonymous.
+function useSessionBootstrap() {
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch("/api/auth/me")
+      .then(async (res) => {
+        if (!res.ok) {
+          if (!cancelled) useSession.getState().setAnonymous();
+          return;
+        }
+        const payload = await res.json();
+        if (!cancelled) useSession.getState().setSession(payload);
+      })
+      .catch(() => {
+        // SessionEndedError (refresh failed twice): the wrapper already flipped the
+        // store to anonymous; anything else is a network failure — anonymous is the
+        // safe landing because the splash must never hang forever.
+        if (!cancelled) useSession.getState().setAnonymous();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 }
 
-// Walking-skeleton view: fetches /api/health through the Vite dev proxy and renders the
-// result parsed by the SHARED Zod contract (SC3 client half). Error states render the
-// same shared contract via parseApiError — one component for loading/success/failure.
-export function App() {
+// Minimal signed-in landing this phase (Phase 3 builds the real marketplace shell).
+function Landing() {
+  const user = useSession((s) => s.user);
+  return (
+    <main className="bg-background text-foreground flex min-h-screen items-center justify-center">
+      <p className="text-muted-foreground text-sm">
+        Signed in{user?.displayName ? ` as ${user.displayName}` : ""} — the
+        marketplace arrives in Phase 3.
+      </p>
+    </main>
+  );
+}
+
+// The Phase 1 walking-skeleton health card, preserved verbatim at /health.
+function HealthCard() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ code: string; message: string } | null>(
@@ -28,12 +63,9 @@ export function App() {
     fetch("/api/health")
       .then(async (res) => {
         if (!res.ok) {
-          // Non-OK: read the body through the shared error contract's client half (SC3).
-          throw new ApiRequestError(
-            parseApiError(res.status, await res.text()) ?? {
-              code: "UNKNOWN",
-              message: `Request failed (status ${res.status})`,
-            },
+          throw new Error(
+            parseApiError(res.status, await res.text())?.message ??
+              `Request failed (status ${res.status})`,
           );
         }
         return healthResponseSchema.parse(await res.json());
@@ -43,11 +75,11 @@ export function App() {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(
-            err instanceof ApiRequestError
-              ? err.api
-              : { code: "UNREACHABLE", message: "Could not reach the server" },
-          );
+          setError({
+            code: "UNREACHABLE",
+            message:
+              err instanceof Error ? err.message : "Could not reach the server",
+          });
         }
       })
       .finally(() => {
@@ -88,5 +120,41 @@ export function App() {
         )}
       </div>
     </main>
+  );
+}
+
+// Routed shell: splash while the boot /me resolves (UI-SPEC E1), auth routes public,
+// everything else behind the (UX-only) RequireAuth guard — the server re-checks all.
+export function App() {
+  useSessionBootstrap();
+  const status = useSession((s) => s.status);
+
+  // Boot gate: the splash covers EVERYTHING until the initial /me resolves —
+  // never the logged-out UI, never a flash (UI-SPEC E1).
+  if (status === "loading") return <Splash />;
+
+  return (
+    <Routes>
+      <Route path="/auth" element={<RequestOtpScreen />} />
+      <Route path="/auth/verify" element={<VerifyOtpScreen />} />
+      <Route path="/auth/profile" element={<CompleteProfileScreen />} />
+      <Route path="/health" element={<HealthCard />} />
+      <Route
+        path="/"
+        element={
+          <RequireAuth>
+            <Landing />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="*"
+        element={
+          <RequireAuth>
+            <Landing />
+          </RequireAuth>
+        }
+      />
+    </Routes>
   );
 }
