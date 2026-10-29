@@ -45,9 +45,11 @@ model User {
   batch        Int?
   role         UserRole  @default(STUDENT) // anti-retrofit: Phase 6 admin
   tokenVersion Int       @default(0) // anti-retrofit: ban / logout-everywhere session kill
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  listings     Listing[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  listings      Listing[]
+  refreshTokens RefreshToken[] // one per device session (D-03: family per device)
+  otpCodes      OtpCode[] // issued login/signup codes for this email
 }
 
 model Listing {
@@ -70,4 +72,32 @@ model Listing {
 
   @@index([status, createdAt(sort: Desc)]) // default feed: status filter + keyset order
   @@index([sellerId, createdAt(sort: Desc)]) // "more from this seller"
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId   String // one per device (D-03); rotation stays inside a family
+  tokenHash  String    @unique // SHA-256 hex of the raw opaque token — raw token NEVER stored
+  expiresAt  DateTime // createdAt + 30d, re-set on every refresh (sliding expiry)
+  consumedAt DateTime? // rotation marker: atomic consume = UPDATE ... WHERE consumedAt IS NULL
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model OtpCode {
+  id         String    @id @default(cuid())
+  email      String
+  userId     String? // set when the User row is created at verify; null for pre-signup codes (Prisma needs the opposite relation for User.otpCodes)
+  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash   String // SHA-256 hex of the 6-digit code — plaintext NEVER stored
+  attempts   Int       @default(0) // increment per failed verify; cap 5 → invalidate
+  expiresAt  DateTime // createdAt + 10 min
+  consumedAt DateTime? // set on successful verify (single use)
+  createdAt  DateTime  @default(now()) // also powers the 60s resend cooldown (zero Redis cost)
+
+  @@index([email, createdAt(sort: Desc)]) // latest-code lookup + cooldown check
 }
