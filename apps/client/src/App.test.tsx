@@ -76,4 +76,35 @@ describe("App", () => {
       await screen.findByText("Sign in to LNMIIT Marketplace"),
     ).toBeTruthy();
   });
+
+  // 02-07 G-2-1 regression guard: the chrome display-name affordance (E6 entry
+  // point) must reach /profile — activation mounts the E5 card, not just a link.
+  it("chrome display-name affordance navigates to /profile and mounts the E5 card", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    // Boot resolves -> the affordance's accessible name carries the contract
+    // copy "Edit profile" suffixed with the displayed identity (WCAG 2.5.3).
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Edit profile: Test Student" }),
+    );
+    // Activation mounts the E5 surface at /profile: the read-only card title
+    // and its "Log out everywhere" action are present.
+    expect(await screen.findByText("Your profile")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Log out everywhere" }),
+    ).toBeTruthy();
+  });
 });
