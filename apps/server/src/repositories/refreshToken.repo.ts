@@ -37,7 +37,10 @@ export async function createSuccessor(data: {
   tokenHash: string;
   expiresAt: Date;
 }) {
-  return prisma.refreshToken.create({ data, select: { id: true, familyId: true } });
+  return prisma.refreshToken.create({
+    data,
+    select: { id: true, familyId: true },
+  });
 }
 
 /** logout-all (Pitfall 5): refresh rows need their own kill alongside tokenVersion. */

@@ -8,6 +8,8 @@ import {
   REFRESH_COOKIE,
   generateRefreshToken,
   issueSession,
+  logoutCurrent,
+  logoutEverywhere,
   rotateSession,
   sha256,
   signAccessToken,
@@ -54,7 +56,11 @@ describe("generateRefreshToken", () => {
 
 describe("signAccessToken", () => {
   it("signs an HS256 JWT carrying sub/ver/role with a 15-minute expiry", () => {
-    const token = signAccessToken({ id: "u1", tokenVersion: 3, role: "STUDENT" });
+    const token = signAccessToken({
+      id: "u1",
+      tokenVersion: 3,
+      role: "STUDENT",
+    });
     const decoded = jwt.decode(token, { complete: true })!;
     expect(decoded.header.alg).toBe("HS256");
     const payload = decoded.payload as Required<jwt.JwtPayload> & {
@@ -103,7 +109,10 @@ describe("rotateSession", () => {
       where: { tokenHash: initialHash },
     });
     const second = fakeRes();
-    const rotated = await rotateSession(second.res, first.cookies[REFRESH_COOKIE]);
+    const rotated = await rotateSession(
+      second.res,
+      first.cookies[REFRESH_COOKIE],
+    );
     expect(rotated.id).toBe(user.id);
     const successor = await prisma.refreshToken.findUnique({
       where: { tokenHash: sha256(second.cookies[REFRESH_COOKIE]) },
@@ -142,5 +151,46 @@ describe("rotateSession", () => {
       where: { tokenHash: sha256(second.cookies[REFRESH_COOKIE]) },
     });
     expect(successor!.consumedAt).not.toBeNull(); // family died with the replay
+  });
+});
+
+describe("logoutCurrent", () => {
+  it("revokes the presented token's whole family", async () => {
+    const email = uniqueEmail("logout");
+    const user = await prisma.user.create({ data: { email } });
+    const first = fakeRes();
+    await issueSession(first.res, user);
+    const row = await prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(first.cookies[REFRESH_COOKIE]) },
+    });
+    await logoutCurrent(first.cookies[REFRESH_COOKIE]);
+    expect(
+      await prisma.refreshToken.count({
+        where: { familyId: row!.familyId, consumedAt: null },
+      }),
+    ).toBe(0);
+  });
+
+  it("is idempotent for an unknown token", async () => {
+    await expect(
+      logoutCurrent(generateRefreshToken()),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("logoutEverywhere", () => {
+  it("bumps tokenVersion AND deletes every refresh row of the user (both kills)", async () => {
+    const email = uniqueEmail("logout-all");
+    const user = await prisma.user.create({ data: { email } });
+    const a = fakeRes();
+    const b = fakeRes();
+    await issueSession(a.res, user);
+    await issueSession(b.res, user); // second device = second family
+    await logoutEverywhere(user.id);
+    const after = await prisma.user.findUnique({ where: { id: user.id } });
+    expect(after!.tokenVersion).toBe(user.tokenVersion + 1);
+    expect(
+      await prisma.refreshToken.count({ where: { userId: user.id } }),
+    ).toBe(0);
   });
 });

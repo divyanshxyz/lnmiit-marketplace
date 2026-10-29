@@ -58,7 +58,9 @@ const template = (email: string) =>
 afterAll(async () => {
   // Child-first cleanup: OtpCode/RefreshToken rows reference Users.
   await prisma.otpCode.deleteMany({ where: { email: { in: usedEmails } } });
-  await prisma.refreshToken.deleteMany({ where: { user: { email: { in: usedEmails } } } });
+  await prisma.refreshToken.deleteMany({
+    where: { user: { email: { in: usedEmails } } },
+  });
   await prisma.user.deleteMany({ where: { email: { in: usedEmails } } });
   await prisma.$disconnect();
 });
@@ -216,7 +218,8 @@ async function signup(email: string): Promise<{ at: string; rt: string }> {
   const res = await request(app)
     .post("/api/auth/verify-otp")
     .send({ email, code: lastOtpCodeFor(email) });
-  if (res.status !== 200) throw new Error(`signup failed for ${email}: ${res.status}`);
+  if (res.status !== 200)
+    throw new Error(`signup failed for ${email}: ${res.status}`);
   const cookies = captureCookies(res);
   return {
     at: cookieLine(cookies, "mp_at"),
@@ -295,14 +298,16 @@ describe("sessions (02-04): verify-otp issues cookies, refresh rotates", () => {
       .post("/api/auth/refresh")
       .set("Cookie", cookiePair(rt));
     expect(replay.status).toBe(401);
-    expect(errorResponseSchema.parse(replay.body).error.code).toBe("SESSION_INVALID");
-    const familyId = (
-      await prisma.refreshToken.findUnique({
-        where: { tokenHash: sha256(rawValue(rt)) },
-      })
-    )!.familyId;
+    expect(errorResponseSchema.parse(replay.body).error.code).toBe(
+      "SESSION_INVALID",
+    );
+    const familyId = (await prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(rawValue(rt)) },
+    }))!.familyId;
     expect(
-      await prisma.refreshToken.count({ where: { familyId, consumedAt: null } }),
+      await prisma.refreshToken.count({
+        where: { familyId, consumedAt: null },
+      }),
     ).toBe(0);
     // Subsequent refreshes with any family member fail.
     const member = await request(app)
@@ -347,6 +352,152 @@ describe("sessions (02-04): verify-otp issues cookies, refresh rotates", () => {
   it("Test 6: refresh with no mp_rt cookie returns 401 SESSION_INVALID", async () => {
     const res = await request(app).post("/api/auth/refresh");
     expect(res.status).toBe(401);
-    expect(errorResponseSchema.parse(res.body).error.code).toBe("SESSION_INVALID");
+    expect(errorResponseSchema.parse(res.body).error.code).toBe(
+      "SESSION_INVALID",
+    );
+  });
+});
+
+// --- requireAuth + logout (02-04 Task 2, AUTH-03) ---------------------------------------
+
+describe("GET /api/auth/me", () => {
+  it("returns 200 with the shared session shape for a valid access cookie", async () => {
+    const email = addEmail(`route-me-ok-${suffix}@lnmiit.ac.in`);
+    const { at } = await signup(email);
+    const res = await request(app).get("/api/auth/me").set("Cookie", at);
+    expect(res.status).toBe(200);
+    const body = sessionResponseSchema.parse(res.body);
+    expect(body.user.email).toBe(email);
+    expect(body.profileComplete).toBe(false);
+  });
+
+  it("returns 401 UNAUTHORIZED without a cookie", async () => {
+    const res = await request(app).get("/api/auth/me");
+    expect(res.status).toBe(401);
+    expect(errorResponseSchema.parse(res.body).error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("returns 401 once tokenVersion was bumped server-side (logout-all kills access tokens within their lifetime)", async () => {
+    const email = addEmail(`route-me-bump-${suffix}@lnmiit.ac.in`);
+    const { at } = await signup(email);
+    await request(app).post("/api/auth/logout-all").set("Cookie", at);
+    const res = await request(app).get("/api/auth/me").set("Cookie", at);
+    expect(res.status).toBe(401);
+    expect(errorResponseSchema.parse(res.body).error.code).toBe("UNAUTHORIZED");
+  });
+});
+
+describe("POST /api/auth/logout", () => {
+  it("clears both cookies and revokes only the presented token's family (D-03)", async () => {
+    const email = addEmail(`route-logout-${suffix}@lnmiit.ac.in`);
+    const { at, rt } = await signup(email);
+    const res = await request(app)
+      .post("/api/auth/logout")
+      .set("Cookie", `${at}; ${cookiePair(rt)}`);
+    expect(res.status).toBe(200);
+    // Cookies cleared: the clear headers carry the epoch expiry and the refresh path.
+    const clears = captureCookies(res);
+    expect(clears.find((c) => c.startsWith("mp_at="))).toMatch(
+      /Expires=Thu, 01 Jan 1970/i,
+    );
+    expect(clears.find((c) => c.startsWith("mp_rt="))).toMatch(
+      /Expires=Thu, 01 Jan 1970/i,
+    );
+    expect(clears.find((c) => c.startsWith("mp_rt="))).toMatch(
+      /Path=\/api\/auth/i,
+    );
+    // Family revoked server-side: no unconsumed rows remain.
+    const hash = sha256(rawValue(rt));
+    const familyId = (await prisma.refreshToken.findUnique({
+      where: { tokenHash: hash },
+    }))!.familyId;
+    expect(
+      await prisma.refreshToken.count({
+        where: { familyId, consumedAt: null },
+      }),
+    ).toBe(0);
+  });
+
+  it("old mp_rt replay after backdating beyond the grace window fails SESSION_INVALID", async () => {
+    const email = addEmail(`route-logout-replay-${suffix}@lnmiit.ac.in`);
+    const { at, rt } = await signup(email);
+    await request(app)
+      .post("/api/auth/logout")
+      .set("Cookie", `${at}; ${cookiePair(rt)}`);
+    await prisma.refreshToken.update({
+      where: { tokenHash: sha256(rawValue(rt)) },
+      data: { consumedAt: new Date(Date.now() - 60_000) },
+    });
+    const replay = await request(app)
+      .post("/api/auth/refresh")
+      .set("Cookie", cookiePair(rt));
+    expect(replay.status).toBe(401);
+    expect(errorResponseSchema.parse(replay.body).error.code).toBe(
+      "SESSION_INVALID",
+    );
+  });
+
+  it("is idempotent — 200 even when no refresh cookie is present", async () => {
+    const email = addEmail(`route-logout-idem-${suffix}@lnmiit.ac.in`);
+    const { at } = await signup(email);
+    const res = await request(app).post("/api/auth/logout").set("Cookie", at);
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("two-device scenarios (D-03: logout-current spares, logout-all kills)", () => {
+  /** Second verify-otp for the SAME email — a second device family. The 60s resend
+   * cooldown makes a second request-otp impossible here, so seed the code directly. */
+  async function secondDeviceLogin(
+    email: string,
+  ): Promise<{ at: string; rt: string }> {
+    await prisma.otpCode.create({
+      data: {
+        email,
+        codeHash: sha256("543210"),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+    const res = await request(app)
+      .post("/api/auth/verify-otp")
+      .send({ email, code: "543210" });
+    if (res.status !== 200)
+      throw new Error(`second login failed: ${res.status}`);
+    const cookies = captureCookies(res);
+    return {
+      at: cookieLine(cookies, "mp_at"),
+      rt: cookieLine(cookies, "mp_rt"),
+    };
+  }
+
+  it("logout on device A leaves device B's refresh working", async () => {
+    const email = addEmail(`route-two-dev-${suffix}@lnmiit.ac.in`);
+    const deviceA = await signup(email);
+    const deviceB = await secondDeviceLogin(email);
+    await request(app)
+      .post("/api/auth/logout")
+      .set("Cookie", `${deviceA.at}; ${cookiePair(deviceA.rt)}`);
+    const bRefresh = await request(app)
+      .post("/api/auth/refresh")
+      .set("Cookie", cookiePair(deviceB.rt));
+    expect(bRefresh.status).toBe(200);
+  });
+
+  it("logout-all on A kills device B: refresh 401 AND /me 401; a pre-bump refresh token cannot rotate (Pitfall 7)", async () => {
+    const email = addEmail(`route-two-all-${suffix}@lnmiit.ac.in`);
+    const deviceA = await signup(email);
+    const deviceB = await secondDeviceLogin(email);
+    await request(app).post("/api/auth/logout-all").set("Cookie", deviceA.at);
+    // B's refresh dies immediately (rows deleted).
+    const bRefresh = await request(app)
+      .post("/api/auth/refresh")
+      .set("Cookie", cookiePair(deviceB.rt));
+    expect(bRefresh.status).toBe(401);
+    // B's access token dies at its next requireAuth (ver mismatch).
+    const bMe = await request(app)
+      .get("/api/auth/me")
+      .set("Cookie", deviceB.at);
+    expect(bMe.status).toBe(401);
+    expect(errorResponseSchema.parse(bMe.body).error.code).toBe("UNAUTHORIZED");
   });
 });

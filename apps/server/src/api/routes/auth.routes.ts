@@ -9,6 +9,7 @@ import {
 import type { SessionUser } from "@lnm/shared";
 import { validate } from "../middleware/validate";
 import { AppError } from "../middleware/appError";
+import { requireAuth } from "../middleware/requireAuth";
 import * as otpService from "../../services/otp.service";
 import * as tokenService from "../../services/token.service";
 
@@ -40,7 +41,9 @@ function profileCompleteFor(user: {
   hostel: string | null;
   batch: number | null;
 }): boolean {
-  return user.displayName !== null && user.hostel !== null && user.batch !== null;
+  return (
+    user.displayName !== null && user.hostel !== null && user.batch !== null
+  );
 }
 
 authRouter.post(
@@ -94,5 +97,38 @@ authRouter.post("/refresh", async (req, res) => {
       user: toSessionUser(user),
       profileComplete: profileCompleteFor(user),
     }),
+  );
+});
+
+// Session surface (AUTH-02): the shared session shape, requireAuth-guarded per route.
+authRouter.get("/me", requireAuth(), (req, res) => {
+  const user = req.user!;
+  res.json(
+    sessionResponseSchema.parse({
+      user: toSessionUser(user),
+      profileComplete: profileCompleteFor(user),
+    }),
+  );
+});
+
+// AUTH-03 (D-03): logout revokes ONLY the current device's family server-side and
+// clears both cookies. Idempotent — 200 from any page even when the refresh cookie
+// was already gone (requireAuth still needs a valid access cookie).
+authRouter.post("/logout", requireAuth(), async (req, res) => {
+  const raw = req.cookies?.[tokenService.REFRESH_COOKIE];
+  if (raw) {
+    await tokenService.logoutCurrent(raw);
+  }
+  tokenService.clearSessionCookies(res);
+  res.json(requestOtpResponseSchema.parse({ message: "Logged out." }));
+});
+
+// Log out everywhere (Pitfall 5): bump tokenVersion AND delete every refresh row —
+// other devices fail their next requireAuth (ver mismatch) and their refresh dies now.
+authRouter.post("/logout-all", requireAuth(), async (req, res) => {
+  await tokenService.logoutEverywhere(req.user!.id);
+  tokenService.clearSessionCookies(res);
+  res.json(
+    requestOtpResponseSchema.parse({ message: "Logged out everywhere." }),
   );
 });

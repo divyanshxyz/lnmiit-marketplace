@@ -53,7 +53,11 @@ export function signAccessToken(user: SessionPrincipal): string {
 // via the Vite proxy and browsers exempt Secure on localhost, so secure:true is
 // unconditional (no env-conditional flags). The refresh cookie's path scoping is the
 // load-bearing part — it rides ONLY /api/auth routes (Pitfall 5 blast-radius limiter).
-function setSessionCookies(res: Response, accessToken: string, rawRefresh: string) {
+function setSessionCookies(
+  res: Response,
+  accessToken: string,
+  rawRefresh: string,
+) {
   res.cookie(ACCESS_COOKIE, accessToken, {
     httpOnly: true,
     secure: true,
@@ -113,12 +117,14 @@ export async function issueSession(res: Response, user: SessionPrincipal) {
 export async function rotateSession(
   res: Response,
   rawToken: string,
-): Promise<SessionPrincipal & {
-  email: string;
-  displayName: string | null;
-  hostel: string | null;
-  batch: number | null;
-}> {
+): Promise<
+  SessionPrincipal & {
+    email: string;
+    displayName: string | null;
+    hostel: string | null;
+    batch: number | null;
+  }
+> {
   const now = new Date();
   const tokenHash = sha256(rawToken);
 
@@ -148,13 +154,23 @@ export async function rotateSession(
   // Winner — the consume marked the row; read it back for userId/familyId.
   const consumedRow = await refreshRepo.findByHash(tokenHash);
   if (!consumedRow) {
-    throw new AppError(401, "SESSION_INVALID", "Session is no longer valid. Sign in again.");
+    throw new AppError(
+      401,
+      "SESSION_INVALID",
+      "Session is no longer valid. Sign in again.",
+    );
   }
   // Fresh DB read: the user record drives BOTH the Pitfall 7 tokenVersion checkpoint
   // (the signed ver is always the current value) and the new access token's claims.
-  const user = await prisma.user.findUnique({ where: { id: consumedRow.userId } });
+  const user = await prisma.user.findUnique({
+    where: { id: consumedRow.userId },
+  });
   if (!user) {
-    throw new AppError(401, "SESSION_INVALID", "Session is no longer valid. Sign in again.");
+    throw new AppError(
+      401,
+      "SESSION_INVALID",
+      "Session is no longer valid. Sign in again.",
+    );
   }
 
   const raw = generateRefreshToken();
@@ -166,4 +182,32 @@ export async function rotateSession(
   });
   setSessionCookies(res, signAccessToken(user), raw);
   return user;
+}
+
+// --- Logout (AUTH-03, D-03) -------------------------------------------------------------
+
+/**
+ * Logout on one device: revoke ONLY the presented token's family (each device owns
+ * its own family, so other devices are untouched). Idempotent — an unknown/expired
+ * token simply has nothing to revoke.
+ */
+export async function logoutCurrent(rawToken: string): Promise<void> {
+  const row = await refreshRepo.findByHash(sha256(rawToken));
+  if (row) {
+    await refreshRepo.revokeFamily(row.familyId, new Date());
+  }
+}
+
+/**
+ * Log out everywhere (Pitfall 5): BOTH kills together — tokenVersion bump (every
+ * access token dies at its next requireAuth via the ver mismatch) AND deleteMany of
+ * every refresh row (refresh dies immediately). The refresh path's fresh user read
+ * also stops a post-bump token from minting new access tokens (Pitfall 7).
+ */
+export async function logoutEverywhere(userId: string): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { tokenVersion: { increment: 1 } },
+  });
+  await refreshRepo.deleteAllForUser(userId);
 }
