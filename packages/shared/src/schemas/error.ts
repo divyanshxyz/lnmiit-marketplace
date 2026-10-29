@@ -19,6 +19,11 @@ export const appErrorCodeSchema = z.enum([
   "INVALID_EMAIL_DOMAIN",
   "INVALID_OTP",
   "RATE_LIMITED",
+  // Session codes (02-04): access-guard rejection, dead/absent refresh session, and
+  // the two-tab rotation race that the grace window deliberately does NOT punish.
+  "UNAUTHORIZED",
+  "SESSION_INVALID",
+  "SESSION_REFRESH_RACE",
 ]);
 
 export type ErrorCode = z.infer<typeof appErrorCodeSchema>;

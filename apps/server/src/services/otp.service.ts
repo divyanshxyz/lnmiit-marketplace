@@ -114,6 +114,10 @@ export async function verifyOtp(
     displayName: string | null;
     hostel: string | null;
     batch: number | null;
+    // Session-engine principal fields (02-04 issueSession signs the access token from
+    // them). The route's sessionResponseSchema.parse strips them off the wire.
+    tokenVersion: number;
+    role: string;
   };
   profileComplete: boolean;
 }> {
@@ -181,6 +185,8 @@ export async function verifyOtp(
       displayName: user.displayName,
       hostel: user.hostel,
       batch: user.batch,
+      tokenVersion: user.tokenVersion,
+      role: user.role,
     },
     profileComplete,
   };

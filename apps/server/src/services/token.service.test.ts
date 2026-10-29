@@ -10,6 +10,7 @@ import {
   issueSession,
   rotateSession,
   sha256,
+  signAccessToken,
 } from "./token.service";
 
 // Session service tests over real Neon RefreshToken rows (foundation.db.test.ts
@@ -56,12 +57,14 @@ describe("signAccessToken", () => {
     const token = signAccessToken({ id: "u1", tokenVersion: 3, role: "STUDENT" });
     const decoded = jwt.decode(token, { complete: true })!;
     expect(decoded.header.alg).toBe("HS256");
-    expect(decoded.payload.sub).toBe("u1");
-    expect(decoded.payload.ver).toBe(3);
-    expect(decoded.payload.role).toBe("STUDENT");
-    expect((decoded.payload.exp as number) - (decoded.payload.iat as number)).toBe(
-      900,
-    );
+    const payload = decoded.payload as Required<jwt.JwtPayload> & {
+      ver: number;
+      role: string;
+    };
+    expect(payload.sub).toBe("u1");
+    expect(payload.ver).toBe(3);
+    expect(payload.role).toBe("STUDENT");
+    expect(payload.exp - payload.iat).toBe(900);
     // The same pinned-algorithm verify requireAuth uses round-trips the token.
     expect(() =>
       jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ["HS256"] }),
