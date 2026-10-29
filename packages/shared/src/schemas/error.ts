@@ -12,6 +12,13 @@ export const appErrorCodeSchema = z.enum([
   "DB_P2002",
   "DB_P2025",
   "INTERNAL",
+  // Phase 2 auth codes (02-03): campus-domain gate, uniform OTP failure, rate limits.
+  // Session codes (UNAUTHORIZED/SESSION_INVALID/SESSION_REFRESH_RACE) are appended by
+  // 02-04 in its own wave. PROFILE_INCOMPLETE is deliberately NOT minted — the
+  // needs-profile gate rides sessionResponseSchema.profileComplete, not an error code.
+  "INVALID_EMAIL_DOMAIN",
+  "INVALID_OTP",
+  "RATE_LIMITED",
 ]);
 
 export type ErrorCode = z.infer<typeof appErrorCodeSchema>;
