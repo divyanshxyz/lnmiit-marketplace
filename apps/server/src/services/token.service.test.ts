@@ -1,0 +1,143 @@
+import { afterAll, describe, expect, it, vi } from "vitest";
+import jwt from "jsonwebtoken";
+import type { Response } from "express";
+import { env } from "../config/env";
+import { prisma } from "../lib/prisma";
+import {
+  ACCESS_COOKIE,
+  REFRESH_COOKIE,
+  generateRefreshToken,
+  issueSession,
+  rotateSession,
+  sha256,
+} from "./token.service";
+
+// Session service tests over real Neon RefreshToken rows (foundation.db.test.ts
+// discipline: unique-suffix fixtures, child-first cleanup). Rotation wire behavior
+// (cookie flags, race survival over HTTP) is proven in auth.routes.test.ts; these
+// pin the primitives: opaque tokens, HS256-pinned access JWTs, family semantics.
+
+const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const emails: string[] = [];
+const uniqueEmail = (label: string) => {
+  const email = `token-svc-${label}-${suffix}@lnmiit.ac.in`;
+  emails.push(email);
+  return email;
+};
+
+/** Minimal res double that records cookie writes so the suite never needs HTTP here. */
+function fakeRes() {
+  const cookies: Record<string, string> = {};
+  const res = {
+    cookie: vi.fn((name: string, value: string) => {
+      cookies[name] = value;
+    }),
+  } as unknown as Response;
+  return { res, cookies };
+}
+
+afterAll(async () => {
+  // RefreshToken cascades on User delete (onDelete: Cascade).
+  await prisma.user.deleteMany({ where: { email: { in: emails } } });
+  await prisma.$disconnect();
+});
+
+describe("generateRefreshToken", () => {
+  it("yields 64-char hex opaque tokens — never a JWT — unique per call", () => {
+    const a = generateRefreshToken();
+    const b = generateRefreshToken();
+    expect(a).toMatch(/^[0-9a-f]{64}$/); // crypto.randomBytes(32).toString("hex")
+    expect(a).not.toBe(b);
+  });
+});
+
+describe("signAccessToken", () => {
+  it("signs an HS256 JWT carrying sub/ver/role with a 15-minute expiry", () => {
+    const token = signAccessToken({ id: "u1", tokenVersion: 3, role: "STUDENT" });
+    const decoded = jwt.decode(token, { complete: true })!;
+    expect(decoded.header.alg).toBe("HS256");
+    expect(decoded.payload.sub).toBe("u1");
+    expect(decoded.payload.ver).toBe(3);
+    expect(decoded.payload.role).toBe("STUDENT");
+    expect((decoded.payload.exp as number) - (decoded.payload.iat as number)).toBe(
+      900,
+    );
+    // The same pinned-algorithm verify requireAuth uses round-trips the token.
+    expect(() =>
+      jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ["HS256"] }),
+    ).not.toThrow();
+  });
+});
+
+describe("issueSession", () => {
+  it("creates the first family row (30-day expiry) and sets both cookies", async () => {
+    const email = uniqueEmail("issue");
+    const user = await prisma.user.create({ data: { email } });
+    const { res, cookies } = fakeRes();
+    await issueSession(res, user);
+    expect(cookies[ACCESS_COOKIE]).toBeTruthy();
+    expect(cookies[REFRESH_COOKIE]).toBeTruthy();
+    const row = await prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(cookies[REFRESH_COOKIE]) },
+    });
+    expect(row).not.toBeNull();
+    expect(row!.userId).toBe(user.id);
+    expect(row!.consumedAt).toBeNull();
+    const days = (row!.expiresAt.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThan(30.1);
+  });
+});
+
+describe("rotateSession", () => {
+  it("consumes the presented token and mints a successor in the SAME family with a sliding expiry", async () => {
+    const email = uniqueEmail("rotate");
+    const user = await prisma.user.create({ data: { email } });
+    const first = fakeRes();
+    await issueSession(first.res, user);
+    const initialHash = sha256(first.cookies[REFRESH_COOKIE]);
+    const initial = await prisma.refreshToken.findUnique({
+      where: { tokenHash: initialHash },
+    });
+    const second = fakeRes();
+    const rotated = await rotateSession(second.res, first.cookies[REFRESH_COOKIE]);
+    expect(rotated.id).toBe(user.id);
+    const successor = await prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(second.cookies[REFRESH_COOKIE]) },
+    });
+    expect(successor).not.toBeNull();
+    expect(successor!.familyId).toBe(initial!.familyId); // rotation stays in-family
+    expect(successor!.tokenHash).not.toBe(initialHash);
+    const consumed = await prisma.refreshToken.findUnique({
+      where: { tokenHash: initialHash },
+    });
+    expect(consumed!.consumedAt).not.toBeNull();
+  });
+
+  it("throws SESSION_REFRESH_RACE for a just-consumed token and SESSION_INVALID (family revoked) beyond the grace window", async () => {
+    const email = uniqueEmail("grace");
+    const user = await prisma.user.create({ data: { email } });
+    const first = fakeRes();
+    await issueSession(first.res, user);
+    const raw = first.cookies[REFRESH_COOKIE];
+    const hash = sha256(raw);
+    const second = fakeRes();
+    await rotateSession(second.res, raw); // winner consumes
+    // Immediate replay — inside the 45s grace window → race, family untouched.
+    await expect(rotateSession(fakeRes().res, raw)).rejects.toMatchObject({
+      code: "SESSION_REFRESH_RACE",
+    });
+    // Backdate past the grace window → theft → whole family revokes.
+    await prisma.refreshToken.update({
+      where: { tokenHash: hash },
+      data: { consumedAt: new Date(Date.now() - 60_000) },
+    });
+    await expect(rotateSession(fakeRes().res, raw)).rejects.toMatchObject({
+      code: "SESSION_INVALID",
+    });
+    const successor = await prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(second.cookies[REFRESH_COOKIE]) },
+    });
+    expect(successor!.consumedAt).not.toBeNull(); // family died with the replay
+  });
+});

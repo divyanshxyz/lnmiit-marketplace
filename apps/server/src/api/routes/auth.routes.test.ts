@@ -8,6 +8,8 @@ import {
 import { createApp } from "../../app";
 import { prisma } from "../../lib/prisma";
 import { mailQueue } from "../../workers/queues";
+import { sha256 } from "../../services/otp.service";
+import { REFRESH_COOKIE } from "../../services/token.service";
 
 // Same isolation rule as otp.service.test.ts: the real shared "mail" queue is owned by
 // the worker integration suite — stub the producer seam here.
@@ -55,8 +57,9 @@ const template = (email: string) =>
   `If ${email} is an @lnmiit.ac.in address, a 6-digit code is on its way. It expires in 10 minutes.`;
 
 afterAll(async () => {
-  // Child-first cleanup: OtpCode rows reference Users.
+  // Child-first cleanup: OtpCode/RefreshToken rows reference Users.
   await prisma.otpCode.deleteMany({ where: { email: { in: usedEmails } } });
+  await prisma.refreshToken.deleteMany({ where: { user: { email: { in: usedEmails } } } });
   await prisma.user.deleteMany({ where: { email: { in: usedEmails } } });
   await prisma.$disconnect();
 });
@@ -177,5 +180,151 @@ describe("POST /api/auth/verify-otp", () => {
     expect(norm(resA.text, withUser)).toBe(
       norm(JSON.stringify({ message: template(withUser) }), withUser),
     );
+  });
+});
+
+// --- Session rotation (02-04, AUTH-02) --------------------------------------------------
+// The rotation behavior block runs over real HTTP with the real Neon RefreshToken rows:
+// cookie capture from res.headers["set-cookie"], replay via .set("Cookie", ...), and
+// Promise.all for the parallel-race test (02-PATTERNS supertest conventions).
+
+/** Raw set-cookie header lines from a supertest response. */
+function captureCookies(res: request.Response): string[] {
+  const raw = res.headers["set-cookie"];
+  return Array.isArray(raw) ? raw : raw ? [raw] : [];
+}
+
+/** The full `name=value; attributes` line for one cookie, or throws. */
+function cookieLine(cookies: string[], name: string): string {
+  const line = cookies.find((c) => c.startsWith(`${name}=`));
+  if (!line) throw new Error(`cookie ${name} not set`);
+  return line;
+}
+
+/** Just the `name=value` pair — what you replay via .set("Cookie", ...). */
+function cookiePair(line: string): string {
+  return line.split(";")[0] ?? "";
+}
+
+/** Full signup over HTTP: request-otp + verify-otp; returns both captured cookies. */
+async function signup(email: string): Promise<{ at: string; rt: string }> {
+  await request(app).post("/api/auth/request-otp").send({ email });
+  const res = await request(app)
+    .post("/api/auth/verify-otp")
+    .send({ email, code: lastOtpCodeFor(email) });
+  if (res.status !== 200) throw new Error(`signup failed for ${email}: ${res.status}`);
+  const cookies = captureCookies(res);
+  return {
+    at: cookiePair(cookieLine(cookies, "mp_at")),
+    rt: cookiePair(cookieLine(cookies, "mp_rt")),
+  };
+}
+
+describe("sessions (02-04): verify-otp issues cookies, refresh rotates", () => {
+  it("Test 1: verify-otp sets mp_at (15 min) and mp_rt (30 days, Path=/api/auth), both httpOnly/Secure/SameSite=Lax", async () => {
+    const email = addEmail(`route-sess-issue-${suffix}@lnmiit.ac.in`);
+    const { at, rt } = await signup(email);
+    for (const line of [at, rt]) {
+      expect(line).toMatch(/HttpOnly/i);
+      expect(line).toMatch(/Secure/i);
+      expect(line).toMatch(/SameSite=Lax/i);
+    }
+    expect(at).toMatch(/Max-Age=900/i);
+    expect(rt).toMatch(/Max-Age=2592000/i);
+    expect(rt).toMatch(/Path=\/api\/auth/i);
+  });
+
+  it("Test 2: POST /auth/refresh with mp_rt returns 200, a NEW mp_rt, and a ~30-day-out successor row", async () => {
+    const email = addEmail(`route-sess-rotate-${suffix}@lnmiit.ac.in`);
+    const { rt } = await signup(email);
+    const res = await request(app).post("/api/auth/refresh").set("Cookie", rt);
+    expect(res.status).toBe(200);
+    sessionResponseSchema.parse(res.body);
+    const newRt = cookiePair(cookieLine(captureCookies(res), "mp_rt"));
+    expect(newRt).not.toBe(rt);
+    const row = await prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(newRt) },
+    });
+    expect(row).not.toBeNull();
+    const days = (row!.expiresAt.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9); // sliding: measured from NOW, not first login
+    expect(days).toBeLessThan(30.1);
+  });
+
+  it("Test 3: replaying the OLD mp_rt within the grace window returns 401 SESSION_REFRESH_RACE and the family survives", async () => {
+    const email = addEmail(`route-sess-race-${suffix}@lnmiit.ac.in`);
+    const { rt } = await signup(email);
+    const first = await request(app).post("/api/auth/refresh").set("Cookie", rt);
+    expect(first.status).toBe(200);
+    const newRt = cookiePair(cookieLine(captureCookies(first), "mp_rt"));
+    const replay = await request(app).post("/api/auth/refresh").set("Cookie", rt);
+    expect(replay.status).toBe(401);
+    expect(errorResponseSchema.parse(replay.body).error.code).toBe(
+      "SESSION_REFRESH_RACE",
+    );
+    // The two-tab race is normal — the winner's cookie must still refresh.
+    const again = await request(app).post("/api/auth/refresh").set("Cookie", newRt);
+    expect(again.status).toBe(200);
+  });
+
+  it("Test 4: replay beyond the grace window revokes the entire family and returns 401 SESSION_INVALID", async () => {
+    const email = addEmail(`route-sess-theft-${suffix}@lnmiit.ac.in`);
+    const { rt } = await signup(email);
+    const first = await request(app).post("/api/auth/refresh").set("Cookie", rt);
+    const newRt = cookiePair(cookieLine(captureCookies(first), "mp_rt"));
+    // Backdate the consumed row past the 45s grace window (test-only write, per plan).
+    await prisma.refreshToken.update({
+      where: { tokenHash: sha256(rt) },
+      data: { consumedAt: new Date(Date.now() - 60_000) },
+    });
+    const replay = await request(app).post("/api/auth/refresh").set("Cookie", rt);
+    expect(replay.status).toBe(401);
+    expect(errorResponseSchema.parse(replay.body).error.code).toBe("SESSION_INVALID");
+    const familyId = (
+      await prisma.refreshToken.findUnique({ where: { tokenHash: sha256(rt) } })
+    )!.familyId;
+    expect(
+      await prisma.refreshToken.count({ where: { familyId, consumedAt: null } }),
+    ).toBe(0);
+    // Subsequent refreshes with any family member fail.
+    const member = await request(app).post("/api/auth/refresh").set("Cookie", newRt);
+    expect(member.status).toBe(401);
+  });
+
+  it("Test 5: 8 parallel refreshes sharing one cookie yield exactly one 200, zero family revocations, and the winner still refreshes", async () => {
+    const email = addEmail(`route-sess-par-${suffix}@lnmiit.ac.in`);
+    const { rt } = await signup(email);
+    const initial = await prisma.refreshToken.findUnique({
+      where: { tokenHash: sha256(rt) },
+    });
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        request(app).post("/api/auth/refresh").set("Cookie", rt),
+      ),
+    );
+    const ok = results.filter((r) => r.status === 200);
+    expect(ok).toHaveLength(1);
+    for (const r of results.filter((x) => x.status !== 200)) {
+      expect(errorResponseSchema.parse(r.body).error.code).toBe(
+        "SESSION_REFRESH_RACE",
+      );
+    }
+    // Zero revocations: exactly one unconsumed successor in the family.
+    expect(
+      await prisma.refreshToken.count({
+        where: { familyId: initial!.familyId, consumedAt: null },
+      }),
+    ).toBe(1);
+    const winnerCookie = cookiePair(cookieLine(captureCookies(ok[0]), "mp_rt"));
+    const later = await request(app)
+      .post("/api/auth/refresh")
+      .set("Cookie", winnerCookie);
+    expect(later.status).toBe(200);
+  });
+
+  it("Test 6: refresh with no mp_rt cookie returns 401 SESSION_INVALID", async () => {
+    const res = await request(app).post("/api/auth/refresh");
+    expect(res.status).toBe(401);
+    expect(errorResponseSchema.parse(res.body).error.code).toBe("SESSION_INVALID");
   });
 });
