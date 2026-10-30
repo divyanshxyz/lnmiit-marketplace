@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import userEvent from "@testing-library/user-event";
@@ -10,6 +11,8 @@ import { useSession } from "./stores/session";
 // the loading splash, and prove the header's "Log out" (AUTH-03: from any page, no
 // confirmation) calls the logout endpoint and lands anonymous on the request screen.
 // The imports prove @lnm/shared resolves from the client workspace.
+// (03-02 D-03): `/` now renders the feed — an interactive App render needs a
+// QueryClientProvider; the splash smoke test stays provider-free (nothing mounts).
 
 const AUTHED_PAYLOAD = {
   user: {
@@ -27,6 +30,21 @@ function jsonRes(payload: unknown, status = 200) {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+// Interactive App renders wrap the tree in a retry-false QueryClient — the `/`
+// route mounts the feed (03-02), whose queries must not retry inside tests.
+function renderApp(initialEntries: string[]) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={initialEntries}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
 beforeEach(() => {
@@ -56,11 +74,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    render(
-      <MemoryRouter initialEntries={["/"]}>
-        <App />
-      </MemoryRouter>,
-    );
+    renderApp(["/"]);
     // Boot resolves -> chrome shows display name + Log out.
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
@@ -87,11 +101,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    render(
-      <MemoryRouter initialEntries={["/"]}>
-        <App />
-      </MemoryRouter>,
-    );
+    renderApp(["/"]);
     // Boot resolves -> the affordance's accessible name carries the contract
     // copy "Edit profile" suffixed with the displayed identity (WCAG 2.5.3).
     await waitFor(() =>
@@ -105,6 +115,43 @@ describe("App", () => {
     expect(await screen.findByText("Your profile")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Log out everywhere" }),
+    ).toBeTruthy();
+  });
+
+  // 03-02 D-03 route split + shell swap: an anonymous visitor gets the browse
+  // feed at `/` (no auth wall) with a ghost "Sign in" where the member cluster
+  // sits — and no Sell CTA (no dead auth-wall click).
+  it("anonymous visitors browse the feed at / with a Sign in shell and no Sell CTA", async () => {
+    const FEED_CARD = {
+      slug: "hero-sprint-pro-ab12cd34",
+      title: "Hero Sprint pro cycle",
+      price: 150000,
+      condition: "GOOD",
+      negotiable: false,
+      hostel: "BH1",
+      coverPublicId: null,
+      createdAt: new Date().toISOString(),
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path.startsWith("/api/listings")) {
+        return jsonRes({ items: [FEED_CARD], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderApp(["/"]);
+    // Boot 404s -> anonymous -> the feed renders WITHOUT a redirect to /auth.
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(useSession.getState().status).toBe("anonymous");
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+    expect(screen.queryByRole("button", { name: "Sell" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+    await user.click(signIn);
+    expect(
+      await screen.findByText("Sign in to LNMIIT Marketplace"),
     ).toBeTruthy();
   });
 });

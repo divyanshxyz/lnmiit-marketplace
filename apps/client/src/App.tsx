@@ -11,6 +11,7 @@ import { Badge } from "./badge";
 import { Button } from "./button";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
+import { FeedPage } from "./listings/FeedPage";
 import { useSession } from "./stores/session";
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
@@ -41,11 +42,15 @@ function useSessionBootstrap() {
   }, []);
 }
 
-// App chrome (UI-SPEC): h-14 top bar (bg-card, border-b border-border) — app name
-// left; display name (truncated, full value in title), Verified badge, ghost
-// "Log out" (AUTH-03: available from any page, no confirmation for single-device).
+// App chrome (UI-SPEC S1, D-03 shell swap): h-14 top bar (bg-card, border-b
+// border-border) — app name left; the right cluster swaps by session status:
+// anonymous renders a ghost "Sign in" -> /auth where the member cluster sits (no
+// Sell CTA — visitors get no dead auth-wall click; the member Sell CTA lands with
+// its route in 03-08); authenticated keeps the Phase 2 cluster (display name
+// truncated max-w-40 with full value in title, Verified badge, ghost "Log out").
 function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const status = useSession((s) => s.status);
   const user = useSession((s) => s.user);
 
   async function logout() {
@@ -68,48 +73,48 @@ function AppShell({ children }: { children: ReactNode }) {
       <header className="bg-card border-border flex h-14 items-center justify-between border-b px-4">
         <span className="font-heading font-semibold">LNMIIT Marketplace</span>
         <div className="flex items-center gap-3">
-          {/* Chrome display-name affordance — the E6-sanctioned profile entry
-              point (02-UAT gap G-2-1 closure): visible chrome composition
-              unchanged, contract copy "Edit profile" carried in the accessible
-              name (suffixed with the displayed identity for WCAG 2.5.3). */}
-          <Button
-            variant="ghost"
-            type="button"
-            className="cursor-pointer"
-            onClick={() => navigate("/profile")}
-            aria-label={`Edit profile: ${user?.displayName ?? user?.email}`}
-          >
-            <span
-              className="text-muted-foreground max-w-40 truncate text-sm"
-              title={user?.displayName ?? user?.email ?? ""}
+          {status === "authenticated" ? (
+            <>
+              {/* Chrome display-name affordance — the E6-sanctioned profile entry
+                  point (02-UAT gap G-2-1 closure): visible chrome composition
+                  unchanged, contract copy "Edit profile" carried in the accessible
+                  name (suffixed with the displayed identity for WCAG 2.5.3). */}
+              <Button
+                variant="ghost"
+                type="button"
+                className="cursor-pointer"
+                onClick={() => navigate("/profile")}
+                aria-label={`Edit profile: ${user?.displayName ?? user?.email}`}
+              >
+                <span
+                  className="text-muted-foreground max-w-40 truncate text-sm"
+                  title={user?.displayName ?? user?.email ?? ""}
+                >
+                  {user?.displayName ?? user?.email}
+                </span>
+              </Button>
+              <Badge>
+                <BadgeCheck />
+                Verified
+              </Badge>
+              <Button variant="ghost" onClick={logout}>
+                Log out
+              </Button>
+            </>
+          ) : (
+            // D-03 visitor chrome: full shell + Sign in — browse works login-free.
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => navigate("/auth")}
             >
-              {user?.displayName ?? user?.email}
-            </span>
-          </Button>
-          <Badge>
-            <BadgeCheck />
-            Verified
-          </Badge>
-          <Button variant="ghost" onClick={logout}>
-            Log out
-          </Button>
+              Sign in
+            </Button>
+          )}
         </div>
       </header>
       {children}
     </div>
-  );
-}
-
-// Minimal signed-in landing this phase (Phase 3 builds the real marketplace shell).
-function Landing() {
-  const user = useSession((s) => s.user);
-  return (
-    <main className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center p-6">
-      <p className="text-muted-foreground text-sm">
-        Signed in{user?.displayName ? ` as ${user.displayName}` : ""} — the
-        marketplace arrives in Phase 3.
-      </p>
-    </main>
   );
 }
 
@@ -186,8 +191,10 @@ function HealthCard() {
   );
 }
 
-// Routed shell: splash while the boot /me resolves (UI-SPEC E1), auth routes public,
-// everything else behind the (UX-only) RequireAuth guard — the server re-checks all.
+// Routed shell (D-03 route split): splash while the boot /me resolves (UI-SPEC E1),
+// auth routes public, browse routes (`/` and the `*` fallback) open to anonymous —
+// DISC-01 login-free browsing; /profile (and the posting routes 03-08 adds) keep
+// the (UX-only) RequireAuth guard — the server re-checks everything.
 export function App() {
   useSessionBootstrap();
   const status = useSession((s) => s.status);
@@ -205,11 +212,9 @@ export function App() {
       <Route
         path="/"
         element={
-          <RequireAuth>
-            <AppShell>
-              <Landing />
-            </AppShell>
-          </RequireAuth>
+          <AppShell>
+            <FeedPage />
+          </AppShell>
         }
       />
       <Route
@@ -225,11 +230,9 @@ export function App() {
       <Route
         path="*"
         element={
-          <RequireAuth>
-            <AppShell>
-              <Landing />
-            </AppShell>
-          </RequireAuth>
+          <AppShell>
+            <FeedPage />
+          </AppShell>
         }
       />
     </Routes>
