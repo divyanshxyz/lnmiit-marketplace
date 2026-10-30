@@ -32,6 +32,22 @@ enum Hostel {
   GH
 }
 
+// Phase 3 settles Q2: single category per listing as a PG enum (additive values later
+// are cheap migrations). The shared package (@lnm/shared listing.ts) owns the value
+// set and display labels; this enum duplicates the values for storage (documented
+// precedent — profile.ts header).
+enum ListingCategory {
+  CYCLES
+  TEXTBOOKS
+  ROOM_ESSENTIALS
+  COOLERS_FANS
+  ELECTRONICS
+  LAB_GEAR
+  SPORTS
+  TICKETS_EVENTS
+  MISC
+}
+
 enum UserRole {
   STUDENT
   ADMIN
@@ -53,25 +69,42 @@ model User {
 }
 
 model Listing {
-  id          String        @id @default(cuid())
+  id          String          @id @default(cuid())
   sellerId    String
-  seller      User          @relation(fields: [sellerId], references: [id])
+  seller      User            @relation(fields: [sellerId], references: [id])
   title       String
   description String
-  category    String // PG enum lands in Phase 3 — settles Q2
+  category    ListingCategory // PG enum — Phase 3 settles Q2
   price       Int // integer paise — never float
   condition   Condition
-  negotiable  Boolean       @default(false)
+  negotiable  Boolean         @default(false)
   hostel      Hostel
-  status      ListingStatus @default(AVAILABLE)
+  status      ListingStatus   @default(AVAILABLE)
   slug        String // uniqueness owned by the partial unique index in the init migration — Prisma cannot express WHERE predicates
   expiresAt   DateTime? // WORK-02 auto-archive needs it; cheap now
   deletedAt   DateTime? // tombstone pattern — hard deletes: never
-  createdAt   DateTime      @default(now()) // cursor-pagination key
-  updatedAt   DateTime      @updatedAt
+  createdAt   DateTime        @default(now()) // cursor-pagination key
+  updatedAt   DateTime        @updatedAt
+  // FTS vector (DISC-03): tsvector maintained by the listings_search_maintain_trigger
+  // (title weighted A, description B — see the listing_search_trigger migration; a
+  // GENERATED ALWAYS column trips Prisma 7's schema-vs-DB diff on every migrate dev).
+  // The `?` is LOAD-BEARING: a required Unsupported field removes create/update/upsert
+  // from the generated client (Pitfall 3). The trigger keeps the column never-null.
+  search      Unsupported("tsvector")?
+  images      ListingImage[]
 
   @@index([status, createdAt(sort: Desc)]) // default feed: status filter + keyset order
   @@index([sellerId, createdAt(sort: Desc)]) // "more from this seller"
+}
+
+model ListingImage {
+  id        String  @id @default(cuid())
+  listingId String
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  publicId  String // Cloudinary public_id — DB is source of truth; delivery URLs are derived, NEVER stored (Pitfall 6)
+  sortOrder Int // pick order; the minimum is the cover (D-06: first image is the cover)
+
+  @@index([listingId, sortOrder]) // cover lookup + ordered gallery read
 }
 
 model RefreshToken {

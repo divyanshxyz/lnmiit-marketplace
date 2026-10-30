@@ -1,0 +1,155 @@
+import { z } from "zod";
+
+// Listing contract (DISC-01..05, LIST-01) — consumed by GET /api/listings (03-01), the
+// create/edit forms and feed UI (03-02..03-05), and the detail response (03-05).
+// OWNERSHIP RULE: this shared package is the SOLE owner of the category/condition/hostel
+// value sets and their display labels — the client derives select options from
+// `schema.shape.x.options` and label maps from the exported records (02-05 precedent);
+// the Prisma schema deliberately duplicates the enum VALUES for storage (profile.ts
+// precedent). Price is INTEGER PAISE end-to-end (schema: "integer paise — never float");
+// feed min/max filter params arrive in RUPEES and the server converts ×100 before SQL.
+
+/** The 9-value campus category taxonomy (UI-SPEC final table — closed set). */
+export const categoryEnum = z.enum([
+  "CYCLES",
+  "TEXTBOOKS",
+  "ROOM_ESSENTIALS",
+  "COOLERS_FANS",
+  "ELECTRONICS",
+  "LAB_GEAR",
+  "SPORTS",
+  "TICKETS_EVENTS",
+  "MISC",
+]);
+
+export const conditionEnum = z.enum(["NEW", "LIKE_NEW", "GOOD", "FAIR"]);
+
+export const hostelEnum = z.enum(["BH1", "BH2", "BH3", "BH4", "GH"]);
+
+/** Display labels for the category chips — keyed by categoryEnum values. */
+export const CATEGORY_LABELS: Record<z.infer<typeof categoryEnum>, string> = {
+  CYCLES: "Cycles",
+  TEXTBOOKS: "Textbooks",
+  ROOM_ESSENTIALS: "Room essentials",
+  COOLERS_FANS: "Coolers & fans",
+  ELECTRONICS: "Electronics",
+  LAB_GEAR: "Lab gear",
+  SPORTS: "Sports",
+  TICKETS_EVENTS: "Tickets & events",
+  MISC: "Other",
+};
+
+/** Display labels for the condition chips — keyed by conditionEnum values. */
+export const CONDITION_LABELS: Record<z.infer<typeof conditionEnum>, string> = {
+  NEW: "New",
+  LIKE_NEW: "Like New",
+  GOOD: "Good",
+  FAIR: "Fair",
+};
+
+// LIST-01 create body (UI-SPEC S4 contract bounds): title ≤80, description ≤2000,
+// 1..8 images in the signed `listings/` folder, price integer paise with 0 = "Free".
+const listingBodySchema = z.object({
+  title: z.string().trim().min(1).max(80),
+  description: z.string().trim().min(1).max(2000),
+  category: categoryEnum,
+  price: z.number().int().min(0).max(999_999_900), // integer paise; ₹0 renders "Free"
+  condition: conditionEnum,
+  negotiable: z.boolean().default(false),
+  hostel: hostelEnum,
+  imagePublicIds: z
+    .array(z.string().regex(/^listings\/[A-Za-z0-9_-]+$/))
+    .min(1)
+    .max(8),
+});
+
+export const listingCreateSchema = listingBodySchema;
+
+// PUT carries the full ordered body this phase — exported as a SEPARATE name so a
+// future LIST-02 divergence (edit vs create rules) has a seam without renaming call sites.
+export const listingUpdateSchema = listingBodySchema;
+
+/**
+ * The opaque keyset cursor: base64url JSON `{ c: createdAt ISO, id, h: 0|1 }` encoding
+ * the last shown row of the previous page. A token that does not decode (garbage,
+ * wrong shape) FAILS validation — it is never silently treated as "page 1" (DISC-04).
+ * The transform yields the decoded payload so the repository consumes it without a
+ * second decode implementation.
+ */
+export const cursorSchema = z
+  .string()
+  .max(512)
+  .transform((raw, ctx) => {
+    try {
+      // base64url → base64 (charset swap + re-pad) — atob is browser- and Node-safe.
+      const base64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+      const json: unknown = JSON.parse(atob(padded));
+      const payload = z
+        .object({
+          c: z.string().min(1), // boundary row createdAt (ISO)
+          id: z.string().min(1), // boundary row id — the unique tiebreak
+          h: z.union([z.literal(0), z.literal(1)]), // hostelMatch flag at the boundary
+        })
+        .parse(json);
+      return payload;
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Malformed cursor" });
+      return z.NEVER;
+    }
+  });
+
+/** GET /api/listings query params (D-04 URL-addressable filter state). */
+export const feedQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  category: categoryEnum.optional(),
+  hostel: hostelEnum.optional(),
+  condition: conditionEnum.optional(),
+  min: z.coerce.number().int().min(0).optional(), // RUPEES — server converts ×100
+  max: z.coerce.number().int().min(0).optional(), // RUPEES — server converts ×100
+  cursor: cursorSchema.optional(),
+});
+
+/** One feed card (D-02 lean contents) — the shape both the API and the UI share. */
+export const listingCardSchema = z.object({
+  slug: z.string(),
+  title: z.string(),
+  price: z.number().int(), // integer paise
+  condition: conditionEnum,
+  negotiable: z.boolean(),
+  hostel: hostelEnum,
+  coverPublicId: z.string().nullable(), // null = no images attached
+  createdAt: z.string(), // ISO timestamp
+});
+
+/** The feed wire response: one page of cards + the opaque next-page cursor. */
+export const feedResponseSchema = z.object({
+  items: z.array(listingCardSchema),
+  nextCursor: z.string().nullable(),
+});
+
+/** GET /api/listings/:slug detail (03-05) — card fields plus the full page payload. */
+export const listingDetailSchema = listingCardSchema.extend({
+  description: z.string(),
+  category: categoryEnum,
+  status: z.literal("AVAILABLE"), // this phase everything is AVAILABLE (Phase 4 widens)
+  images: z.array(
+    z.object({ publicId: z.string(), sortOrder: z.number().int() }),
+  ),
+  seller: z.object({
+    displayName: z.string().nullable(),
+    hostel: hostelEnum.nullable(),
+    batch: z.number().int().nullable(),
+    memberSince: z.string(), // ISO timestamp
+  }),
+  isOwner: z.boolean(),
+  updatedAt: z.string(), // ISO timestamp
+  moreFromSeller: z.array(listingCardSchema),
+});
+
+export type ListingCreate = z.infer<typeof listingCreateSchema>;
+export type ListingUpdate = z.infer<typeof listingUpdateSchema>;
+export type FeedQuery = z.infer<typeof feedQuerySchema>;
+export type ListingCard = z.infer<typeof listingCardSchema>;
+export type FeedResponse = z.infer<typeof feedResponseSchema>;
+export type ListingDetail = z.infer<typeof listingDetailSchema>;

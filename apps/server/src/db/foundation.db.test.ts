@@ -19,7 +19,7 @@ function createListing(): Promise<{ id: string }> {
       price: 1234500, // integer paise
       condition: "GOOD",
       hostel: "BH1",
-      category: "test",
+      category: "MISC", // PG enum since 03-01 (the pre-enum free-text "test" value is gone)
       title: "Foundation test listing",
       description: "Created by foundation.db.test.ts",
     },
