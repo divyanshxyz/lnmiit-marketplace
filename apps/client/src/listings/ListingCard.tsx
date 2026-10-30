@@ -35,7 +35,9 @@ export function ListingCard({ listing }: { listing: ListingCardData }) {
         </div>
         <CardContent className="flex flex-col gap-1">
           {/* (2) price */}
-          <p className="text-base font-semibold">{formatPrice(listing.price)}</p>
+          <p className="text-base font-semibold">
+            {formatPrice(listing.price)}
+          </p>
           {/* (3) title */}
           <p className="truncate text-sm" title={listing.title}>
             {listing.title}
@@ -43,7 +45,9 @@ export function ListingCard({ listing }: { listing: ListingCardData }) {
           {/* (4) meta row — flex-wrap, 4px gaps */}
           <div className="flex flex-wrap gap-1">
             <Badge variant="secondary">{listing.hostel}</Badge>
-            <Badge variant="outline">{CONDITION_LABELS[listing.condition]}</Badge>
+            <Badge variant="outline">
+              {CONDITION_LABELS[listing.condition]}
+            </Badge>
             {listing.negotiable && (
               <Badge variant="secondary">Negotiable</Badge>
             )}
