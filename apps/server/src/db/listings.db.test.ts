@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cursorSchema } from "@lnm/shared";
-import { browseFeed } from "../repositories/listing.repo";
+import { cursorSchema, feedQuerySchema } from "@lnm/shared";
+import { browseFeed, searchFeed } from "../repositories/listing.repo";
 import { prisma } from "../lib/prisma";
 
-// The browse-feed DB suite (DISC-02/04/05 proofs over the real raw-SQL keyset
-// repository). Fixtures are suffix-scoped and every result is FILTERED to this suite's
-// slugs before asserting — the shared Neon dev branch hosts parallel suites (route
-// tests, foundation test) whose rows legitimately interleave in unfiltered feeds, and
-// the DISC properties under proof are relative-order/inclusion properties of THIS
-// suite's rows.
+// The listing-feed DB suite (03-01 browse + 03-03 ranked search — DISC-02/03/04/05
+// proofs over the real raw-SQL keyset repository). Fixtures are suffix-scoped and
+// every result is FILTERED to this suite's slugs before asserting — the shared Neon
+// dev branch hosts parallel suites (route tests, foundation test) whose rows
+// legitimately interleave in unfiltered feeds, and the DISC properties under proof
+// are relative-order/inclusion properties of THIS suite's rows.
 const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const email = `listings-db-test-${suffix}@lnmiit.ac.in`;
 let sellerId: string;
@@ -20,6 +20,7 @@ const MY_SLUGS = new Set<string>();
 
 interface FixtureOverrides {
   title?: string;
+  description?: string;
   category?:
     | "CYCLES"
     | "TEXTBOOKS"
@@ -48,7 +49,8 @@ async function createListing(name: string, overrides: FixtureOverrides = {}) {
       sellerId: sellerId!,
       slug,
       title: overrides.title ?? `${name} listing`,
-      description: `Created by listings.db.test.ts (${name})`,
+      description:
+        overrides.description ?? `Created by listings.db.test.ts (${name})`,
       category: overrides.category ?? "MISC",
       price: overrides.price ?? 100_000,
       condition: overrides.condition ?? "GOOD",
@@ -347,5 +349,225 @@ describe("browseFeed tombstone invariant (T-03-07)", () => {
       expect(slugs).not.toContain(tomb.slug);
       expect(slugs).not.toContain(sold.slug);
     }
+  });
+});
+
+// Search fixtures (03-03): created in this describe's own beforeAll — AFTER every
+// browse describe above has finished asserting exact row counts/orderings over the
+// 03-01 fixtures. Ranking is decidable by construction: hero matches the query terms
+// in its A-weighted TITLE, mountain only in its B-weighted DESCRIPTION; the tie pair
+// carries byte-identical text (identical tsvector → identical ts_rank).
+describe("searchFeed — ranked FTS (DISC-03) and (rank, id) stability (DISC-04)", () => {
+  let hero: { id: string; slug: string };
+  let mountain: { id: string; slug: string };
+  let tieA: { id: string; slug: string };
+  let tieB: { id: string; slug: string };
+
+  beforeAll(async () => {
+    hero = await createListing("hero", {
+      title: "Hero Sprint pro cycle",
+      // No query terms here — 'bicycl' stems differently from 'cycl'.
+      description: "A sturdy campus bicycle for daily rides",
+      category: "CYCLES",
+      hostel: "BH1",
+    });
+    mountain = await createListing("mountain", {
+      title: "Mountain bike",
+      // Matches sprint+cycle, but NOT the adjacent phrase "sprint pro".
+      description: "Sprint training pro tips and cycle care",
+    });
+    await createListing("unrelated", { title: "Room heater" });
+    // Identical title AND description → identical tsvector → identical ts_rank for
+    // any query — the id DESC tiebreak must keep ONE deterministic order.
+    tieA = await createListing("tieA", {
+      title: "Quantum tie cycle",
+      description: "Identical quantum body text.",
+    });
+    tieB = await createListing("tieB", {
+      title: "Quantum tie cycle",
+      description: "Identical quantum body text.",
+    });
+    // Six same-term rows for the ranked-branch pagination-stability proof.
+    for (let i = 0; i < 6; i += 1) {
+      await createListing(`stab${i}`, {
+        title: `Stability probe ${i}`,
+        description: `Stability probe body ${i}.`,
+      });
+    }
+  });
+
+  it("ranks the title match above the description-only match (weighted A/B)", async () => {
+    const feed = await searchFeed({ q: "sprint cycle", viewerHostel: null });
+    const slugs = mine(feed.items).map((r) => r.slug);
+    expect(slugs).toContain(hero.slug);
+    expect(slugs).toContain(mountain.slug);
+    // hero matches BOTH terms in its A-weighted title; mountain matches the same
+    // term set only in its B-weighted description — the weighting proof (DISC-03).
+    expect(slugs.indexOf(hero.slug)).toBeLessThan(slugs.indexOf(mountain.slug));
+  });
+
+  it("breaks exact-rank ties deterministically by id DESC", async () => {
+    const feed = await searchFeed({ q: "quantum", viewerHostel: null });
+    const slugs = mine(feed.items).map((r) => r.slug);
+    // Only the tie pair carries the unique term — identical vectors, identical rank.
+    expect(slugs).toHaveLength(2);
+    const pair = await prisma.listing.findMany({
+      where: { slug: { in: [tieA.slug, tieB.slug] } },
+      select: { slug: true, id: true },
+    });
+    const idBySlug = new Map(pair.map((r) => [r.slug, r.id]));
+    const idA = idBySlug.get(tieA.slug)!;
+    const idB = idBySlug.get(tieB.slug)!;
+    expect(idA).not.toBe(idB);
+    const biggerFirst = idA > idB ? tieA.slug : tieB.slug;
+    const smallerFirst = idA > idB ? tieB.slug : tieA.slug;
+    expect(slugs.indexOf(biggerFirst)).toBeLessThan(
+      slugs.indexOf(smallerFirst),
+    );
+  });
+
+  it("websearch operators: a quoted phrase matches only the phrase row", async () => {
+    // hero's title contains the adjacent phrase; mountain's sprint/pro are separated.
+    const feed = await searchFeed({ q: '"sprint pro"', viewerHostel: null });
+    expect(mine(feed.items).map((r) => r.slug)).toEqual([hero.slug]);
+  });
+
+  it("websearch operators: minus exclusion removes the excluded row", async () => {
+    const feed = await searchFeed({ q: "cycle -mountain", viewerHostel: null });
+    const slugs = mine(feed.items).map((r) => r.slug);
+    expect(slugs).toContain(hero.slug);
+    expect(slugs).toContain(tieA.slug);
+    expect(slugs).not.toContain(mountain.slug);
+  });
+
+  it("never raises on junk punctuation or injection-shaped input (T-03-12)", async () => {
+    const junk = 'sprint !? ; DROP TABLE "Listing"; -- ) (';
+    const feed = await searchFeed({ q: junk, viewerHostel: null });
+    expect(Array.isArray(feed.items)).toBe(true);
+    // The Listing table is alive and still queryable — the junk rode a bound
+    // parameter ($queryRaw tagged template), never concatenated SQL.
+    const probe = await prisma.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM "Listing"
+    `;
+    expect(probe[0]?.n).toBeGreaterThan(0);
+  });
+
+  it("blank/whitespace q is the browse path — never a fake zero-result search (Pitfall 2)", async () => {
+    for (const q of ["", "   "]) {
+      const feed = await searchFeed({ q, viewerHostel: null });
+      const slugs = mine(feed.items).map((r) => r.slug);
+      // Browse rows come back (recency-ordered) — NOT a zero-row "search" result.
+      expect(slugs).toContain(hero.slug);
+      expect(slugs).toContain(mountain.slug);
+    }
+  });
+
+  it("stopwords-only q yields zero rows without error (empty tsquery matches nothing)", async () => {
+    const feed = await searchFeed({ q: "the of and", viewerHostel: null });
+    expect(mine(feed.items)).toHaveLength(0);
+    expect(feed.nextCursor).toBeNull();
+  });
+
+  it("accepts a 100-char q; 101 chars is rejected at the schema edge", async () => {
+    const longQ = Array.from({ length: 16 }, () => "cycle").join(" "); // 95 chars
+    expect(longQ).toHaveLength(95);
+    const feed = await searchFeed({ q: longQ, viewerHostel: null });
+    expect(mine(feed.items).map((r) => r.slug)).toContain(hero.slug);
+    expect(feedQuerySchema.safeParse({ q: "a".repeat(100) }).success).toBe(
+      true,
+    );
+    expect(feedQuerySchema.safeParse({ q: "a".repeat(101) }).success).toBe(
+      false,
+    );
+  });
+
+  it("filters compose with q (category and hostel axes)", async () => {
+    const cycles = await searchFeed({
+      q: "cycle",
+      category: "CYCLES",
+      viewerHostel: null,
+    });
+    expect(mine(cycles.items).map((r) => r.slug)).toEqual([hero.slug]);
+    const gh = await searchFeed({
+      q: "cycle",
+      hostel: "GH",
+      viewerHostel: null,
+    });
+    const ghSlugs = mine(gh.items).map((r) => r.slug);
+    expect(ghSlugs).toContain(mountain.slug);
+    expect(ghSlugs).toContain(tieA.slug);
+    expect(ghSlugs).not.toContain(hero.slug); // hero is BH1
+  });
+
+  it("rank replaces the hostel-first interleave whenever q is present (A6)", async () => {
+    const viewer = await searchFeed({ q: "cycle", viewerHostel: "BH1" });
+    const anon = await searchFeed({ q: "cycle", viewerHostel: null });
+    const viewerSlugs = mine(viewer.items).map((r) => r.slug);
+    const anonSlugs = mine(anon.items).map((r) => r.slug);
+    // Identical rank-ordered results — the viewer's hostel does NOT reorder search.
+    expect(viewerSlugs).toEqual(anonSlugs);
+    // The A-weighted trio (hero + tie pair, equal rank) leads; the B-weighted row
+    // trails it.
+    expect(new Set(viewerSlugs.slice(0, 3))).toEqual(
+      new Set([hero.slug, tieA.slug, tieB.slug]),
+    );
+    expect(viewerSlugs[3]).toBe(mountain.slug);
+    // Hostel-first would have led with hero (BH1 viewer) — rank decided instead.
+    expect(viewerSlugs[0]).not.toBe(hero.slug);
+  });
+
+  it("never surfaces tombstoned or non-AVAILABLE rows through search (T-03-07)", async () => {
+    // Both rows FTS-match their own fixture text — only the WHERE invariant hides them.
+    for (const q of ["tomb", "sold"]) {
+      const feed = await searchFeed({ q, viewerHostel: null });
+      expect(mine(feed.items)).toHaveLength(0);
+    }
+  });
+
+  it("paginates skip-free under a concurrent insert on the (rank, id) keyset (DISC-04)", async () => {
+    const q = "stability";
+    // Pre-insert full ordering — all six seeds tie on rank, so this is id DESC.
+    const full = await searchFeed({ q, viewerHostel: null });
+    const fullMine = mine(full.items).map((r) => r.slug);
+    expect(fullMine).toHaveLength(6);
+
+    // Page 1 with fetch limit 3 → 2 shown + 1 lookahead.
+    const page1 = await searchFeed({ q, viewerHostel: null, limit: 3 });
+    expect(page1.items).toHaveLength(2);
+    expect(page1.nextCursor).not.toBeNull();
+
+    // Mid-iteration insert: the term appears TWICE in the title (frequency 2 →
+    // strictly higher ts_rank), so the new row sorts ABOVE page 1's keyset cut and
+    // must NEVER enter later pages — already-fetched context never shuffles.
+    const mid = await createListing("midsearch", {
+      title: "Stability stability probe mid",
+      description: "Inserted between page fetches.",
+    });
+
+    const collected: string[] = page1.items.map((r) => r.slug);
+    let cursor = page1.nextCursor;
+    let guard = 0;
+    while (cursor && guard < 20) {
+      const page = await searchFeed({
+        q,
+        viewerHostel: null,
+        // The opaque token decodes through the same shared contract the route's
+        // validate() edge uses (cursorSchema's { r, id } search shape).
+        cursor: cursorSchema.parse(cursor),
+        limit: 3,
+      });
+      collected.push(...page.items.map((r) => r.slug));
+      cursor = page.nextCursor;
+      guard += 1;
+    }
+    expect(guard).toBeLessThan(20); // drained, not looping
+
+    // The mid-iteration insert never appears (above the cut).
+    expect(collected).not.toContain(mid.slug);
+    // No duplicates anywhere across pages.
+    expect(new Set(collected).size).toBe(collected.length);
+    // No skips: my rows collected across pages equal my pre-insert full ordering,
+    // in order — later pages continued exactly where page 1 stopped.
+    expect(collected.filter((s) => MY_SLUGS.has(s))).toEqual(fullMine);
   });
 });
