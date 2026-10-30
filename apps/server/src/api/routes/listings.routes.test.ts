@@ -148,6 +148,18 @@ describe("GET /api/listings", () => {
     ).toBe(true);
   });
 
+  it("serves ranked search results for a non-blank q — the DISC-03 branch (03-03)", async () => {
+    // q="route" matches all four suite rows by title; the tombstoned and SOLD rows
+    // must still never surface through the search path (T-03-07 on the q branch).
+    const res = await request(app).get("/api/listings?q=route");
+    expect(res.status).toBe(200);
+    const body = feedResponseSchema.parse(res.body);
+    const slugs = body.items.map((item) => item.slug);
+    expect(slugs).toEqual(expect.arrayContaining([availASlug, availBSlug]));
+    expect(slugs).not.toContain(tombSlug);
+    expect(slugs).not.toContain(soldSlug);
+  });
+
   it("answers 422 through the shared error contract for an invalid category enum", async () => {
     const res = await request(app).get("/api/listings?category=BICYCLES");
     expect(res.status).toBe(422);

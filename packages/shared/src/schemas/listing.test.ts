@@ -204,6 +204,20 @@ describe("cursorSchema", () => {
     );
     expect(() => cursorSchema.parse(token)).toThrow();
   });
+
+  it("decodes a ranked-search token { r, id } (03-03)", () => {
+    const token = Buffer.from(
+      JSON.stringify({ r: 0.06079771, id: "xyz" }),
+    ).toString("base64url");
+    expect(cursorSchema.parse(token)).toEqual({ r: 0.06079771, id: "xyz" });
+  });
+
+  it("rejects a browse-shaped token missing the hostel flag", () => {
+    const token = Buffer.from(
+      JSON.stringify({ c: "2026-10-30T10:00:00.000Z", id: "abc" }),
+    ).toString("base64url");
+    expect(() => cursorSchema.parse(token)).toThrow();
+  });
 });
 
 describe("feedResponseSchema", () => {

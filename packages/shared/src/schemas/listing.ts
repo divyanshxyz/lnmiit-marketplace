@@ -70,11 +70,12 @@ export const listingCreateSchema = listingBodySchema;
 export const listingUpdateSchema = listingBodySchema;
 
 /**
- * The opaque keyset cursor: base64url JSON `{ c: createdAt ISO, id, h: 0|1 }` encoding
- * the last shown row of the previous page. A token that does not decode (garbage,
- * wrong shape) FAILS validation — it is never silently treated as "page 1" (DISC-04).
- * The transform yields the decoded payload so the repository consumes it without a
- * second decode implementation.
+ * The opaque keyset cursor: base64url JSON encoding the last shown row of the previous
+ * page. Two shapes, discriminated by which keys the payload carries — browse tokens
+ * `{ c: createdAt ISO, id, h: 0|1 }` (03-01) and ranked-search tokens `{ r: rank, id }`
+ * (03-03). A token that does not decode (garbage, wrong shape) FAILS validation — it is
+ * never silently treated as "page 1" (DISC-04). The transform yields the decoded payload
+ * so the repository consumes it without a second decode implementation.
  */
 export const cursorSchema = z
   .string()
@@ -86,11 +87,17 @@ export const cursorSchema = z
       const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
       const json: unknown = JSON.parse(atob(padded));
       const payload = z
-        .object({
-          c: z.string().min(1), // boundary row createdAt (ISO)
-          id: z.string().min(1), // boundary row id — the unique tiebreak
-          h: z.union([z.literal(0), z.literal(1)]), // hostelMatch flag at the boundary
-        })
+        .union([
+          z.object({
+            c: z.string().min(1), // boundary row createdAt (ISO)
+            id: z.string().min(1), // boundary row id — the unique tiebreak
+            h: z.union([z.literal(0), z.literal(1)]), // hostelMatch flag at the boundary
+          }),
+          z.object({
+            r: z.number(), // boundary row ts_rank (float8)
+            id: z.string().min(1), // boundary row id — the unique tiebreak
+          }),
+        ])
         .parse(json);
       return payload;
     } catch {

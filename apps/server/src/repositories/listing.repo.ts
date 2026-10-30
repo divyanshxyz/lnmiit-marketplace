@@ -1,23 +1,29 @@
 import type { FeedQuery, FeedResponse } from "@lnm/shared";
 import { prisma } from "../lib/prisma";
 
-// Listing feed data access (03-01, DISC-02/04/05): the raw-SQL keyset browse feed.
-// Invariants:
+// Listing feed data access (03-01 browse + 03-03 ranked search, DISC-02/03/04/05):
+// the raw-SQL keyset feed, two branches behind one contract.
+// Invariants (BOTH branches):
 // - EVERY query filters "deletedAt" IS NULL AND status = 'AVAILABLE' — tombstoned and
 //   non-AVAILABLE rows never surface (T-03-07). This phase everything is AVAILABLE;
 //   Phase 4's state machine widens the surfaced set, never this WHERE clause.
-// - Keyset tuples always end in the unique id — ((hostelMatch,) createdAt, id) row-value
-//   comparison cannot merge, skip, or duplicate rows at the boundary (DISC-04); every
-//   component is immutable per row, so inserts never shift later pages.
+// - Keyset tuples always end in the unique id — ((hostelMatch,) createdAt, id) for
+//   browse, (ts_rank, id) for search — row-value comparison cannot merge, skip, or
+//   duplicate rows at the boundary (DISC-04); every component is immutable per row, so
+//   inserts never shift later pages.
 // - q is never string-concatenated: $queryRaw tagged templates only, every value a
-//   parameter (T-03-01). Blank/whitespace q normalizes to the browse path, never an FTS
-//   path (Pitfall 2 guard). The ranked-search branch replaces the browse ordering in
-//   03-03; until then every input is served by the browse path.
+//   parameter (T-03-01/T-03-12). Blank/whitespace q normalizes to the browse path,
+//   never an FTS path (Pitfall 2 guard — enforced in the route branch AND re-checked
+//   inside searchFeed). With q present, rank ordering REPLACES the hostel-first
+//   interleave (A6); the enum/price filters compose with either ordering.
 // - LIMIT fetches one LOOKAHEAD row beyond the shown page: nextCursor is emitted only
 //   when that row exists, so the client can never fetch an empty next page (UI-SPEC:
 //   24 lean cards per page; default 25 = 24 shown + 1 lookahead).
 // - Cursor payloads arrive already decoded by cursorSchema (feedQuerySchema stashed on
-//   req.validated by validate()) — this file only ENCODES opaque tokens.
+//   req.validated by validate()) — this file only ENCODES opaque tokens. Shapes are
+//   discriminated by their keys (browse carries { c, id, h }, search carries { r, id });
+//   a token of the OTHER branch is treated as absent — a new query context legitimately
+//   starts at page 1 — never mixed into the wrong keyset tuple.
 
 /** Default fetch: 24 shown rows + 1 lookahead (UI-SPEC S2 item 6). */
 const DEFAULT_FETCH = 25;
@@ -36,9 +42,14 @@ interface FeedRow {
   coverPublicId: string | null;
 }
 
+/** Search rows carry the boundary rank for the (rank, id) keyset + cursor token. */
+interface SearchFeedRow extends FeedRow {
+  rank: number;
+}
+
 type CursorPayload = NonNullable<FeedQuery["cursor"]>;
 
-/** Opaque base64url token over the boundary row — { c: createdAt ISO, id, h } . */
+/** Opaque base64url token over the browse boundary row — { c: createdAt ISO, id, h }. */
 function encodeCursor(row: FeedRow, hostelMatch: 0 | 1): string {
   return Buffer.from(
     JSON.stringify({
@@ -49,28 +60,48 @@ function encodeCursor(row: FeedRow, hostelMatch: 0 | 1): string {
   ).toString("base64url");
 }
 
+/** Opaque base64url token over the search boundary row — { r: rank, id }. */
+function encodeSearchCursor(row: SearchFeedRow): string {
+  return Buffer.from(JSON.stringify({ r: row.rank, id: row.id })).toString(
+    "base64url",
+  );
+}
+
+/** Wire cards (D-02 lean contents) — the same projection both branches return. */
+function toCards(rows: FeedRow[]) {
+  return rows.map((row) => ({
+    slug: row.slug,
+    title: row.title,
+    price: row.price,
+    condition: row.condition,
+    negotiable: row.negotiable,
+    hostel: row.hostel,
+    coverPublicId: row.coverPublicId,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
 /**
  * The browse feed: filters (category/hostel/condition enums + inclusive rupee price
  * range), hostel-first interleave when the viewer is logged in (A6: applies whenever q
- * is absent — ranked search replaces it in 03-03), plain recency for anonymous, and a
- * stable keyset page. `limit` (fetch size, min 2) exists for tests; callers default to
- * the UI-SPEC 24-shown page.
+ * is absent — ranked searchFeed replaces it whenever q is present), plain recency for
+ * anonymous, and a stable keyset page. `limit` (fetch size, min 2) exists for tests;
+ * callers default to the UI-SPEC 24-shown page.
  */
 export async function browseFeed(
   params: FeedQuery & { viewerHostel: string | null; limit?: number },
 ): Promise<FeedResponse> {
   const fetchCount = Math.max(2, params.limit ?? DEFAULT_FETCH);
-  // DISC-03 empty guard (Pitfall 2): a blank/whitespace q must never reach an FTS path.
-  // This plan's implementation IS the browse path for every input — the ranked-search
-  // branch that consumes a non-blank q lands in 03-03, which re-enters at this same
-  // normalization point (feedQuerySchema already trims; the repo re-trims on entry).
   const category = params.category ?? null;
   const hostel = params.hostel ?? null;
   const condition = params.condition ?? null;
   // Feed filters arrive in RUPEES; the DB stores integer PAISE — convert before SQL.
   const minPaise = params.min != null ? params.min * 100 : null;
   const maxPaise = params.max != null ? params.max * 100 : null;
-  const cursor: CursorPayload | null = params.cursor ?? null;
+  // Browse keyset consumes only browse-shaped tokens ({ c, id, h }) — a search token
+  // carried onto the browse path (fresh context after a search) starts at page 1.
+  const cursor: CursorPayload | null =
+    params.cursor && "c" in params.cursor ? params.cursor : null;
   const viewerHostel = params.viewerHostel;
 
   const rows = viewerHostel
@@ -147,16 +178,7 @@ export async function browseFeed(
       LIMIT ${fetchCount}
     `;
 
-  const items = rows.slice(0, fetchCount - 1).map((row) => ({
-    slug: row.slug,
-    title: row.title,
-    price: row.price,
-    condition: row.condition,
-    negotiable: row.negotiable,
-    hostel: row.hostel,
-    coverPublicId: row.coverPublicId,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  const items = toCards(rows.slice(0, fetchCount - 1));
 
   let nextCursor: string | null = null;
   if (rows.length === fetchCount) {
@@ -166,6 +188,87 @@ export async function browseFeed(
     const hostelMatch: 0 | 1 =
       viewerHostel && boundary.hostel === viewerHostel ? 1 : 0;
     nextCursor = encodeCursor(boundary, hostelMatch);
+  }
+
+  return { items, nextCursor };
+}
+
+/**
+ * The ranked full-text search feed (DISC-03): the trigger-maintained weighted A/B
+ * tsvector (title A, description B — live from the 03-01 trigger migration, partial GIN
+ * on exactly this WHERE invariant) queried with websearch_to_tsquery + ts_rank, ordered
+ * rank DESC with the id DESC tiebreak, and paged by the (rank, id) row-value keyset —
+ * skip-free under concurrent inserts (DISC-04) because both components are immutable
+ * per row. websearch_to_tsquery('english', q) parses ALL user input — "quoted phrases",
+ * OR, -exclusion — and never raises a syntax error on junk; q rides a bound parameter
+ * (tagged template), never concatenated (T-03-12). Rank ordering replaces the
+ * hostel-first interleave whenever q is present (A6); the enum/price filters compose
+ * with search. Blank/whitespace q normalizes to the browse path (Pitfall 2 — an empty
+ * search box never yields a fake zero-result search), so this function keeps the same
+ * call signature as browseFeed and is safe to call with any validated FeedQuery.
+ * `limit` (fetch size, min 2) exists for tests; callers default to the UI-SPEC page.
+ */
+export async function searchFeed(
+  params: FeedQuery & { viewerHostel: string | null; limit?: number },
+): Promise<FeedResponse> {
+  // DISC-03 empty guard (Pitfall 2): a blank/whitespace q IS the browse path — no
+  // @@ predicate, no rank ordering, never a zero-row "search" (feedQuerySchema already
+  // trims at the edge; the repo re-trims on entry so direct consumers are guarded too).
+  const q = (params.q ?? "").trim();
+  if (q === "") return browseFeed(params);
+
+  const fetchCount = Math.max(2, params.limit ?? DEFAULT_FETCH);
+  const category = params.category ?? null;
+  const hostel = params.hostel ?? null;
+  const condition = params.condition ?? null;
+  const minPaise = params.min != null ? params.min * 100 : null;
+  const maxPaise = params.max != null ? params.max * 100 : null;
+  // Search keyset consumes only search-shaped tokens ({ r, id }) — a browse token
+  // carried onto a fresh search starts at page 1 (see the file-header invariant).
+  const cursor: CursorPayload | null =
+    params.cursor && "r" in params.cursor ? params.cursor : null;
+
+  const rows = await prisma.$queryRaw<SearchFeedRow[]>`
+    SELECT
+      "Listing"."id",
+      "Listing"."slug",
+      "Listing"."title",
+      "Listing"."price",
+      "Listing"."condition",
+      "Listing"."negotiable",
+      "Listing"."hostel",
+      "Listing"."createdAt",
+      ts_rank("Listing"."search", query)::float8 AS rank,
+      (SELECT li."publicId" FROM "ListingImage" li
+        WHERE li."listingId" = "Listing"."id"
+        ORDER BY li."sortOrder" ASC, li."id" ASC
+        LIMIT 1) AS "coverPublicId"
+    FROM "Listing", websearch_to_tsquery('english', ${q}) AS query
+    WHERE "Listing"."deletedAt" IS NULL
+      AND "Listing".status = 'AVAILABLE'
+      AND "Listing"."search" @@ query
+      AND (${category}::"ListingCategory" IS NULL
+           OR "Listing"."category" = ${category}::"ListingCategory")
+      AND (${hostel}::"Hostel" IS NULL
+           OR "Listing"."hostel" = ${hostel}::"Hostel")
+      AND (${condition}::"Condition" IS NULL
+           OR "Listing"."condition" = ${condition}::"Condition")
+      AND (${minPaise}::int IS NULL OR "Listing"."price" >= ${minPaise})
+      AND (${maxPaise}::int IS NULL OR "Listing"."price" <= ${maxPaise})
+      AND (${cursor?.r ?? null}::float8 IS NULL
+           OR (ts_rank("Listing"."search", query)::float8, "Listing"."id")
+                 < (${cursor?.r ?? null}::float8, ${cursor?.id ?? null}::text))
+    ORDER BY rank DESC, "Listing"."id" DESC
+    LIMIT ${fetchCount}
+  `;
+
+  const items = toCards(rows.slice(0, fetchCount - 1));
+
+  let nextCursor: string | null = null;
+  if (rows.length === fetchCount) {
+    // The lookahead row exists — the boundary is the LAST SHOWN row; the next page
+    // starts strictly after the (rank, id) cut and the lookahead becomes its first row.
+    nextCursor = encodeSearchCursor(rows[fetchCount - 2]);
   }
 
   return { items, nextCursor };
