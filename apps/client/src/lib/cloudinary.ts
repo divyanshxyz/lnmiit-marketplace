@@ -115,6 +115,7 @@ export function uploadToCloudinary(
     // Cloudinary recomputes the signature over the params it RECEIVES — every
     // signed param must be echoed into the FormData or the upload 401s (CR-01).
     form.append("allowed_formats", sig.allowedFormats.join(","));
+    form.append("max_file_size", String(sig.maxFileSize));
     form.append("signature", sig.signature);
     xhr.send(form);
   });

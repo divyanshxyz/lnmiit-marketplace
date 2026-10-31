@@ -22,6 +22,7 @@ const SIG = {
   timestamp: 1793438970,
   folder: "listings" as const,
   allowedFormats: ["jpg", "jpeg", "png", "webp"],
+  maxFileSize: 5242880,
   signature: "abcdef1234567890",
   uploadUrl: "https://api.cloudinary.com/v1_1/test-cloud/image/upload",
 };
@@ -135,6 +136,7 @@ describe("uploadToCloudinary", () => {
       "api_key",
       "file",
       "folder",
+      "max_file_size",
       "signature",
       "timestamp",
     ]);
@@ -144,6 +146,9 @@ describe("uploadToCloudinary", () => {
     expect((form as FormData).get("folder")).toBe(SIG.folder);
     expect((form as FormData).get("allowed_formats")).toBe(
       SIG.allowedFormats.join(","),
+    );
+    expect((form as FormData).get("max_file_size")).toBe(
+      String(SIG.maxFileSize),
     );
     expect((form as FormData).get("signature")).toBe(SIG.signature);
 

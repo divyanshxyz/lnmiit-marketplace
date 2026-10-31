@@ -14,6 +14,11 @@ export const uploadsRouter = Router();
 
 const UPLOAD_FOLDER = "listings";
 const ALLOWED_FORMATS = ["jpg", "jpeg", "png", "webp"] as const;
+// WR-03: signed into the params so one signature cannot authorize an
+// unlimited-size upload during its 1-hour validity. Matches the client's
+// FILE_CONSTANTS.maxSizeMB pre-check (the client is untrusted; this is the
+// enforced cap).
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 uploadsRouter.post("/signature", requireAuth(), async (req, res) => {
   await limitUploadSign(req.user!.id);
@@ -22,6 +27,7 @@ uploadsRouter.post("/signature", requireAuth(), async (req, res) => {
     timestamp,
     folder: UPLOAD_FOLDER,
     allowed_formats: ALLOWED_FORMATS.join(","),
+    max_file_size: MAX_FILE_SIZE,
   };
   res.json(
     uploadSignatureResponseSchema.parse({
@@ -30,6 +36,7 @@ uploadsRouter.post("/signature", requireAuth(), async (req, res) => {
       timestamp,
       folder: UPLOAD_FOLDER,
       allowedFormats: [...ALLOWED_FORMATS],
+      maxFileSize: MAX_FILE_SIZE,
       signature: cloudinary.utils.api_sign_request(
         paramsToSign,
         env.CLOUDINARY_API_SECRET,
