@@ -129,7 +129,9 @@ describe("uploadToCloudinary", () => {
     const form = xhr.body;
     expect(form).toBeInstanceOf(FormData);
     // The field set is exactly the server-signed params (T-03-14) — no drift.
+    // Every signed param is echoed (CR-01: omitting one 401s the upload).
     expect([...(form as FormData).keys()].sort()).toEqual([
+      "allowed_formats",
       "api_key",
       "file",
       "folder",
@@ -140,6 +142,9 @@ describe("uploadToCloudinary", () => {
     expect((form as FormData).get("api_key")).toBe(SIG.apiKey);
     expect((form as FormData).get("timestamp")).toBe(String(SIG.timestamp));
     expect((form as FormData).get("folder")).toBe(SIG.folder);
+    expect((form as FormData).get("allowed_formats")).toBe(
+      SIG.allowedFormats.join(","),
+    );
     expect((form as FormData).get("signature")).toBe(SIG.signature);
 
     xhr.fire(40, 100);

@@ -112,6 +112,9 @@ export function uploadToCloudinary(
     form.append("api_key", sig.apiKey);
     form.append("timestamp", String(sig.timestamp));
     form.append("folder", sig.folder);
+    // Cloudinary recomputes the signature over the params it RECEIVES — every
+    // signed param must be echoed into the FormData or the upload 401s (CR-01).
+    form.append("allowed_formats", sig.allowedFormats.join(","));
     form.append("signature", sig.signature);
     xhr.send(form);
   });
