@@ -1,8 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { v2 as cloudinary } from "cloudinary";
 import type { ListingCreate, ListingStatus, ListingUpdate } from "@lnm/shared";
 import { AppError } from "../api/middleware/appError";
 import { limitListingCreate, limitRelist } from "../api/middleware/rateLimit";
+// The configured Cloudinary singleton (04-03 Task 1, L-1 fix): the direct
+// `import { v2 as cloudinary } from "cloudinary"` ran UNCONFIGURED (auto-config reads
+// only CLOUDINARY_URL, absent here) — this import routes every destroy call through the
+// explicit env-key config, repairing the silently-failing image-diff destroy path.
+import { cloudinary } from "../config/cloudinary";
 import { prisma } from "../lib/prisma";
 import { getListingBySlug } from "../repositories/listing.repo";
 

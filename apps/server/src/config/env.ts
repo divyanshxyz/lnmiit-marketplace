@@ -33,6 +33,18 @@ export const envSchema = z.object({
   LISTING_DAILY_CAP: z.coerce.number().int().positive().default(10), // D-07: per-user 24h posting cap (rl:listing:create)
   UPLOAD_SIGN_DAILY_CAP: z.coerce.number().int().positive().default(50), // per-user 24h signature-issuance cap (rl:upload:sig) — orphan-upload abuse window
   RELIST_DAILY_CAP: z.coerce.number().int().positive().default(3), // D-03: per-user 24h relist (ARCHIVED→AVAILABLE) cap (rl:listing:relist) — anti-bump, env-tunable per Research A4
+  // Dry-run-first gate for the 04-03 maintenance sweeps (WORK-02/03). STRING-BACKED on
+  // purpose — NOT z.coerce.boolean(), which is verified against the installed zod to
+  // parse "false" as true (Boolean("false") is true) and would make the documented
+  // enforcement flip unreachable (every sweep permanently log-only). absent → true (the
+  // shipped dry-run default); "false" → false (enforcement: set the literal string in
+  // .env + restart — a deploy-config change, never a code change; read at RUN time);
+  // anything else ("TRUE"/"1"/"yes") FAILS the parse — the same fail-fast boot contract
+  // every other envSchema key carries (04-03 Task 1's env.test.ts pins all four cases).
+  SWEEP_DRY_RUN: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -61,4 +61,45 @@ describe("envSchema", () => {
       expect(parsed.data.UPLOAD_SIGN_DAILY_CAP).toBe(50);
     }
   });
+
+  // SWEEP_DRY_RUN (04-03 Task 1): string-backed boolean — the dry-run-first gate for the
+  // maintenance sweeps. The "false" case below is the load-bearing one: it proves the
+  // enforcement flip (set the literal string "false" in .env + restart) is REACHABLE, not
+  // aspirational — a z.coerce.boolean() parse would make it provably impossible.
+  it("defaults SWEEP_DRY_RUN to true when absent (shipped dry-run default)", () => {
+    const parsed = envSchema.safeParse(baseFixture);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.SWEEP_DRY_RUN).toBe(true);
+    }
+  });
+
+  it('parses SWEEP_DRY_RUN "false" to boolean false — the enforcement flip is reachable', () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      SWEEP_DRY_RUN: "false",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.SWEEP_DRY_RUN).toBe(false);
+    }
+  });
+
+  it('parses SWEEP_DRY_RUN "true" to boolean true', () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      SWEEP_DRY_RUN: "true",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.SWEEP_DRY_RUN).toBe(true);
+    }
+  });
+
+  it('rejects non-literal SWEEP_DRY_RUN values ("TRUE"/"1"/"yes") — fail-fast, never silent coercion', () => {
+    for (const bad of ["TRUE", "1", "yes"]) {
+      const parsed = envSchema.safeParse({ ...baseFixture, SWEEP_DRY_RUN: bad });
+      expect(parsed.success).toBe(false);
+    }
+  });
 });
