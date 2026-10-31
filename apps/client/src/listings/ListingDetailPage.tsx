@@ -3,9 +3,22 @@ import {
   CONDITION_LABELS,
   listingDetailSchema,
   type ListingDetail,
+  STATUS_LABELS,
+  type ListingStatus,
 } from "@lnm/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImagePlus, Pencil, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  CircleCheck,
+  ImagePlus,
+  Loader2,
+  Pencil,
+  Tag,
+  Trash2,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
@@ -25,24 +38,31 @@ import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { CompactCardStrip } from "./compactCardStrip";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
 
-// S3 listing detail (LIST-04, DISC-06/07): the anonymous-capable detail surface —
-// gallery (main + 64px thumbs + n/m counter, no arrows/lightbox/zoom), facts
-// block, full description, seller card, owner-only Edit/Delete (delete shares
-// ConfirmDeleteDialog), the server-embedded more-from-seller strip, and the
-// client-side view recording. Single column max-w-lg -> two-column md+ (gallery
-// left, facts right), 24px section gaps. Transport: useQuery ["listing", slug]
-// over apiFetch (the same key the edit form's prefill reads — one cache entry);
-// a 404 (missing/tombstoned/non-AVAILABLE all answer the same status, T-03-17)
-// selects the no-longer-available state, every other failure is retryable.
+// S3 listing detail (LIST-04/05, DISC-06/07): the anonymous-capable detail
+// surface — gallery (main + 64px thumbs + n/m counter, no arrows/lightbox/
+// zoom), facts block (status is SEMANTIC since 04-04 — the badge follows the
+// real status), full description, seller card, owner-only transitions + Edit +
+// Delete (delete shares ConfirmDeleteDialog), the server-embedded
+// more-from-seller strip, and the client-side view recording. Single column
+// max-w-lg -> two-column md+ (gallery left, facts right), 24px section gaps.
+// Transport: useQuery ["listing", slug] over apiFetch (the same key the edit
+// form's prefill reads — one cache entry); a 404 (missing/tombstoned only —
+// non-AVAILABLE slugs serve the FULL page since 04-01, D-05) selects the
+// no-longer-available state, every other failure is retryable.
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
 const GONE_COPY =
   "This listing is no longer available. It may have been deleted.";
+// Transition-failure fallback (UI-SPEC conflict-alert row): used when the
+// failure carries no parseable server message.
+const TRANSITION_FALLBACK_COPY =
+  "That didn't go through — the listing's status just changed.";
 
-/** 404 vs other failures: the detail endpoint 404s missing/tombstoned/
- * non-AVAILABLE slugs alike — that exact status picks the gone state. */
+/** 404 vs other failures: the detail endpoint 404s missing/tombstoned slugs
+ * (non-AVAILABLE slugs serve the full page since 04-01) — that exact status
+ * picks the gone state. */
 class DetailFetchError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -51,6 +71,80 @@ class DetailFetchError extends Error {
     this.status = status;
   }
 }
+
+/** Failure carrying the HTTP status so onError can run the 409 self-correction
+ * invalidation (roadmap criterion 2 — the race loser re-renders server truth). */
+class TransitionError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "TransitionError";
+    this.status = status;
+  }
+}
+
+// The full legal edge set per status (D-03 table, UI-SPEC lifecycle detail
+// column) — render order matters; an edge not in the table never renders.
+const DETAIL_TRANSITIONS: Record<
+  ListingStatus,
+  Array<{
+    label: string;
+    busyLabel: string;
+    Icon: LucideIcon;
+    target: ListingStatus;
+  }>
+> = {
+  AVAILABLE: [
+    {
+      label: "Mark as reserved",
+      busyLabel: "Marking as reserved…",
+      Icon: Tag,
+      target: "RESERVED",
+    },
+    {
+      label: "Mark as sold",
+      busyLabel: "Marking as sold…",
+      Icon: CircleCheck,
+      target: "SOLD",
+    },
+  ],
+  RESERVED: [
+    {
+      label: "Mark as sold",
+      busyLabel: "Marking as sold…",
+      Icon: CircleCheck,
+      target: "SOLD",
+    },
+    {
+      label: "Mark as available",
+      busyLabel: "Marking as available…",
+      Icon: Undo2,
+      target: "AVAILABLE",
+    },
+  ],
+  SOLD: [
+    {
+      label: "Mark as available",
+      busyLabel: "Marking as available…",
+      Icon: Undo2,
+      target: "AVAILABLE",
+    },
+    {
+      label: "Archive listing",
+      busyLabel: "Archiving…",
+      Icon: Archive,
+      target: "ARCHIVED",
+    },
+  ],
+  ARCHIVED: [
+    {
+      label: "Relist",
+      busyLabel: "Relisting…",
+      Icon: ArchiveRestore,
+      target: "AVAILABLE",
+    },
+  ],
+};
 
 // First-load skeleton (UI-SPEC loading row): a gallery-sized square + 3 text
 // bars matching the facts layout — never a spinner-only page.
@@ -70,8 +164,9 @@ function DetailSkeleton() {
   );
 }
 
-// 404 (missing/tombstoned/non-AVAILABLE) — the tombstoned listing is never
-// rendered (T-03-17); the buyer gets the contract copy and a way back.
+// 404 (missing/tombstoned ONLY — non-AVAILABLE statuses render the FULL page
+// below since 04-01, D-05/E12): the tombstoned listing is never rendered
+// (T-03-17); the buyer gets the contract copy and a way back.
 function GoneState() {
   const navigate = useNavigate();
   return (
@@ -207,13 +302,48 @@ function SellerCard({ seller }: { seller: ListingDetail["seller"] }) {
   );
 }
 
-// The loaded detail body — facts, description, seller card, owner actions with
-// the delete confirm, and the more-from-seller strip. Delete failure keeps the
-// listing rendered and mounts the destructive alert (never optimistic removal).
+// S3.1 semantic status badge (04-04): the hardcoded "Available" chip becomes
+// status-driven — AVAILABLE secondary, RESERVED outline, SOLD the stamp fill
+// (border-transparent bg-foreground text-background, matching the D-06 stamp),
+// ARCHIVED muted outline. Label from the shared map — never client-invented.
+function StatusBadge({ status }: { status: ListingStatus }) {
+  if (status === "SOLD") {
+    return (
+      <Badge className="bg-foreground text-background border-transparent">
+        {STATUS_LABELS[status]}
+      </Badge>
+    );
+  }
+  if (status === "RESERVED") {
+    return <Badge variant="outline">{STATUS_LABELS[status]}</Badge>;
+  }
+  if (status === "ARCHIVED") {
+    return (
+      <Badge variant="outline" className="text-muted-foreground">
+        {STATUS_LABELS[status]}
+      </Badge>
+    );
+  }
+  return <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>;
+}
+
+// The loaded detail body — facts, description, seller card, owner actions
+// (transitions + edit + delete) with the delete confirm, and the
+// more-from-seller strip. Failures keep the listing rendered and mount the
+// destructive alert (never optimistic removal or status flips).
 function DetailBody({ data }: { data: ListingDetail }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // Server-truth invalidation set (T-04-07): every surface that renders status
+  // re-fetches — the page itself, the seller hub, saved page, and the feed.
+  function invalidateStatusSurfaces(): void {
+    void queryClient.invalidateQueries({ queryKey: ["listing", data.slug] });
+    void queryClient.invalidateQueries({ queryKey: ["my-listings"] });
+    void queryClient.invalidateQueries({ queryKey: ["favorites"] });
+    void queryClient.invalidateQueries({ queryKey: ["listings"] });
+  }
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -237,6 +367,39 @@ function DetailBody({ data }: { data: ListingDetail }) {
     onError: () => {
       // Keep the listing rendered; the alert below names the failure.
       setConfirmOpen(false);
+    },
+  });
+
+  // Status transition (LIST-05, 04-01 PATCH /:slug/status): server-truth
+  // re-render only — NEVER an optimistic status flip (stamps are
+  // trust-bearing, T-04-07). While pending EVERY transition button disables
+  // (double-submit impossible) and the pending one shows Loader2 + its busy
+  // label.
+  const transitionMutation = useMutation({
+    mutationFn: async (target: ListingStatus) => {
+      const res = await apiFetch(`/api/listings/${data.slug}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+      if (!res.ok) {
+        throw new TransitionError(
+          res.status,
+          parseApiError(res.status, await res.text())?.message ??
+            TRANSITION_FALLBACK_COPY,
+        );
+      }
+      return true;
+    },
+    onSuccess: () => {
+      invalidateStatusSurfaces();
+    },
+    onError: (error) => {
+      // 409 self-correction (roadmap criterion 2): the loser additionally
+      // invalidates so the badge/buttons/stamp re-render the CURRENT status.
+      if (error instanceof TransitionError && error.status === 409) {
+        invalidateStatusSurfaces();
+      }
     },
   });
 
@@ -276,7 +439,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
               {data.title}
             </h1>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="secondary">Available</Badge>
+              <StatusBadge status={data.status} />
               <Badge variant="outline">
                 {CONDITION_LABELS[data.condition]}
               </Badge>
@@ -301,20 +464,66 @@ function DetailBody({ data }: { data: ListingDetail }) {
 
         <SellerCard seller={data.seller} />
 
-        {/* Owner actions (S3.5): only the seller sees them, after a Separator.
-            NO buyer CTA exists — chat lands in Phase 5 (no dead UI). */}
+        {/* Owner actions (S3.5/D-01): only the seller sees them, after a
+            Separator. The block LEADS with the transition buttons (the full
+            legal edge set per the lifecycle table — illegal edges never
+            render), then Edit (hidden when SOLD, D-04), then Delete. NO buyer
+            CTA exists — chat lands in Phase 5 (no dead UI). Non-AVAILABLE
+            payloads render this whole page normally (D-05/E12). */}
         {data.isOwner && (
           <>
             <Separator />
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => navigate(`/listings/${data.slug}/edit`)}
-              >
-                <Pencil aria-hidden="true" />
-                Edit listing
-              </Button>
+            {/* Transition-failure alert (E5/E10/E11): mounted ABOVE the owner
+                actions — the server message verbatim via parseApiError, the
+                fixed fallback when none; a 409 additionally invalidated in
+                onError so the badge/buttons re-render server truth. The
+                listing is never optimistically flipped. */}
+            {transitionMutation.isError && (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  {transitionMutation.error instanceof Error
+                    ? transitionMutation.error.message
+                    : TRANSITION_FALLBACK_COPY}
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {DETAIL_TRANSITIONS[data.status].map((action) => {
+                const pending =
+                  transitionMutation.isPending &&
+                  transitionMutation.variables === action.target;
+                return (
+                  <Button
+                    key={action.target}
+                    type="button"
+                    variant="outline"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => {
+                      transitionMutation.reset();
+                      transitionMutation.mutate(action.target);
+                    }}
+                  >
+                    {pending ? (
+                      <Loader2 aria-hidden="true" className="animate-spin" />
+                    ) : (
+                      <action.Icon aria-hidden="true" />
+                    )}
+                    {pending ? action.busyLabel : action.label}
+                  </Button>
+                );
+              })}
+              {/* D-04: Edit hidden when SOLD — the server rejects edits after
+                  SOLD; the UI never offers the dead click. */}
+              {data.status !== "SOLD" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => navigate(`/listings/${data.slug}/edit`)}
+                >
+                  <Pencil aria-hidden="true" />
+                  Edit listing
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="destructive"

@@ -272,3 +272,233 @@ describe("ListingDetailPage — more-from-seller strip (DISC-06)", () => {
     expect(screen.getByText("Free")).toBeTruthy();
   });
 });
+
+// 04-04 status lifecycle UI (LIST-05 client half): the semantic status badge,
+// the full legal edge set of transition buttons (illegal edges never render),
+// busy states, the 409/429 alert behaviors with the self-correction
+// invalidation, and the non-AVAILABLE full-page render.
+
+/** Mount with a dedicated PATCH /api/listings/:slug/status responder (the
+ * transition endpoint is a distinct path from the detail GET/DELETE stub). */
+function mountTransitions(
+  detail: unknown,
+  patchResponder: () => Response | Promise<Response>,
+) {
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === `/api/listings/${SLUG}/status` && init?.method === "PATCH") {
+        return patchResponder();
+      }
+      if (path === `/api/listings/${SLUG}`) {
+        if (init?.method === "DELETE") return jsonRes({ ok: true });
+        return jsonRes(detail);
+      }
+      return jsonRes(ERROR_BODY, 404);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const render = renderListings(
+    <Routes>
+      <Route path="/listings/:slug" element={<ListingDetailPage />} />
+    </Routes>,
+    { route: `/listings/${SLUG}`, session: "anonymous" },
+  );
+  return { fetchMock, ...render };
+}
+
+describe("ListingDetailPage — semantic status badge (S3.1, 04-04)", () => {
+  it.each([
+    ["AVAILABLE", "Available", ["bg-secondary"]],
+    ["RESERVED", "Reserved", ["border-border"]],
+    ["SOLD", "Sold", ["bg-foreground", "text-background"]],
+    ["ARCHIVED", "Archived", ["border-border", "text-muted-foreground"]],
+  ])(
+    "renders the %s badge from the shared label map",
+    async (status, label, styleClasses) => {
+      mountDetail({ ...DETAIL, status });
+      await screen.findByText(DETAIL.title);
+      const badge = screen.getByText(label);
+      for (const styleClass of styleClasses) {
+        expect(badge.className).toContain(styleClass);
+      }
+    },
+  );
+});
+
+describe("ListingDetailPage — seller transitions (D-01/D-03, 04-04)", () => {
+  it.each([
+    [
+      "AVAILABLE",
+      ["Mark as reserved", "Mark as sold"],
+      ["lucide-tag", "lucide-circle-check"],
+    ],
+    [
+      "RESERVED",
+      ["Mark as sold", "Mark as available"],
+      ["lucide-circle-check", "lucide-undo-2"],
+    ],
+    [
+      "SOLD",
+      ["Mark as available", "Archive listing"],
+      ["lucide-undo-2", "lucide-archive"],
+    ],
+    ["ARCHIVED", ["Relist"], ["lucide-archive-restore"]],
+  ])(
+    "renders exactly the %s edge set for the owner — illegal edges never render",
+    async (status, labels, iconClasses) => {
+      mountDetail({ ...DETAIL, isOwner: true, status });
+      await screen.findByText(DETAIL.title);
+      const allLabels = [
+        "Mark as reserved",
+        "Mark as sold",
+        "Mark as available",
+        "Archive listing",
+        "Relist",
+      ];
+      for (const label of allLabels) {
+        const button = screen.queryByRole("button", { name: label });
+        if (labels.includes(label)) {
+          expect(button).not.toBeNull();
+          expect(
+            button!.querySelector(`svg.${iconClasses[labels.indexOf(label)]}`),
+          ).not.toBeNull();
+        } else {
+          expect(button).toBeNull();
+        }
+      }
+      // Edit hidden iff SOLD (D-04); Delete unchanged in every status.
+      if (status === "SOLD") {
+        expect(
+          screen.queryByRole("button", { name: "Edit listing" }),
+        ).toBeNull();
+      } else {
+        expect(
+          screen.getByRole("button", { name: "Edit listing" }),
+        ).toBeTruthy();
+      }
+      expect(
+        screen.getByRole("button", { name: "Delete listing" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("disables EVERY transition button while one is pending; the pending one shows Loader2 + its busy label", async () => {
+    let resolvePatch: () => void = () => {};
+    const deferred = new Promise<Response>((resolve) => {
+      resolvePatch = () => resolve(jsonRes({ ok: true }));
+    });
+    mountTransitions({ ...DETAIL, isOwner: true }, () => deferred);
+    await screen.findByText(DETAIL.title);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark as reserved" }),
+    );
+    const busy = await screen.findByRole("button", {
+      name: "Marking as reserved…",
+    });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.querySelector("svg.animate-spin")).not.toBeNull();
+    // The sibling transition button disables too — double-submit impossible.
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Mark as sold",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    // No optimistic flip: the badge still reads Available while in flight.
+    expect(screen.queryByText("Reserved")).toBeNull();
+    resolvePatch();
+    await waitFor(() =>
+      expect(screen.queryByText("Marking as reserved…")).toBeNull(),
+    );
+  });
+
+  it("invalidates the full server-truth set on success", async () => {
+    const { queryClient } = mountTransitions({ ...DETAIL, isOwner: true }, () =>
+      jsonRes({ ok: true }),
+    );
+    await screen.findByText(DETAIL.title);
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mark as reserved" }),
+    );
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalled());
+    const keys = invalidateSpy.mock.calls.map(
+      (call) => (call[0] as { queryKey: readonly unknown[] }).queryKey,
+    );
+    expect(keys).toContainEqual(["listing", SLUG]);
+    expect(keys).toContainEqual(["my-listings"]);
+    expect(keys).toContainEqual(["favorites"]);
+    expect(keys).toContainEqual(["listings"]);
+  });
+
+  it("mounts the server 409 message verbatim and additionally invalidates (the loser's UI self-corrects)", async () => {
+    const { queryClient } = mountTransitions(
+      { ...DETAIL, isOwner: true, status: "RESERVED" },
+      () =>
+        jsonRes(
+          {
+            error: {
+              code: "CONFLICT",
+              message: "Someone just marked this sold.",
+            },
+          },
+          409,
+        ),
+    );
+    await screen.findByText(DETAIL.title);
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    await userEvent.click(screen.getByRole("button", { name: "Mark as sold" }));
+    // The server's conflict copy renders verbatim above the owner actions.
+    expect(
+      await screen.findByText("Someone just marked this sold."),
+    ).toBeTruthy();
+    // The listing stays rendered (never optimistically flipped).
+    expect(screen.getByText(DETAIL.title)).toBeTruthy();
+    expect(screen.getByText("Reserved")).toBeTruthy();
+    // The additional invalidation re-renders server truth.
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalled());
+    const keys = invalidateSpy.mock.calls.map(
+      (call) => (call[0] as { queryKey: readonly unknown[] }).queryKey,
+    );
+    expect(keys).toContainEqual(["listing", SLUG]);
+    expect(keys).toContainEqual(["my-listings"]);
+    expect(keys).toContainEqual(["favorites"]);
+    expect(keys).toContainEqual(["listings"]);
+  });
+
+  it("renders the relist-limit copy on a 429 Relist (E10)", async () => {
+    mountTransitions({ ...DETAIL, isOwner: true, status: "ARCHIVED" }, () =>
+      jsonRes(
+        {
+          error: {
+            code: "RATE_LIMITED",
+            message: "You've reached today's relist limit. Try again tomorrow.",
+          },
+        },
+        429,
+      ),
+    );
+    await screen.findByText(DETAIL.title);
+    await userEvent.click(screen.getByRole("button", { name: "Relist" }));
+    expect(
+      await screen.findByText(
+        "You've reached today's relist limit. Try again tomorrow.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(DETAIL.title)).toBeTruthy();
+  });
+
+  it("renders the full page for a non-AVAILABLE payload (not the gone state, E12)", async () => {
+    mountDetail({ ...DETAIL, status: "SOLD" });
+    await screen.findByText(DETAIL.title);
+    expect(screen.getByText("Sold")).toBeTruthy();
+    expect(screen.getByText("₹1,500")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "This listing is no longer available. It may have been deleted.",
+      ),
+    ).toBeNull();
+  });
+});
