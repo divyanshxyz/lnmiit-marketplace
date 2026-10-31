@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ListingCreate, ListingStatus, ListingUpdate } from "@lnm/shared";
+import { archiveExpired, unreserveStale } from "../repositories/listing.repo";
 import * as listingService from "../services/listing.service";
 import { prisma } from "../lib/prisma";
 
 // The LIST-05/06 status-lifecycle DB suite (04-01): the D-03 transition table, the
-// edit-after-SOLD guard, and the race/atomicity proofs over the REAL Neon dev branch.
+// edit-after-SOLD guard, and the race/atomicity proofs over the REAL Neon dev branch —
+// including the roadmap's explicit LIST-06 CI criterion (two concurrent transitions →
+// exactly one winner / one 409 loser) and the D-01 sweep-vs-seller race proof.
 // Fixtures are suffix-scoped (foundation.db.test.ts / listings.db.test.ts idiom) and
 // cleanup is guarded by CR-01 — a failed beforeAll must never wipe the shared branch.
 // Real limiters are safe here: this suite's suffix-scoped users start empty 24h
@@ -270,5 +273,158 @@ describe("T-04-01 ownership parity on transitions", () => {
     ).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
     const row = await readRow(fixture.id);
     expect(row.status).toBe("AVAILABLE");
+  });
+});
+
+describe("LIST-06 concurrency: two racing seller transitions (roadmap CI criterion)", () => {
+  it("two concurrent transitions on one listing produce exactly ONE winner and one 409 CONFLICT loser — no double-stamp", async () => {
+    const fixture = await seedListing("race-seller", { status: "AVAILABLE" });
+    // Both callers advisory-read AVAILABLE, then both issue the conditional UPDATE —
+    // the row lock serializes them: exactly one matches status='AVAILABLE'.
+    const results = await Promise.allSettled([
+      listingService.transitionListing(sellerId!, fixture.slug, "SOLD"),
+      listingService.transitionListing(sellerId!, fixture.slug, "RESERVED"),
+    ]);
+    const fulfilled = results.filter(
+      (
+        r,
+      ): r is PromiseFulfilledResult<
+        Awaited<ReturnType<typeof listingService.transitionListing>>
+      > => r.status === "fulfilled",
+    );
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    // The loser's rejection is the contract conflict — naming the winner's status.
+    expect(rejected[0]!.reason).toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+    });
+    // The DB row shows EXACTLY ONE applied target: the winner's detail status.
+    const applied = fulfilled[0]!.value.status;
+    const row = await readRow(fixture.id);
+    expect(row.status).toBe(applied);
+    expect(["SOLD", "RESERVED"]).toContain(row.status);
+  });
+});
+
+describe("D-01 sweep-vs-seller race", () => {
+  it("unreserveStale racing a seller transition serializes on the row lock — exactly one wins, the loser no-ops", async () => {
+    const staleChangedAt = new Date(Date.now() - 8 * 86_400_000); // 8 days stale
+    const fixture = await seedListing("race-sweep", {
+      status: "RESERVED",
+      statusChangedAt: staleChangedAt,
+    });
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - 7 * 86_400_000); // D-02's 7-day clock
+    const [sweepResult, transitionResult] = await Promise.allSettled([
+      unreserveStale(now, cutoff),
+      listingService.transitionListing(sellerId!, fixture.slug, "SOLD"),
+    ]);
+    const row = await readRow(fixture.id);
+    // The final status is EXACTLY one of the two winner outcomes — never both, never
+    // a double-flip anomaly. Branch on the row (not the count: the sweep is global,
+    // so its count can include foreign stale rows under exotic parallel runs).
+    if (row.status === "AVAILABLE") {
+      // Sweep won: the seller's transition lost with 409 naming the CURRENT status,
+      // and the sweep matched this row (count >= 1).
+      expect(transitionResult.status).toBe("rejected");
+      if (transitionResult.status === "rejected") {
+        expect(transitionResult.reason).toMatchObject({
+          status: 409,
+          code: "CONFLICT",
+          message: expect.stringContaining("currently available"),
+        });
+      }
+      expect(sweepResult.status).toBe("fulfilled");
+      expect(
+        sweepResult.status === "fulfilled" ? sweepResult.value.count : 0,
+      ).toBeGreaterThanOrEqual(1);
+      // statusChangedAt is consistent with the winner — the sweep's own `now` stamp.
+      expect(row.statusChangedAt!.getTime()).toBe(now.getTime());
+    } else {
+      // Seller won: the transition fulfilled and the sweep's WHERE matched 0 rows
+      // for this listing (this run owns the only stale RESERVED row).
+      expect(row.status).toBe("SOLD");
+      expect(transitionResult.status).toBe("fulfilled");
+      expect(sweepResult.status).toBe("fulfilled");
+      expect(
+        sweepResult.status === "fulfilled" ? sweepResult.value.count : -1,
+      ).toBe(0);
+      // statusChangedAt moved past the stale seed — the seller's flip stamped it.
+      expect(row.statusChangedAt!.getTime()).toBeGreaterThan(
+        staleChangedAt.getTime(),
+      );
+    }
+  });
+});
+
+describe("unreserveStale selectivity (D-02)", () => {
+  it("flips ONLY stale RESERVED rows; fresh RESERVED and AVAILABLE/SOLD/ARCHIVED are untouched", async () => {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - 7 * 86_400_000);
+    const stale = await seedListing("unreserve-stale", {
+      status: "RESERVED",
+      statusChangedAt: new Date(now.getTime() - 8 * 86_400_000),
+    });
+    const fresh = await seedListing("unreserve-fresh", {
+      status: "RESERVED",
+      statusChangedAt: now, // changed moments ago — above the cutoff
+    });
+    const available = await seedListing("unreserve-avail", {
+      status: "AVAILABLE",
+      statusChangedAt: new Date(now.getTime() - 8 * 86_400_000),
+    });
+    const sold = await seedListing("unreserve-sold", {
+      status: "SOLD",
+      statusChangedAt: new Date(now.getTime() - 8 * 86_400_000),
+    });
+    const archived = await seedListing("unreserve-arch", {
+      status: "ARCHIVED",
+      statusChangedAt: new Date(now.getTime() - 8 * 86_400_000),
+    });
+    const result = await unreserveStale(now, cutoff);
+    // At least this suite's stale row flipped (a foreign stale RESERVED would also
+    // legitimately match — the sweep is global by design).
+    expect(result.count).toBeGreaterThanOrEqual(1);
+    const flipped = await readRow(stale.id);
+    expect(flipped.status).toBe("AVAILABLE");
+    expect(flipped.statusChangedAt!.getTime()).toBe(now.getTime());
+    // Every non-target is untouched.
+    expect((await readRow(fresh.id)).status).toBe("RESERVED");
+    expect((await readRow(available.id)).status).toBe("AVAILABLE");
+    expect((await readRow(sold.id)).status).toBe("SOLD");
+    expect((await readRow(archived.id)).status).toBe("ARCHIVED");
+  });
+});
+
+describe("archiveExpired selectivity (WORK-02, D-01)", () => {
+  it("flips ONLY AVAILABLE ∧ expired rows; expired RESERVED and fresh AVAILABLE are untouched", async () => {
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 86_400_000);
+    const nextWeek = new Date(now.getTime() + 7 * 86_400_000);
+    const expired = await seedListing("archive-expired", {
+      status: "AVAILABLE",
+      expiresAt: yesterday,
+    });
+    const fresh = await seedListing("archive-fresh", {
+      status: "AVAILABLE",
+      expiresAt: nextWeek,
+    });
+    const expiredReserved = await seedListing("archive-res", {
+      status: "RESERVED",
+      statusChangedAt: now,
+      expiresAt: yesterday, // past TTL but RESERVED — NEVER a sweep target (D-01)
+    });
+    const result = await archiveExpired(now);
+    expect(result.count).toBeGreaterThanOrEqual(1);
+    const flipped = await readRow(expired.id);
+    expect(flipped.status).toBe("ARCHIVED");
+    expect(flipped.statusChangedAt!.getTime()).toBe(now.getTime());
+    // Non-targets untouched.
+    expect((await readRow(fresh.id)).status).toBe("AVAILABLE");
+    expect((await readRow(expiredReserved.id)).status).toBe("RESERVED");
   });
 });

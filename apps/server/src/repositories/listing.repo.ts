@@ -9,8 +9,9 @@ import { AppError } from "../api/middleware/appError";
 import { prisma } from "../lib/prisma";
 
 // Listing data access (03-01 browse + 03-03 ranked search feeds, DISC-02/03/04/05;
-// 03-05 detail + mine reads, LIST-04; 04-01 status widening, LIST-05/D-05): module over
-// the raw-SQL keyset feed, the slug-keyed detail read, and the seller's own list.
+// 03-05 detail + mine reads, LIST-04; 04-01 status widening + sweep flips,
+// LIST-05/06/D-01/D-02/D-05): module over the raw-SQL keyset feed, the slug-keyed
+// detail read, the seller's own list, and the two batch sweep seams.
 // Status visibility (D-05, 04-01): the feed/search WHERE clauses are UNCHANGED and stay
 // AVAILABLE-only — zero query/keyset churn, and their payloads stay status-free (the
 // SELECT never fetches the column). The detail read (getListingBySlug) serves
@@ -444,4 +445,43 @@ export async function getMyListings(
   }
 
   return { items, nextCursor };
+}
+
+// --- Batch sweep flips (04-01, WORK-02/D-01/D-02) ---------------------------------------
+// The seam 04-03's maintenance-worker processors consume — and the ONLY status writers
+// besides transitionListing. Both follow the house conditional-mutation discipline
+// (refreshToken.repo.ts): NO unconditional writes — the WHERE predicate is the atomic
+// backstop, so a sweep racing a seller transition (or another sweep) serializes on the
+// row lock; losers match 0 rows and no-op SILENTLY (sweeps never 409 anyone — D-01).
+// Every flip stamps statusChangedAt, keeping the D-02 RESERVED clock truthful.
+
+/**
+ * WORK-02 expiry sweep flip: AVAILABLE rows past their expiresAt TTL → ARCHIVED.
+ * RESERVED/SOLD/ARCHIVED rows are NEVER sweep targets (D-01 — the transition table has
+ * no sweep edge for them: zombie RESERVED is unreserveStale's job; SOLD/ARCHIVED are
+ * seller-owned states). Tombstoned rows are invisible. count 0 is a silent no-op.
+ */
+export async function archiveExpired(now: Date) {
+  return prisma.listing.updateMany({
+    where: { status: "AVAILABLE", expiresAt: { lt: now }, deletedAt: null },
+    data: { status: "ARCHIVED", statusChangedAt: now },
+  });
+}
+
+/**
+ * D-02 auto-unreserve sweep flip: RESERVED rows left stale past the cutoff →
+ * AVAILABLE. The clock is statusChangedAt — NEVER updatedAt, which D-04 edits pollute
+ * (the whole reason the column exists). RESERVED_STALE_DAYS = 7 is resolved by the
+ * CALLER (04-03's scheduler), not hard-coded here — this seam stays policy-free.
+ * Tombstoned rows are invisible. count 0 is a silent no-op.
+ */
+export async function unreserveStale(now: Date, cutoff: Date) {
+  return prisma.listing.updateMany({
+    where: {
+      status: "RESERVED",
+      statusChangedAt: { lt: cutoff },
+      deletedAt: null,
+    },
+    data: { status: "AVAILABLE", statusChangedAt: now },
+  });
 }
