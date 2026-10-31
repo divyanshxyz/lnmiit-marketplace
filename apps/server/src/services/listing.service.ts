@@ -1,30 +1,60 @@
 import { randomBytes } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
-import type { ListingCreate, ListingUpdate } from "@lnm/shared";
+import type { ListingCreate, ListingStatus, ListingUpdate } from "@lnm/shared";
 import { AppError } from "../api/middleware/appError";
-import { limitListingCreate } from "../api/middleware/rateLimit";
+import { limitListingCreate, limitRelist } from "../api/middleware/rateLimit";
 import { prisma } from "../lib/prisma";
 import { getListingBySlug } from "../repositories/listing.repo";
 
-// Listing service (LIST-01/02/03, 03-05): every mutation is OWNERSHIP-KEYED — the
-// sellerId rides inside the Prisma WHERE clause (never a post-fetch check, T-03-04),
-// and identity arrives from the route's req.user.id parameter, never the request body
-// (T-02-14). Foreign, tombstoned, and missing targets all answer the same 404
-// NOT_FOUND — no existence leak (T-03-06).
+// Listing service (LIST-01/02/03, 03-05; LIST-05/06 status lifecycle, 04-01): every
+// mutation is OWNERSHIP-KEYED — the sellerId rides inside the Prisma WHERE clause
+// (never a post-fetch check, T-03-04), and identity arrives from the route's req.user.id
+// parameter, never the request body (T-02-14). Foreign, tombstoned, and missing targets
+// all answer the same 404 NOT_FOUND — no existence leak (T-03-06).
 // Slug discipline (Pitfall 8): slugify(title) + 8-char crypto random suffix, retried
 // up to 3 times against an existence check, then 409 CONFLICT; P2002 remains the race
 // safety net (errorHandler maps it to 409). Edit NEVER regenerates the slug. Deletes
 // are tombstones only — Cloudinary assets are kept (the partial index releases the
 // slug, proven by foundation.db.test.ts). Image-diff destruction happens AFTER the DB
 // transaction commits, best-effort (Pitfall 7 — a failed save never loses live images).
-// The D-07 posting cap is invoked HERE, in the service, before the write (the
-// otp.service call-site rule — rate limits never live in routes).
+// Rate limits are invoked HERE, in the service, before the write (the otp.service
+// call-site rule — rate limits never live in routes): the D-07 posting cap and the
+// D-03 relist gate (limitRelist on the ARCHIVED→AVAILABLE edge).
+// Status lifecycle (04-01, D-03): transitions go through the TRANSITIONS table and ONE
+// atomic conditional updateMany whose WHERE carries { id, sellerId, status: FROM } —
+// the WHERE IS the correctness backstop (LIST-06); the pre-write read is advisory UX
+// shaping only. Every status write stamps statusChangedAt (the truthful 7-day RESERVED
+// clock, D-02 — edits touch updatedAt but never statusChangedAt). expiresAt policy
+// (Pitfall 2 / anti-bump): set at create (LISTING_TTL_DAYS), NEVER refreshed by edits,
+// reset ONLY by the relist edge.
 
 const SLUG_BASE_MAX = 60; // slugified title cap before the 8-char suffix
 const SLUG_ATTEMPTS = 3;
 const MAX_IMAGES = 8;
 const IMAGE_PUBLIC_ID_PATTERN = /^listings\/[A-Za-z0-9_-]+$/; // the 03-04 signed scope
 const NOT_FOUND_MESSAGE = "Listing not found.";
+/** Listing TTL (FEATURES.md "≤ 30–45 days"): the WORK-02 archive sweep horizon. */
+const LISTING_TTL_DAYS = 30;
+const TTL_MS = LISTING_TTL_DAYS * 86_400_000;
+
+/**
+ * The D-03 transition table — target → the statuses a transition may start FROM.
+ * "Everything reopens": RESERVED←AVAILABLE; SOLD←{AVAILABLE,RESERVED};
+ * AVAILABLE←{RESERVED (manual un-reserve + the D-02 sweep), SOLD (undo a mis-mark),
+ * ARCHIVED (relist — rate-limited)}; ARCHIVED←SOLD (declutter). An edge not in the
+ * table, or a current status not in the target's fromSet, is an invalid edge → 409.
+ */
+const TRANSITIONS: Record<ListingStatus, ListingStatus[]> = {
+  RESERVED: ["AVAILABLE"],
+  SOLD: ["AVAILABLE", "RESERVED"],
+  AVAILABLE: ["RESERVED", "SOLD", "ARCHIVED"],
+  ARCHIVED: ["SOLD"],
+};
+
+/** The one conflict message shape — always names the listing's CURRENT status. */
+function conflictMessage(status: string): string {
+  return `That didn't go through — the listing is currently ${status.toLowerCase()}.`;
+}
 
 /**
  * slugify(title) + "-" + 8 hex chars (crypto CSPRNG — Do-Not-Hand-Roll): lowercased,
@@ -125,6 +155,9 @@ export async function createListing(userId: string, data: ListingCreate) {
         condition: data.condition,
         negotiable: data.negotiable,
         hostel: data.hostel,
+        // WORK-02 expiry policy (Pitfall 2): create stamps the 30d TTL — without this
+        // the archive sweep's WHERE expiresAt < now matches nothing, ever.
+        expiresAt: new Date(Date.now() + TTL_MS),
       },
     });
     await tx.listingImage.createMany({
@@ -139,15 +172,18 @@ export async function createListing(userId: string, data: ListingCreate) {
 }
 
 /**
- * LIST-02 edit (owner-only route this phase; the not-SOLD moot-guard arrives with
- * Phase 4's state machine): ONE transaction — find by slug (missing/tombstoned → 404),
- * ownership-keyed updateMany (a foreign listing affects 0 rows → the same 404, never
- * 403), then the simplest correct image diff: replace ALL ListingImage rows to match
- * the submitted ordered list (sortOrder = index of the NEW list). The slug is NEVER
- * regenerated (Pitfall 8). AFTER the transaction commits, removed Cloudinary assets
- * are destroyed best-effort OUTSIDE the transaction (Pitfall 7): a failed save must
- * never lose live images, and a failed destroy must never fail the request — both
- * log-and-continue. Returns the re-read detail (isOwner true for the caller).
+ * LIST-02 edit (D-04, 04-01): ONE transaction — find by slug (missing/tombstoned →
+ * 404), the SOLD guard (edits after SOLD are rejected 409; RESERVED adds NO
+ * restriction — the reserved buyer renegotiates in person), the ownership-keyed
+ * updateMany (a foreign listing affects 0 rows → the same 404, never 403), then the
+ * simplest correct image diff: replace ALL ListingImage rows to match the submitted
+ * ordered list (sortOrder = index of the NEW list). The slug is NEVER regenerated
+ * (Pitfall 8). Edits NEVER refresh expiresAt (anti-bump — editing must never become a
+ * free bump) and NEVER touch statusChangedAt (the D-02 RESERVED clock stays truthful).
+ * AFTER the transaction commits, removed Cloudinary assets are destroyed best-effort
+ * OUTSIDE the transaction (Pitfall 7): a failed save must never lose live images, and
+ * a failed destroy must never fail the request — both log-and-continue. Returns the
+ * re-read detail (isOwner true for the caller).
  */
 export async function updateListing(
   userId: string,
@@ -165,6 +201,12 @@ export async function updateListing(
     });
     if (!existing) {
       throw new AppError(404, "NOT_FOUND", NOT_FOUND_MESSAGE);
+    }
+    // D-04 guard (roadmap criterion 1): SOLD listings are frozen — a seller who
+    // mis-marked SOLD un-sells first (SOLD→AVAILABLE), then edits. RESERVED is
+    // deliberately unrestricted: the reserved buyer renegotiates in person anyway.
+    if (existing.status === "SOLD") {
+      throw new AppError(409, "CONFLICT", "Sold listings can't be edited.");
     }
     // Ownership IN the WHERE (T-03-04): a foreign listing updates 0 rows — the
     // transaction rolls back untouched and the caller gets the same 404 NOT_FOUND.
@@ -231,4 +273,90 @@ export async function deleteListing(
   if (deleted.count === 0) {
     throw new AppError(404, "NOT_FOUND", NOT_FOUND_MESSAGE);
   }
+}
+
+/**
+ * LIST-05/06 (04-01, D-03): the seller-driven status transition — the ONLY status
+ * writer besides the 04-01 sweep flips (archiveExpired/unreserveStale in listing.repo).
+ *
+ * Correctness architecture (Pitfall 3): the opening read is ADVISORY ONLY — it shapes
+ * the UX (which edge the seller wants, the relist gate, a friendly 404) and is NEVER
+ * the correctness check. The entire atomicity story is the ONE conditional updateMany
+ * whose WHERE carries { id, sellerId, status: FROM }: a single UPDATE statement
+ * serializes on the Postgres row lock under read-committed, so of two concurrent
+ * transitions (seller-vs-seller, or the D-01 sweep-vs-seller race) exactly one matches
+ * the FROM status and moves count 1 — the other matches 0 rows and re-reads the CURRENT
+ * status into its 409. There is deliberately NO transaction and NO extra index: status
+ * is one column on one row, so the WHERE guard IS the backstop (Research Pattern 1 —
+ * the Phase 1 partial-unique-index pattern scopes to Phase 5's Offer table, not here).
+ *
+ * Edge rules (D-03): an edge outside TRANSITIONS, or a current status not in the
+ * target's fromSet, is invalid → 409 CONFLICT naming the CURRENT status (one message
+ * for never-legal and no-longer-possible edges alike — server copy is verbatim UI
+ * text). The relist edge (ARCHIVED→AVAILABLE) passes limitRelist BEFORE the write
+ * (service call-site rule — D-03 anti-bump cap, T-04-02) and resets expiresAt to
+ * LISTING_TTL_DAYS from now; every other edge (and every edit, D-04) leaves expiresAt
+ * untouched. Every flip stamps statusChangedAt — the truthful 7-day RESERVED clock
+ * (D-02) that D-04 edits can never pollute.
+ *
+ * Ownership stays IN the WHERE (T-04-01, T-03-04 precedent): a foreign seller's
+ * advisory read finds nothing and answers 404 NOT_FOUND — same parity as
+ * missing/tombstoned slugs, no existence leak. On success the response body is the
+ * re-read detail (server truth — the client never derives the new status locally).
+ */
+export async function transitionListing(
+  userId: string,
+  slug: string,
+  target: ListingStatus,
+) {
+  // Advisory read: shapes the error/gate UX only — never the correctness check.
+  const current = await prisma.listing.findFirst({
+    where: { slug, sellerId: userId, deletedAt: null },
+    select: { id: true, status: true },
+  });
+  if (!current) {
+    throw new AppError(404, "NOT_FOUND", NOT_FOUND_MESSAGE);
+  }
+
+  // Invalid edge (never-legal, e.g. AVAILABLE→ARCHIVED) AND no-longer-possible edges
+  // land here — one message, always naming the CURRENT status (D-03 / UI-SPEC).
+  const fromSet = TRANSITIONS[target];
+  if (!fromSet || !fromSet.includes(current.status)) {
+    throw new AppError(409, "CONFLICT", conflictMessage(current.status));
+  }
+
+  // D-03 relist gate: the ARCHIVED→AVAILABLE edge is the only reopen from the archive
+  // — rate-limit it BEFORE the write (the table check above guarantees target is
+  // AVAILABLE whenever current is ARCHIVED here).
+  const relisting = current.status === "ARCHIVED";
+  if (relisting) {
+    await limitRelist(userId);
+  }
+
+  // THE atomic write (LIST-06): one conditional UPDATE — the WHERE is the backstop.
+  const moved = await prisma.listing.updateMany({
+    where: { id: current.id, sellerId: userId, status: current.status },
+    data: {
+      status: target,
+      statusChangedAt: new Date(),
+      ...(relisting ? { expiresAt: new Date(Date.now() + TTL_MS) } : {}),
+    },
+  });
+  if (moved.count === 0) {
+    // Lost the race (a concurrent seller transition or a sweep flip moved it first).
+    // Re-read the CURRENT status so the conflict names reality, not the stale read.
+    const now_ = await prisma.listing.findFirst({
+      where: { id: current.id },
+      select: { status: true },
+    });
+    throw new AppError(
+      409,
+      "CONFLICT",
+      conflictMessage(now_?.status ?? "unavailable"),
+    );
+  }
+
+  // Server truth is the response body — the caller re-renders from this, never from
+  // the requested target (no optimistic status flip, client anti-pattern).
+  return getListingBySlug(slug, userId);
 }

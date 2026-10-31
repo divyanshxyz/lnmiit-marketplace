@@ -55,12 +55,28 @@ const perUserUploadSign = new Ratelimit({
   limiter: Ratelimit.fixedWindow(env.UPLOAD_SIGN_DAILY_CAP, "24 h"),
   prefix: "rl:upload:sig", // orphan-upload abuse window (T-03-03)
 });
+const perUserRelist = new Ratelimit({
+  redis: redisRest,
+  limiter: Ratelimit.fixedWindow(env.RELIST_DAILY_CAP, "24 h"),
+  prefix: "rl:listing:relist", // D-03: the ARCHIVED→AVAILABLE relist edge (04-01)
+});
+
+const RELIST_CAP_MESSAGE =
+  "You've reached today's relist limit. Try again tomorrow."; // UI-SPEC 429 copy — the D-03 relist gate
 
 /** Throws 429 RATE_LIMITED when the per-user daily posting cap is exhausted (D-07). */
 export async function limitListingCreate(userId: string): Promise<void> {
   const { success } = await perUserListingCreate.limit(userId);
   if (!success) {
     throw new AppError(429, "RATE_LIMITED", LISTING_CAP_MESSAGE);
+  }
+}
+
+/** Throws 429 RATE_LIMITED when the per-user daily relist cap is exhausted (D-03). */
+export async function limitRelist(userId: string): Promise<void> {
+  const { success } = await perUserRelist.limit(userId);
+  if (!success) {
+    throw new AppError(429, "RATE_LIMITED", RELIST_CAP_MESSAGE);
   }
 }
 

@@ -6,9 +6,11 @@ import {
   feedResponseSchema,
   listingCreateSchema,
   listingDetailSchema,
+  listingStatusTransitionSchema,
   listingUpdateSchema,
   type FeedQuery,
   type ListingCreate,
+  type ListingStatusTransition,
   type ListingUpdate,
 } from "@lnm/shared";
 import { validate } from "../middleware/validate";
@@ -23,7 +25,8 @@ import {
 import * as listingService from "../../services/listing.service";
 
 // Listings routes (03-01 browse + 03-03 search feeds, DISC-01..05; 03-05 seller CRUD,
-// LIST-01/02/03/04): the anonymous-capable feed plus the ownership-keyed data plane.
+// LIST-01/02/03/04; 04-01 status transition PATCH, LIST-05/06): the anonymous-capable
+// feed plus the ownership-keyed data plane.
 // GET / rides optionalAuth (anonymous is valid — D-03) + validate(feedQuerySchema,
 // "query") whose parsed data the controller reads from req.validated.query (WR-02:
 // req.query is never assigned). The controller branches on the TRIMMED q (DISC-03):
@@ -130,3 +133,24 @@ listingsRouter.delete("/:slug", requireAuth(), async (req, res) => {
   await listingService.deleteListing(req.user!.id, String(req.params.slug));
   res.status(200).json(listingDeleteResponseSchema.parse({ ok: true }));
 });
+
+// LIST-05/06 (04-01): the seller status transition — requireAuth + the shared
+// { target } schema at the edge; the service owns the D-03 transition table, the
+// race backstop (ownership + current status INSIDE the conditional WHERE, T-04-01),
+// and the relist gate. Declared near PUT/DELETE: PATCH is a distinct verb and the
+// path is deeper than /:slug, so there is no route-order hazard (Pitfall 9). 409
+// CONFLICT bodies flow through the centralized errorHandler contract.
+listingsRouter.patch(
+  "/:slug/status",
+  requireAuth(),
+  validate(listingStatusTransitionSchema, "body"),
+  async (req, res) => {
+    const data = req.validated!.body as ListingStatusTransition;
+    const detail = await listingService.transitionListing(
+      req.user!.id,
+      String(req.params.slug),
+      data.target,
+    );
+    res.json(listingDetailSchema.parse(detail));
+  },
+);

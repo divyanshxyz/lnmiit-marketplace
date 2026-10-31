@@ -32,6 +32,7 @@ export const envSchema = z.object({
   CLOUDINARY_API_SECRET: z.string().min(1), // same dashboard section (reveal) — SERVER-ONLY, signs every upload
   LISTING_DAILY_CAP: z.coerce.number().int().positive().default(10), // D-07: per-user 24h posting cap (rl:listing:create)
   UPLOAD_SIGN_DAILY_CAP: z.coerce.number().int().positive().default(50), // per-user 24h signature-issuance cap (rl:upload:sig) — orphan-upload abuse window
+  RELIST_DAILY_CAP: z.coerce.number().int().positive().default(3), // D-03: per-user 24h relist (ARCHIVED→AVAILABLE) cap (rl:listing:relist) — anti-bump, env-tunable per Research A4
 });
 
 const parsed = envSchema.safeParse(process.env);
