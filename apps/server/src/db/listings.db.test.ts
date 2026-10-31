@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cursorSchema, feedQuerySchema } from "@lnm/shared";
-import { browseFeed, searchFeed } from "../repositories/listing.repo";
+import { cursorSchema, feedQuerySchema, type ListingCreate } from "@lnm/shared";
+import {
+  browseFeed,
+  getListingBySlug,
+  searchFeed,
+} from "../repositories/listing.repo";
+import * as listingService from "../services/listing.service";
 import { prisma } from "../lib/prisma";
 
 // The listing-feed DB suite (03-01 browse + 03-03 ranked search — DISC-02/03/04/05
@@ -569,5 +574,112 @@ describe("searchFeed — ranked FTS (DISC-03) and (rank, id) stability (DISC-04)
     // No skips: my rows collected across pages equal my pre-insert full ordering,
     // in order — later pages continued exactly where page 1 stopped.
     expect(collected.filter((s) => MY_SLUGS.has(s))).toEqual(fullMine);
+  });
+});
+
+// The 03-05 service + detail-read suite (LIST-01/03/04): the slug ladder and the
+// slug-keyed detail read proven against the real DB. The two same-title creates ride
+// the REAL service — including its real D-07 limiter call, which is safe here: the
+// suite's suffix-scoped user starts an empty 24h window on every run.
+describe("listing service + detail read (03-05)", () => {
+  it("two same-title creates get distinct slugs via the random suffix (LIST-01)", async () => {
+    const payload: ListingCreate = {
+      title: "Same Title Cycle",
+      description: "Created by the 03-05 DB suite",
+      category: "CYCLES",
+      price: 123_400,
+      condition: "GOOD",
+      negotiable: false,
+      hostel: "BH1",
+      imagePublicIds: [`listings/svc-a-${suffix}`, `listings/svc-b-${suffix}`],
+    };
+    const a = await listingService.createListing(sellerId!, payload);
+    const b = await listingService.createListing(sellerId!, payload);
+    expect(a.slug).not.toBe(b.slug);
+    expect(a.slug).toMatch(/^same-title-cycle-[0-9a-f]{8}$/);
+    expect(b.slug).toMatch(/^same-title-cycle-[0-9a-f]{8}$/);
+    // ListingImage rows landed with sortOrder = pick index (D-06 first image = cover).
+    const images = await prisma.listingImage.findMany({
+      where: { listingId: a.id },
+      orderBy: { sortOrder: "asc" },
+    });
+    expect(images.map((image) => image.publicId)).toEqual([
+      `listings/svc-a-${suffix}`,
+      `listings/svc-b-${suffix}`,
+    ]);
+  });
+
+  it("tombstoned listings do not block slug reuse (the partial index releases)", async () => {
+    const fixed = `svc-reuse-${suffix}`;
+    const base = {
+      sellerId: sellerId!,
+      slug: fixed,
+      description: "Created by the 03-05 DB suite",
+      category: "MISC",
+      price: 1,
+      condition: "FAIR",
+      hostel: "GH",
+    } as const;
+    const first = await prisma.listing.create({
+      data: { ...base, title: "Reuse one" },
+      select: { id: true },
+    });
+    const tombstoned = await prisma.listing.updateMany({
+      where: { id: first.id },
+      data: { deletedAt: new Date() },
+    });
+    expect(tombstoned.count).toBe(1);
+    const second = await prisma.listing.create({
+      data: { ...base, title: "Reuse two" },
+      select: { id: true },
+    });
+    expect(second.id).not.toBe(first.id);
+  });
+
+  it("getListingBySlug on a tombstoned or missing slug answers 404 NOT_FOUND (prohibition 3)", async () => {
+    await expect(getListingBySlug(tomb.slug, null)).rejects.toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    await expect(getListingBySlug("no-such-slug", null)).rejects.toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("detail read maps the full wire shape: ordered images, seller block, isOwner", async () => {
+    const asOwner = await getListingBySlug(alpha.slug, sellerId!);
+    expect(asOwner.isOwner).toBe(true);
+    expect(asOwner.status).toBe("AVAILABLE");
+    expect(asOwner.slug).toBe(alpha.slug);
+    expect(asOwner.price).toBe(100_000);
+    expect(asOwner.images).toEqual([
+      { publicId: `listings/db-alpha-cover-${suffix}`, sortOrder: 0 },
+      { publicId: `listings/db-alpha-second-${suffix}`, sortOrder: 1 },
+    ]);
+    const anon = await getListingBySlug(alpha.slug, null);
+    expect(anon.isOwner).toBe(false);
+    // The DB-suite user carries no profile — the nullable seller block maps nulls.
+    expect(anon.seller.displayName).toBeNull();
+    expect(anon.seller.hostel).toBeNull();
+    expect(anon.seller.batch).toBeNull();
+    expect(typeof anon.seller.memberSince).toBe("string");
+    expect(typeof anon.updatedAt).toBe("string");
+  });
+
+  it("moreFromSeller excludes the current listing and non-AVAILABLE rows, recency-ordered, capped at 6", async () => {
+    const detail = await getListingBySlug(alpha.slug, null);
+    const slugs = detail.moreFromSeller.map((card) => card.slug);
+    expect(slugs).not.toContain(alpha.slug);
+    expect(slugs).not.toContain(tomb.slug);
+    expect(slugs).not.toContain(sold.slug);
+    expect(detail.moreFromSeller.length).toBeLessThanOrEqual(6);
+    for (let i = 1; i < detail.moreFromSeller.length; i += 1) {
+      expect(
+        new Date(detail.moreFromSeller[i - 1].createdAt).getTime(),
+      ).toBeGreaterThanOrEqual(
+        new Date(detail.moreFromSeller[i].createdAt).getTime(),
+      );
+    }
   });
 });
