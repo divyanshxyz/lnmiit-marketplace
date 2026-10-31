@@ -14,10 +14,12 @@ export const uploadsRouter = Router();
 
 const UPLOAD_FOLDER = "listings";
 const ALLOWED_FORMATS = ["jpg", "jpeg", "png", "webp"] as const;
-// WR-03: signed into the params so one signature cannot authorize an
-// unlimited-size upload during its 1-hour validity. Matches the client's
-// FILE_CONSTANTS.maxSizeMB pre-check (the client is untrusted; this is the
-// enforced cap).
+// WR-03 (revised at UAT, G-3-2): max_file_size is NOT signature-bindable —
+// Cloudinary excludes it from the upload string-to-sign, so signing it
+// guarantees a 401 Invalid Signature on every upload (empirically proven
+// against the live API). The size cap is enforced by the client pre-check
+// (FILE_CONSTANTS.maxSizeMB, untrusted) + the per-user daily issuance cap;
+// the per-signature size bound is a documented accepted residual.
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 uploadsRouter.post("/signature", requireAuth(), async (req, res) => {
@@ -27,7 +29,6 @@ uploadsRouter.post("/signature", requireAuth(), async (req, res) => {
     timestamp,
     folder: UPLOAD_FOLDER,
     allowed_formats: ALLOWED_FORMATS.join(","),
-    max_file_size: MAX_FILE_SIZE,
   };
   res.json(
     uploadSignatureResponseSchema.parse({

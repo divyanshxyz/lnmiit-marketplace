@@ -136,7 +136,6 @@ describe("uploadToCloudinary", () => {
       "api_key",
       "file",
       "folder",
-      "max_file_size",
       "signature",
       "timestamp",
     ]);
@@ -147,9 +146,9 @@ describe("uploadToCloudinary", () => {
     expect((form as FormData).get("allowed_formats")).toBe(
       SIG.allowedFormats.join(","),
     );
-    expect((form as FormData).get("max_file_size")).toBe(
-      String(SIG.maxFileSize),
-    );
+    // max_file_size is never sent: Cloudinary excludes it from the
+    // string-to-sign, so echoing it would 401 the upload (G-3-2).
+    expect((form as FormData).get("max_file_size")).toBeNull();
     expect((form as FormData).get("signature")).toBe(SIG.signature);
 
     xhr.fire(40, 100);
