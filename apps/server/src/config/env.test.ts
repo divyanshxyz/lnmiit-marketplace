@@ -17,6 +17,9 @@ const baseFixture = {
     "fixture-jwt-access-secret-0123456789abcdef0123456789abcdef0123456789abcdef",
   GMAIL_USER: "mailer@lnmiit.ac.in",
   GMAIL_APP_PASSWORD: "fixture-app-password",
+  CLOUDINARY_CLOUD_NAME: "fixture-cloud",
+  CLOUDINARY_API_KEY: "fixture-api-key",
+  CLOUDINARY_API_SECRET: "fixture-api-secret",
 };
 
 describe("envSchema", () => {
@@ -36,6 +39,26 @@ describe("envSchema", () => {
     if (parsed.success) {
       expect(parsed.data.PORT).toBe(3000);
       expect(parsed.data.CLIENT_URL).toBe("http://localhost:5173");
+    }
+  });
+
+  it("requires each CLOUDINARY_* key — boot would fail fast without any of them (LIST-01)", () => {
+    for (const key of [
+      "CLOUDINARY_CLOUD_NAME",
+      "CLOUDINARY_API_KEY",
+      "CLOUDINARY_API_SECRET",
+    ] as const) {
+      const missing = { ...baseFixture, [key]: undefined };
+      expect(envSchema.safeParse(missing).success).toBe(false);
+    }
+  });
+
+  it("defaults the two Phase 3 caps (LISTING_DAILY_CAP 10, UPLOAD_SIGN_DAILY_CAP 50)", () => {
+    const parsed = envSchema.safeParse(baseFixture);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.LISTING_DAILY_CAP).toBe(10);
+      expect(parsed.data.UPLOAD_SIGN_DAILY_CAP).toBe(50);
     }
   });
 });

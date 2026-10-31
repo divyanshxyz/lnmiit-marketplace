@@ -23,6 +23,15 @@ export const envSchema = z.object({
   OTP_SEND_PER_IP: z.coerce.number().int().positive().default(30), // rate limit: request-otp per-IP window
   OTP_VERIFY_PER_IP: z.coerce.number().int().positive().default(20), // rate limit: verify-otp per-IP window
   OTP_DAILY_BUDGET: z.coerce.number().int().positive().default(300), // global daily send budget — keeps ~200 sends under Gmail's 500/day
+  // Cloudinary signed direct uploads (LIST-01, Phase 3) — REQUIRED, unlike the Gmail-optional
+  // pair: the signature endpoint cannot mint scoped signatures without the account's key pair.
+  // Server-only secret — never sent to the client; the client bundle gets cloud name + key +
+  // signature only (T-03-05). Boot fails fast without them, same gate shape as JWT_ACCESS_SECRET.
+  CLOUDINARY_CLOUD_NAME: z.string().min(1), // Console -> Dashboard -> Product environment credentials
+  CLOUDINARY_API_KEY: z.string().min(1), // same dashboard section — public half of the signing pair
+  CLOUDINARY_API_SECRET: z.string().min(1), // same dashboard section (reveal) — SERVER-ONLY, signs every upload
+  LISTING_DAILY_CAP: z.coerce.number().int().positive().default(10), // D-07: per-user 24h posting cap (rl:listing:create)
+  UPLOAD_SIGN_DAILY_CAP: z.coerce.number().int().positive().default(50), // per-user 24h signature-issuance cap (rl:upload:sig) — orphan-upload abuse window
 });
 
 const parsed = envSchema.safeParse(process.env);
