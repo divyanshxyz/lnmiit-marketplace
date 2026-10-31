@@ -1,6 +1,15 @@
-import { feedResponseSchema } from "@lnm/shared";
+import { feedResponseSchema, type ListingStatus } from "@lnm/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  CircleCheck,
+  Loader2,
+  Pencil,
+  Trash2,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
@@ -12,17 +21,28 @@ import { parseApiError } from "../lib/apiError";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
 import { ListingCard } from "./ListingCard";
 
-// S5 my-listings hub (LIST-02/03): the lean-card grid of the caller's own
+// S5 my-listings hub (LIST-02/03/05): the lean-card grid of the caller's own
 // listings (GET /api/listings/mine through the feed contract, nextCursor null)
-// with an owner row per card — outline xs "Edit" (Pencil -> /listings/:slug/edit)
-// and destructive xs "Delete" (Trash2 -> the shared S3 ConfirmDeleteDialog).
-// COMPOSE route: ListingCard is a whole-card Link, so the owner row sits OUTSIDE
-// the link, beneath the card — ListingCard.tsx itself stays untouched (the D-02
-// fixed 5-part card anatomy is preserved for the feed). No filters row here;
-// per-listing status filters are Phase 4 scope. Delete failure keeps the card
-// and mounts the destructive alert — never optimistic removal. ["my-listings"]
-// is the query key the create/edit/delete mutations already invalidate (03-08
-// form, this page's own delete), so edits and deletes refetch this hub.
+// with an owner row per card — a leading context-aware transition Button
+// (outline xs, the UI-SPEC lifecycle table's "My Listings row button" column:
+// AVAILABLE/RESERVED -> "Mark as sold", SOLD -> "Archive listing", ARCHIVED ->
+// "Relist"; an absent optional status renders NO transition button — E7
+// partial rule, the row degrades never breaks), outline xs "Edit" (Pencil ->
+// /listings/:slug/edit, HIDDEN when status === SOLD per D-04 — the server
+// rejects edits after SOLD, the UI never offers the dead click), and
+// destructive xs "Delete" (Trash2 -> the shared S3 ConfirmDeleteDialog).
+// COMPOSE route: ListingCard is a whole-card Link, so the owner row sits
+// OUTSIDE the link, beneath the card; cards stamp themselves from the 04-01
+// mine payload's optional status (D-06). The transition mutation PATCHes
+// /api/listings/:slug/status { target } and re-renders from server truth —
+// NEVER an optimistic status flip (stamps are trust-bearing, T-04-07); a 409
+// ADDITIONALLY invalidates ["my-listings"] so the race loser's row snaps to
+// the CURRENT status (roadmap criterion 2). Transition conflicts and the
+// relist 429 mount in the SAME page-level destructive Alert slot as delete
+// failures (one slot, above the grid) — the server message verbatim via
+// parseApiError. Cards are never optimistically removed or restyled.
+// ["my-listings"] is the query key the create/edit/delete/transition
+// mutations invalidate, so every change refetches this hub.
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
@@ -30,6 +50,54 @@ const NETWORK_ERROR_COPY =
 const EMPTY_HEADING = "You haven't posted anything yet";
 const EMPTY_BODY =
   "Something in your room you no longer use? Post it in under a minute.";
+
+/** Failure carrying the HTTP status so onError can run the 409 self-correction
+ * invalidation (roadmap criterion 2 — the race loser re-renders server truth). */
+class TransitionError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "TransitionError";
+    this.status = status;
+  }
+}
+
+/** The context-aware row transition per the UI-SPEC lifecycle table's "My
+ * Listings row button" column: exactly ONE legal edge per status; an absent
+ * optional status (or any other shape) renders NO transition button. */
+function rowTransition(status: ListingStatus | undefined): {
+  label: string;
+  busyLabel: string;
+  Icon: LucideIcon;
+  target: ListingStatus;
+} | null {
+  switch (status) {
+    case "AVAILABLE":
+    case "RESERVED":
+      return {
+        label: "Mark as sold",
+        busyLabel: "Marking as sold…",
+        Icon: CircleCheck,
+        target: "SOLD",
+      };
+    case "SOLD":
+      return {
+        label: "Archive listing",
+        busyLabel: "Archiving…",
+        Icon: Archive,
+        target: "ARCHIVED",
+      };
+    case "ARCHIVED":
+      return {
+        label: "Relist",
+        busyLabel: "Relisting…",
+        Icon: ArchiveRestore,
+        target: "AVAILABLE",
+      };
+    default:
+      return null;
+  }
+}
 
 // First-load skeleton — 8 Card-shaped placeholders in the real grid positions.
 function SkeletonCard() {
@@ -91,23 +159,75 @@ export function MyListingsPage() {
     },
   });
 
+  // Status transition (LIST-05, 04-01 PATCH /:slug/status): server-truth
+  // re-render only — NEVER an optimistic status flip (T-04-07). While pending,
+  // the tapped row's button disables and shows Loader2 + its busy label; other
+  // rows stay interactive.
+  const transitionMutation = useMutation({
+    mutationFn: async ({
+      slug,
+      target,
+    }: {
+      slug: string;
+      target: ListingStatus;
+    }) => {
+      const res = await apiFetch(`/api/listings/${slug}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+      if (!res.ok) {
+        throw new TransitionError(
+          res.status,
+          parseApiError(res.status, await res.text())?.message ??
+            NETWORK_ERROR_COPY,
+        );
+      }
+      return true;
+    },
+    onSuccess: () => {
+      // The hub refetches (stamps + row buttons follow server truth); the
+      // feed and saved page drop/refresh too.
+      void queryClient.invalidateQueries({ queryKey: ["my-listings"] });
+      void queryClient.invalidateQueries({ queryKey: ["listings"] });
+      void queryClient.invalidateQueries({ queryKey: ["favorites"] });
+    },
+    onError: (error) => {
+      // 409 self-correction (roadmap criterion 2): the loser's row re-renders
+      // the CURRENT status so stamps/buttons snap to server truth.
+      if (error instanceof TransitionError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ["my-listings"] });
+      }
+    },
+  });
+
   const items = mine.data?.items ?? [];
   const errorMessage =
     mine.error instanceof Error ? mine.error.message : NETWORK_ERROR_COPY;
+  // ONE page-level destructive slot (E6): whichever mutation failed last —
+  // a transition conflict/429 or the delete failure — renders here, above
+  // the grid.
+  const pageError = transitionMutation.isError
+    ? transitionMutation.error instanceof Error
+      ? transitionMutation.error.message
+      : NETWORK_ERROR_COPY
+    : deleteMutation.isError
+      ? deleteMutation.error instanceof Error
+        ? deleteMutation.error.message
+        : NETWORK_ERROR_COPY
+      : null;
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6">
       <div className="flex flex-col gap-4">
         <h1 className="font-heading text-xl font-semibold">My listings</h1>
 
-        {/* Delete failure alert (E9): the card was never removed optimistically. */}
-        {deleteMutation.isError && (
+        {/* Transition/delete failure alert (E6/E10): ONE slot above the grid;
+            the server message renders verbatim via parseApiError. The card was
+            never optimistically removed, restyled, or status-flipped. */}
+        {pageError && (
           <Alert variant="destructive">
-            <AlertDescription>
-              {deleteMutation.error instanceof Error
-                ? deleteMutation.error.message
-                : NETWORK_ERROR_COPY}
-            </AlertDescription>
+            <AlertDescription>{pageError}</AlertDescription>
           </Alert>
         )}
 
@@ -146,36 +266,75 @@ export function MyListingsPage() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {items.map((item) => (
-              <div key={item.slug} className="flex flex-col gap-2">
-                <ListingCard listing={item} />
-                {/* Owner row — OUTSIDE the card's whole-card Link (compose
-                    route); xs buttons per the S5 contract. */}
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => navigate(`/listings/${item.slug}/edit`)}
-                  >
-                    <Pencil aria-hidden="true" />
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="xs"
-                    onClick={() => {
-                      deleteMutation.reset();
-                      setPendingDelete({ slug: item.slug, title: item.title });
-                    }}
-                  >
-                    <Trash2 aria-hidden="true" />
-                    Delete
-                  </Button>
+            {items.map((item) => {
+              const action = rowTransition(item.status);
+              const rowPending =
+                transitionMutation.isPending &&
+                transitionMutation.variables?.slug === item.slug;
+              return (
+                <div key={item.slug} className="flex flex-col gap-2">
+                  <ListingCard listing={item} />
+                  {/* Owner row — OUTSIDE the card's whole-card Link (compose
+                      route); xs buttons per the S5 contract. The row wraps to
+                      a second line rather than clipping (E6). */}
+                  <div className="flex flex-wrap gap-2">
+                    {action && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={rowPending}
+                        onClick={() => {
+                          transitionMutation.reset();
+                          transitionMutation.mutate({
+                            slug: item.slug,
+                            target: action.target,
+                          });
+                        }}
+                      >
+                        {rowPending ? (
+                          <Loader2
+                            aria-hidden="true"
+                            className="animate-spin"
+                          />
+                        ) : (
+                          <action.Icon aria-hidden="true" />
+                        )}
+                        {rowPending ? action.busyLabel : action.label}
+                      </Button>
+                    )}
+                    {/* D-04: Edit hidden when SOLD — the server rejects edits
+                        after SOLD; an absent status keeps the Phase 3 row. */}
+                    {item.status !== "SOLD" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => navigate(`/listings/${item.slug}/edit`)}
+                      >
+                        <Pencil aria-hidden="true" />
+                        Edit
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="xs"
+                      onClick={() => {
+                        deleteMutation.reset();
+                        setPendingDelete({
+                          slug: item.slug,
+                          title: item.title,
+                        });
+                      }}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      Delete
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

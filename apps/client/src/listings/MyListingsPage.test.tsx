@@ -25,6 +25,18 @@ const ERROR_BODY = {
   error: { code: "NOT_FOUND", message: "Listing not found." },
 };
 
+const CONFLICT_BODY = {
+  error: { code: "CONFLICT", message: "Someone just changed this listing." },
+};
+
+// The server's RELIST_CAP_MESSAGE verbatim (rateLimit.ts) — the 429 wire copy.
+const RELIST_LIMIT_BODY = {
+  error: {
+    code: "RATE_LIMITED",
+    message: "You've reached today's relist limit. Try again tomorrow.",
+  },
+};
+
 const CARD_A = {
   slug: SLUG_A,
   title: "Hero Sprint pro cycle",
@@ -46,14 +58,27 @@ const CARD_B = {
   hostel: "GH",
 };
 
+type MineItem = Record<string, unknown>;
+
 /** Mount the hub at its real route; the edit route renders a probe so the Edit
- * navigation target is assertable. `mineItems` backs the mutable /mine payload. */
-function mountMine(mineItems: unknown[], deleteStatus = 200) {
+ * navigation target is assertable. `mineItems` backs the mutable /mine payload;
+ * `onPatch` answers PATCH /api/listings/:slug/status transition calls. */
+function mountMine(
+  mineItems: MineItem[],
+  deleteStatus = 200,
+  onPatch?: (path: string, body: unknown) => Response | Promise<Response>,
+) {
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       if (path === "/api/listings/mine" && init?.method !== "DELETE") {
         return jsonRes({ items: [...mineItems], nextCursor: null });
+      }
+      if (init?.method === "PATCH" && path.endsWith("/status")) {
+        if (onPatch) {
+          return await onPatch(path, JSON.parse(String(init.body)));
+        }
+        return jsonRes(ERROR_BODY, 404);
       }
       if (init?.method === "DELETE" && path === `/api/listings/${SLUG_B}`) {
         if (deleteStatus === 200) {
@@ -106,7 +131,7 @@ describe("MyListingsPage — owner grid (S5)", () => {
 
 describe("MyListingsPage — delete (shared S3 dialog)", () => {
   it("opens the confirm dialog with the contract copy and removes the card after a successful DELETE", async () => {
-    const mineItems: unknown[] = [CARD_A, CARD_B];
+    const mineItems: MineItem[] = [CARD_A, CARD_B];
     const { fetchMock } = mountMine(mineItems);
     await screen.findByText("Cuddle mattress 6x3");
     const user = userEvent.setup();
@@ -138,7 +163,7 @@ describe("MyListingsPage — delete (shared S3 dialog)", () => {
   });
 
   it("keeps the card and mounts the destructive alert on a failed DELETE", async () => {
-    const mineItems: unknown[] = [CARD_A, CARD_B];
+    const mineItems: MineItem[] = [CARD_A, CARD_B];
     mountMine(mineItems, 500);
     await screen.findByText("Cuddle mattress 6x3");
     const user = userEvent.setup();
@@ -184,5 +209,189 @@ describe("MyListingsPage — empty and error states", () => {
     );
     expect(await screen.findByText("Listing not found.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+// 04-04 status transitions (LIST-05 UI half): the context-aware owner-row
+// transition button per the UI-SPEC lifecycle table, Edit gating at SOLD
+// (D-04), the absent-status degrade rule, busy states, and the 409/429 alert
+// behaviors that make the loser's UI self-correct from server truth.
+describe("MyListingsPage — status transitions (04-04)", () => {
+  it("renders the lifecycle row button per status and no transition button when status is absent", async () => {
+    mountMine([
+      { ...CARD_A, status: "AVAILABLE" },
+      { ...CARD_B, status: "RESERVED" },
+      { ...CARD_A, slug: "third-aa11bb22", title: "Third", status: "SOLD" },
+      {
+        ...CARD_A,
+        slug: "fourth-cc33dd44",
+        title: "Fourth",
+        status: "ARCHIVED",
+      },
+    ]);
+    await screen.findByText("Hero Sprint pro cycle");
+    // AVAILABLE + RESERVED rows -> "Mark as sold" (CircleCheck, target SOLD).
+    expect(
+      screen.getAllByRole("button", { name: "Mark as sold" }),
+    ).toHaveLength(2);
+    for (const soldButton of screen.getAllByRole("button", {
+      name: "Mark as sold",
+    })) {
+      expect(
+        soldButton.querySelector("svg.lucide-circle-check"),
+      ).not.toBeNull();
+    }
+    // SOLD row -> "Archive listing" (Archive); ARCHIVED row -> "Relist"
+    // (ArchiveRestore).
+    expect(
+      screen.getByRole("button", { name: "Archive listing" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Archive listing" })
+        .querySelector("svg.lucide-archive"),
+    ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Relist" })).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Relist" })
+        .querySelector("svg.lucide-archive-restore"),
+    ).not.toBeNull();
+    // Edit hidden ONLY on the SOLD row (D-04) — 3 of 4 rows keep it.
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(3);
+    // Delete unchanged in every status.
+    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(4);
+    cleanup();
+    // Absent optional status -> the Phase 3 row (Edit + Delete, no transition
+    // button) — the row degrades, never breaks (E7 partial rule).
+    mountMine([CARD_A]);
+    await screen.findByText("Hero Sprint pro cycle");
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mark as sold" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Archive listing" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Relist" })).toBeNull();
+  });
+
+  it("PATCHes the status target and re-renders server truth after the refetch — no optimistic flip", async () => {
+    const mineItems: MineItem[] = [{ ...CARD_A, status: "AVAILABLE" }];
+    let patchBody: unknown = null;
+    let releasePatch: () => void = () => {};
+    // Deferred PATCH: server truth (status -> SOLD) lands only when released,
+    // so the no-optimistic-flip window is assertable deterministically.
+    const deferred = new Promise<Response>((resolve) => {
+      releasePatch = () => {
+        mineItems[0]!.status = "SOLD";
+        resolve(jsonRes({ ok: true }));
+      };
+    });
+    const { fetchMock } = mountMine(mineItems, 200, (_path, body) => {
+      patchBody = body;
+      return deferred;
+    });
+    await screen.findByText("Hero Sprint pro cycle");
+    await userEvent.click(screen.getByRole("button", { name: "Mark as sold" }));
+    // In flight: the tapped row shows the busy label, and NO optimistic STATUS
+    // flip — the card carries no Sold stamp and keeps its Edit button.
+    expect(
+      await screen.findByRole("button", { name: "Marking as sold…" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Sold")).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    releasePatch();
+    // The ["my-listings"] invalidation refetches; the SOLD row renders the
+    // Archive action, the Sold stamp, and NO Edit button (D-04).
+    await screen.findByRole("button", { name: "Archive listing" });
+    expect(screen.getByText("Sold")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(patchBody).toEqual({ target: "SOLD" });
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input, init]) =>
+          String(input) === "/api/listings/mine" && init?.method !== "DELETE",
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("disables the tapped row's button with Loader2 + busy label while pending; other rows stay interactive", async () => {
+    let resolvePatch: (res: Response) => void = () => {};
+    const deferred = new Promise<Response>((resolve) => {
+      resolvePatch = resolve;
+    });
+    mountMine(
+      [
+        { ...CARD_A, status: "AVAILABLE" },
+        { ...CARD_B, status: "AVAILABLE" },
+      ],
+      200,
+      () => deferred,
+    );
+    await screen.findByText("Hero Sprint pro cycle");
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Mark as sold" })[0]!,
+    );
+    const busy = await screen.findByRole("button", {
+      name: "Marking as sold…",
+    });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.querySelector("svg.animate-spin")).not.toBeNull();
+    // The OTHER row's button stays enabled (E6).
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Mark as sold",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    resolvePatch(jsonRes({ ok: true }));
+    await waitFor(() =>
+      expect(screen.queryByText("Marking as sold…")).toBeNull(),
+    );
+    // Both rows re-render the normal label, enabled.
+    expect(
+      screen.getAllByRole("button", { name: "Mark as sold" }),
+    ).toHaveLength(2);
+  });
+
+  it("mounts the server 409 message verbatim and additionally invalidates ['my-listings'] (self-correction)", async () => {
+    const mineItems: MineItem[] = [{ ...CARD_A, status: "RESERVED" }];
+    const { fetchMock } = mountMine(mineItems, 200, () =>
+      jsonRes(CONFLICT_BODY, 409),
+    );
+    await screen.findByText("Hero Sprint pro cycle");
+    await userEvent.click(screen.getByRole("button", { name: "Mark as sold" }));
+    // The server's conflict copy renders verbatim in the shared slot.
+    expect(
+      await screen.findByText("Someone just changed this listing."),
+    ).toBeTruthy();
+    // The card stays rendered (never optimistically removed/restyled).
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mark as sold" })).toBeTruthy();
+    // The additional ["my-listings"] invalidation refetches server truth.
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([input, init]) =>
+            String(input) === "/api/listings/mine" && init?.method !== "DELETE",
+        ).length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+  });
+
+  it("renders the relist 429 copy in the shared alert slot", async () => {
+    mountMine([{ ...CARD_A, status: "ARCHIVED" }], 200, () =>
+      jsonRes(RELIST_LIMIT_BODY, 429),
+    );
+    await screen.findByText("Hero Sprint pro cycle");
+    await userEvent.click(screen.getByRole("button", { name: "Relist" }));
+    expect(
+      await screen.findByText(
+        "You've reached today's relist limit. Try again tomorrow.",
+      ),
+    ).toBeTruthy();
+    // The ARCHIVED card stays rendered with its stamp and Relist affordance.
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(screen.getByText("Archived")).toBeTruthy();
   });
 });
