@@ -257,7 +257,11 @@ function DetailBody({ data }: { data: ListingDetail }) {
 
         <div className="flex flex-col gap-6 md:flex-row md:items-start">
           <div className="md:w-1/2">
-            <Gallery images={data.images} />
+            {/* key=slug (WR-01): a cached navigation via "More from this seller"
+                re-renders this component with a different listing — without the
+                key the stale active index points past the new image list and
+                renders the placeholder + an impossible "n / m" counter. */}
+            <Gallery key={data.slug} images={data.images} />
           </div>
           {/* Facts block (S3.2): Display price (accent NEVER on prices), two-line
               max title, status + attribute chips, posted/edited line. */}
