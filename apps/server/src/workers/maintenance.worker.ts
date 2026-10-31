@@ -1,5 +1,6 @@
 import { Worker } from "bullmq";
 
+import { cloudinary } from "../config/cloudinary";
 import { env } from "../config/env";
 import { redis } from "../config/redis";
 
@@ -7,6 +8,7 @@ import type { MaintenanceJobName } from "./maintenance.types";
 import { maintenanceJobNameSchema } from "./maintenance.types";
 import { maintenanceQueue } from "./queues";
 import { archiveExpiredSweep } from "./sweeps/archiveExpired";
+import { runPurgeOrphans } from "./sweeps/purgeOrphans";
 import { unreserveStaleSweep } from "./sweeps/unreserveStale";
 
 // The maintenance worker (WORK-02/03/04, 04-03): three repeatable sweeps on ONE queue,
@@ -52,15 +54,24 @@ export async function processMaintenanceJob(job: {
       return archiveExpiredSweep(new Date(), { dryRun: env.SWEEP_DRY_RUN });
     case "unreserve-stale":
       return unreserveStaleSweep(new Date(), { dryRun: env.SWEEP_DRY_RUN });
+    case "purge-orphans":
+      // The configured singleton's api is passed explicitly — the purge's default
+      // resolves the same object, but the call-site keeps the seam visible.
+      return runPurgeOrphans(new Date(), {
+        dryRun: env.SWEEP_DRY_RUN,
+        api: cloudinary.api,
+      });
   }
 }
 
 /**
  * Starts the in-process maintenance worker and (re)registers the repeatable schedulers.
  * Registration is an IDEMPOTENT UPSERT (bullmq 6.5 upsertJobScheduler) — safe to re-run
- * on every boot; the schedule lives in Redis and survives restarts. Registered here
- * (04-03 Task 2): archive-expired hourly at :00 (WORK-02) and unreserve-stale hourly at
- * :10 — offset so the two DB sweeps never share an instant (D-02).
+ * on every boot; the schedule lives in Redis and survives restarts. The three (04-03):
+ * archive-expired hourly at :00 (WORK-02), unreserve-stale hourly at :10 — offset so the
+ * two DB sweeps never share an instant (D-02) — and purge-orphans daily 03:00
+ * Asia/Kolkata (WORK-03; the campus's low-traffic window — a daily sweep is ~1 Admin API
+ * list request + ≤N/100 deletes, two orders under the free tier's 500 requests/hour).
  */
 export async function startMaintenanceWorker(): Promise<Worker> {
   await maintenanceQueue.upsertJobScheduler(
@@ -72,6 +83,11 @@ export async function startMaintenanceWorker(): Promise<Worker> {
     "unreserve-stale",
     { pattern: "10 * * * *" },
     { name: "unreserve-stale" },
+  );
+  await maintenanceQueue.upsertJobScheduler(
+    "purge-orphans",
+    { pattern: "0 3 * * *", tz: "Asia/Kolkata" },
+    { name: "purge-orphans" },
   );
   return new Worker("maintenance", (job) => processMaintenanceJob(job), {
     connection: redis, // shared singleton; BullMQ duplicates it internally for blocking

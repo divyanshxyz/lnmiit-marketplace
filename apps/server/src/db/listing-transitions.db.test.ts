@@ -1,8 +1,21 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ListingCreate, ListingStatus, ListingUpdate } from "@lnm/shared";
 import { archiveExpired, unreserveStale } from "../repositories/listing.repo";
 import * as listingService from "../services/listing.service";
 import { prisma } from "../lib/prisma";
+
+// The L-1 fix (04-03) configured the Cloudinary SDK, which turned updateListing's
+// post-commit image-diff destroy into a REAL network call. This suite proves the status
+// machine over Neon ONLY — destroy behavior is owned by listings.routes.test.ts's
+// cloudinary mock (and the live path by config/cloudinary.test.ts) — so the destroy seam
+// is stubbed here to keep the file's sole external service Neon and its timing
+// load-independent (the one-real-service-per-file rule).
+vi.mock("cloudinary", () => ({
+  v2: {
+    config: vi.fn(),
+    uploader: { destroy: vi.fn().mockResolvedValue({ result: "ok" }) },
+  },
+}));
 
 // The LIST-05/06 status-lifecycle DB suite (04-01): the D-03 transition table, the
 // edit-after-SOLD guard, and the race/atomicity proofs over the REAL Neon dev branch —

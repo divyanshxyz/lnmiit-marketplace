@@ -28,6 +28,9 @@ vi.mock("../../api/middleware/rateLimit", () => ({
 }));
 vi.mock("cloudinary", () => ({
   v2: {
+    // config is applied at import by src/config/cloudinary.ts (the 04-03 L-1 fix) — the
+    // mock must carry it or the transitive listing.service import crashes at load.
+    config: vi.fn(),
     uploader: { destroy: vi.fn().mockResolvedValue({ result: "ok" }) },
     utils: { api_sign_request: vi.fn(() => "stub-signature") },
   },

@@ -16,7 +16,7 @@
     "dev:client": "npm run dev -w @lnm/client",
     "db:migrate": "npm run db:migrate -w @lnm/server",
     "db:status": "npm run db:status -w @lnm/server",
-    "test": "vitest run",
+    "test": "vitest run --no-file-parallelism",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
