@@ -12,6 +12,7 @@ import { Button } from "./button";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
 import { FeedPage } from "./listings/FeedPage";
+import { ListingDetailPage } from "./listings/ListingDetailPage";
 import { ListingFormPage } from "./listings/ListingFormPage";
 import { useSession } from "./stores/session";
 
@@ -201,10 +202,10 @@ function HealthCard() {
 }
 
 // Routed shell (D-03 route split): splash while the boot /me resolves (UI-SPEC E1),
-// auth routes public, browse routes (`/` and the `*` fallback) open to anonymous —
-// DISC-01 login-free browsing; /profile and the posting routes (/listings/new,
-// /listings/:slug/edit — 03-08) keep the (UX-only) RequireAuth guard — the server
-// re-checks everything.
+// auth routes public, browse routes (`/`, `/listings/:slug`, and the `*` fallback)
+// open to anonymous — DISC-01 login-free browsing; /profile and the posting routes
+// (/listings/new, /listings/:slug/edit — 03-08; /my-listings — 03-06) keep the
+// (UX-only) RequireAuth guard — the server re-checks everything.
 export function App() {
   useSessionBootstrap();
   const status = useSession((s) => s.status);
@@ -224,6 +225,17 @@ export function App() {
         element={
           <AppShell>
             <FeedPage />
+          </AppShell>
+        }
+      />
+      {/* Listing detail (S3, D-03): anonymous-capable — NO RequireAuth wrapper;
+          the server 404s missing/tombstoned/non-AVAILABLE slugs and the page
+          renders the no-longer-available state (T-03-17). */}
+      <Route
+        path="/listings/:slug"
+        element={
+          <AppShell>
+            <ListingDetailPage />
           </AppShell>
         }
       />

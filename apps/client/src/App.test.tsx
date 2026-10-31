@@ -175,6 +175,48 @@ describe("App", () => {
     expect(screen.queryByText("Post a listing")).toBeNull();
   });
 
+  // 03-06 D-03/S3: the detail route is anonymous-capable — NO RequireAuth
+  // wrapper; a visitor opens a listing login-free inside the full shell.
+  it("anonymous /listings/:slug renders the detail page with no auth wall", async () => {
+    const DETAIL = {
+      slug: "hero-sprint-pro-ab12cd34",
+      title: "Hero Sprint pro cycle",
+      price: 150000,
+      condition: "GOOD",
+      negotiable: false,
+      hostel: "BH1",
+      coverPublicId: null,
+      createdAt: "2026-10-30T10:00:00.000Z",
+      description: "Well used cycle.",
+      category: "CYCLES",
+      status: "AVAILABLE",
+      images: [{ publicId: "listings/cover01", sortOrder: 0 }],
+      seller: {
+        displayName: "Test Student",
+        hostel: "BH1",
+        batch: 2023,
+        memberSince: "2023-08-15T00:00:00.000Z",
+      },
+      isOwner: false,
+      updatedAt: "2026-10-30T10:00:00.000Z",
+      moreFromSeller: [],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path === "/api/listings/hero-sprint-pro-ab12cd34") {
+        return jsonRes(DETAIL);
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/listings/hero-sprint-pro-ab12cd34"]);
+    // No redirect to /auth — the detail surface mounts for the visitor.
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(useSession.getState().status).toBe("anonymous");
+    expect(screen.queryByText("Sign in to LNMIIT Marketplace")).toBeNull();
+  });
+
   // 03-08 S1 member cluster: the emerald Sell CTA leads the shell for a signed-in
   // member and opens the create form; the visitor shell's no-Sell rule is held by
   // the anonymous test above.
