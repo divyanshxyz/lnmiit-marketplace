@@ -38,6 +38,40 @@ const dailyBudget = new Ratelimit({
 const RATE_LIMITED_MESSAGE =
   "Too many attempts. Wait a few minutes and try again.";
 
+// --- Phase 3 (03-04): per-user daily caps for listing creation and signature issuance.
+// Same REST seam as the OTP windows: ~1 REST command per call, no per-request
+// existence probes — the Upstash 500K/mo command budget never pays for a check that
+// only fires on abuse (Pitfall 10). Both are fixed 24h windows keyed on userId.
+const LISTING_CAP_MESSAGE =
+  "You've reached today's posting limit. Try again tomorrow."; // UI-SPEC 429 copy — distinct from the OTP copy on purpose
+
+const perUserListingCreate = new Ratelimit({
+  redis: redisRest,
+  limiter: Ratelimit.fixedWindow(env.LISTING_DAILY_CAP, "24 h"),
+  prefix: "rl:listing:create", // D-07
+});
+const perUserUploadSign = new Ratelimit({
+  redis: redisRest,
+  limiter: Ratelimit.fixedWindow(env.UPLOAD_SIGN_DAILY_CAP, "24 h"),
+  prefix: "rl:upload:sig", // orphan-upload abuse window (T-03-03)
+});
+
+/** Throws 429 RATE_LIMITED when the per-user daily posting cap is exhausted (D-07). */
+export async function limitListingCreate(userId: string): Promise<void> {
+  const { success } = await perUserListingCreate.limit(userId);
+  if (!success) {
+    throw new AppError(429, "RATE_LIMITED", LISTING_CAP_MESSAGE);
+  }
+}
+
+/** Throws 429 RATE_LIMITED when the per-user daily signature-issuance cap is exhausted. */
+export async function limitUploadSign(userId: string): Promise<void> {
+  const { success } = await perUserUploadSign.limit(userId);
+  if (!success) {
+    throw new AppError(429, "RATE_LIMITED", RATE_LIMITED_MESSAGE);
+  }
+}
+
 /** Throws 429 RATE_LIMITED when any send window (per-email, per-IP, daily) is exhausted. */
 export async function limitOtpSend(email: string, ip: string): Promise<void> {
   const [byEmail, byIp, daily] = await Promise.all([

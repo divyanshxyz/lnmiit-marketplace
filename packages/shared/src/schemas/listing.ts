@@ -160,3 +160,20 @@ export type FeedQuery = z.infer<typeof feedQuerySchema>;
 export type ListingCard = z.infer<typeof listingCardSchema>;
 export type FeedResponse = z.infer<typeof feedResponseSchema>;
 export type ListingDetail = z.infer<typeof listingDetailSchema>;
+
+// Signed direct upload (LIST-01, D-05) — the ONLY payload shape crossing the signature
+// wire (03-04 POST /api/uploads/signature → 03-07's browser XHR upload). Mirrors the
+// server's signed params exactly: folder + formats are SERVER-CHOSEN scope (T-03-02),
+// and the CLOUDINARY_API_SECRET is structurally absent — the client gets cloud name +
+// key + signature only (T-03-05). folder is a z.literal so the scope can never drift.
+export const uploadSignatureResponseSchema = z.object({
+  cloudName: z.string().min(1),
+  apiKey: z.string().min(1),
+  timestamp: z.number().int().positive(), // unix seconds — signature valid 1 hour
+  folder: z.literal("listings"),
+  allowedFormats: z.array(z.string()).min(1),
+  signature: z.string().min(1),
+  uploadUrl: z.url(),
+});
+
+export type UploadSignature = z.infer<typeof uploadSignatureResponseSchema>;
