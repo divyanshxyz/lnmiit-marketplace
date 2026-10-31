@@ -11,6 +11,7 @@ import {
   Archive,
   ArchiveRestore,
   CircleCheck,
+  Heart,
   ImagePlus,
   Loader2,
   Pencil,
@@ -34,7 +35,9 @@ import { batchLabel } from "../lib/batchLabel";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { timeAgo } from "../lib/timeAgo";
+import { useFavoriteSlugs, useFavoriteToggle } from "../lib/useFavorites";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
+import { useSession } from "../stores/session";
 import { CompactCardStrip } from "./compactCardStrip";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
 
@@ -334,7 +337,32 @@ function StatusBadge({ status }: { status: ListingStatus }) {
 function DetailBody({ data }: { data: ListingDetail }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const status = useSession((s) => s.status);
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // D-07 Save control (S3.2, 04-05): the shared favorites hooks — the ids
+  // snapshot carries the saved state, the shared toggle mutation is the phase's
+  // only optimistic surface. Anonymous detail is valid (no RequireAuth), so the
+  // page routes taps itself: authenticated -> mutate; needs-profile ->
+  // /auth/profile; anonymous -> /auth (Phase 3 D-03 rule).
+  const favoriteSlugs = useFavoriteSlugs();
+  const favoriteToggle = useFavoriteToggle();
+  const saved = (favoriteSlugs.data ?? []).includes(data.slug);
+  const saveDisabled =
+    favoriteToggle.isPending ||
+    favoriteSlugs.isLoading ||
+    favoriteSlugs.isError;
+
+  function toggleSave() {
+    if (status === "authenticated") {
+      favoriteToggle.reset();
+      favoriteToggle.mutate({ slug: data.slug, saved });
+    } else if (status === "needs-profile") {
+      navigate("/auth/profile");
+    } else {
+      navigate("/auth");
+    }
+  }
 
   // Server-truth invalidation set (T-04-07): every surface that renders status
   // re-fetches — the page itself, the seller hub, saved page, and the feed.
@@ -418,6 +446,27 @@ function DetailBody({ data }: { data: ListingDetail }) {
           </Alert>
         )}
 
+        {/* Favorites-snapshot failure (E3, 04-05): page-level destructive Alert
+            + Try again re-firing the favorites query; the Save control stays
+            disabled in the "Save listing" state. Owners see no Save control and
+            no alert. */}
+        {favoriteSlugs.isError && !data.isOwner && (
+          <Alert variant="destructive">
+            <AlertDescription className="flex items-center justify-between gap-3">
+              <span>{NETWORK_ERROR_COPY}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => void favoriteSlugs.refetch()}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         <div className="flex flex-col gap-6 md:flex-row md:items-start">
           <div className="md:w-1/2">
             {/* key=slug (WR-01): a cached navigation via "More from this seller"
@@ -426,12 +475,36 @@ function DetailBody({ data }: { data: ListingDetail }) {
                 renders the placeholder + an impossible "n / m" counter. */}
             <Gallery key={data.slug} images={data.images} />
           </div>
-          {/* Facts block (S3.2): Display price (accent NEVER on prices), two-line
-              max title, status + attribute chips, posted/edited line. */}
+          {/* Facts block (S3.2): Display price (accent NEVER on prices) with the
+              D-07 Save control on the right, two-line max title, status +
+              attribute chips, posted/edited line. */}
           <div className="flex flex-1 flex-col gap-2">
-            <p className="text-[28px] leading-[1.2] font-semibold">
-              {formatPrice(data.price)}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[28px] leading-[1.2] font-semibold">
+                {formatPrice(data.price)}
+              </p>
+              {/* D-07 Save control (S3.2, 04-05): outline sm Button beside the
+                  price, HIDDEN for the owner (own listings cannot be favorited).
+                  "Save listing" (stroke heart) / "Saved" (accent-filled heart —
+                  a state indicator, not an action label); NO busy label swap —
+                  the optimistic state IS the feedback (E3/E14). */}
+              {!data.isOwner && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  disabled={saveDisabled}
+                  onClick={toggleSave}
+                >
+                  <Heart
+                    aria-hidden="true"
+                    className={saved ? "fill-primary text-primary" : undefined}
+                  />
+                  {saved ? "Saved" : "Save listing"}
+                </Button>
+              )}
+            </div>
             <h1
               className="font-heading line-clamp-2 text-xl leading-tight font-semibold"
               title={data.title}

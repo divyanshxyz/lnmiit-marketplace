@@ -1,5 +1,5 @@
 import { healthResponseSchema, type HealthResponse } from "@lnm/shared";
-import { BadgeCheck, Plus } from "lucide-react";
+import { BadgeCheck, Heart, Plus, Tags } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Route, Routes, useNavigate } from "react-router-dom";
 import { CompleteProfileScreen } from "./auth/CompleteProfileScreen";
@@ -11,6 +11,7 @@ import { Badge } from "./badge";
 import { Button } from "./button";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
+import { FavoritesPage } from "./listings/FavoritesPage";
 import { FeedPage } from "./listings/FeedPage";
 import { ListingDetailPage } from "./listings/ListingDetailPage";
 import { ListingFormPage } from "./listings/ListingFormPage";
@@ -79,6 +80,31 @@ function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-3">
           {status === "authenticated" ? (
             <>
+              {/* S1 nav pair (04-05): Saved -> /favorites, My listings ->
+                  /my-listings — the shell's first links to both hubs, ordered
+                  BEFORE the Sell CTA. Ghost Buttons navigating client-side;
+                  below sm the labels collapse to icon-only with the aria-label
+                  carrying the visible label (WCAG 2.5.3) and the default size
+                  keeping the >= 32px target. Anonymous sessions render neither
+                  link (both pages are auth-gated — no dead click). */}
+              <Button
+                variant="ghost"
+                type="button"
+                aria-label="Saved items"
+                onClick={() => navigate("/favorites")}
+              >
+                <Heart aria-hidden="true" />
+                <span className="hidden sm:inline">Saved</span>
+              </Button>
+              <Button
+                variant="ghost"
+                type="button"
+                aria-label="My listings"
+                onClick={() => navigate("/my-listings")}
+              >
+                <Tags aria-hidden="true" />
+                <span className="hidden sm:inline">My listings</span>
+              </Button>
               {/* S1 member cluster: the emerald Sell CTA leads — posting is the
                   product's primary action; the Phase 2 identity cluster follows
                   intact. Default variant = the reserved accent (03-08). */}
@@ -280,6 +306,18 @@ export function App() {
           <RequireAuth>
             <AppShell>
               <MyListingsPage />
+            </AppShell>
+          </RequireAuth>
+        }
+      />
+      {/* Saved-items hub (S6, 04-05, FAV-02): RequireAuth is the UX-only guard
+          (the server re-checks session identity on /api/favorites). */}
+      <Route
+        path="/favorites"
+        element={
+          <RequireAuth>
+            <AppShell>
+              <FavoritesPage />
             </AppShell>
           </RequireAuth>
         }
