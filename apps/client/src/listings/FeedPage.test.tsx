@@ -1,8 +1,8 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useSearchParams } from "react-router-dom";
+import { Route, Routes, useSearchParams } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderListings } from "../test/listings-ui";
+import { renderListings, SESSION_USER } from "../test/listings-ui";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
 import { FeedPage } from "./FeedPage";
@@ -297,9 +297,12 @@ describe("FeedPage — chip row and URL state (D-04)", () => {
 
 describe("FeedPage — my-hostel explainer (DISC-05)", () => {
   it("appears for an authenticated member with a hostel and disappears when a chip activates", async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
-      jsonRes({ items: [CARD_A], nextCursor: null }),
-    );
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      // 04-05: an authenticated session also fetches the favorites snapshot.
+      if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      return jsonRes({ items: [CARD_A], nextCursor: null });
+    });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
     renderListings(<FeedPage />, { route: "/", session: "authenticated" });
@@ -356,5 +359,158 @@ describe("FeedPage — recently-viewed strip (DISC-07)", () => {
     });
     expect(screen.getByText("Recently viewed")).toBeTruthy();
     expect(screen.getByText("Cuddle mattress 6x3")).toBeTruthy();
+  });
+});
+
+// 04-05 favorites (FAV-01): hearts on feed cards — optimistic toggle with the
+// ids snapshot, visitor/needs-profile routing per the Phase 3 D-03 rules, and
+// the snapshot-failure Alert that never breaks the grid (E2).
+describe("FeedPage — hearts (04-05, FAV-01)", () => {
+  it("heart tap fires the optimistic toggle: POST lands, saved state shows in flight, disabled until settled", async () => {
+    let resolvePost: (res: Response) => void = () => {};
+    const deferredPost = new Promise<Response>((resolve) => {
+      resolvePost = resolve;
+    });
+    // Stateful ids snapshot: after the POST settles + invalidation refetch, the
+    // server-side saved set contains the slug, so the heart STAYS checked.
+    const savedSlugs = new Set<string>();
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/favorites/ids") {
+          return jsonRes({ slugs: [...savedSlugs] });
+        }
+        if (path === "/api/listings") {
+          return jsonRes({ items: [CARD_A], nextCursor: null });
+        }
+        if (
+          path === `/api/favorites/${CARD_A.slug}` &&
+          init?.method === "POST"
+        ) {
+          return deferredPost.then(() => {
+            savedSlugs.add(CARD_A.slug);
+            return jsonRes({ ok: true });
+          });
+        }
+        return jsonRes({}, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(<FeedPage />, { route: "/", session: "authenticated" });
+    const heart = await screen.findByRole("button", {
+      name: "Save Hero Sprint pro cycle",
+    });
+    expect(heart.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(heart);
+    // Optimistic: aria-pressed flips while the POST is still in flight, and the
+    // tapped heart disables — no double-toggle (E14).
+    const pressed = await screen.findByRole("button", {
+      name: "Remove Hero Sprint pro cycle from saved",
+    });
+    expect(pressed.getAttribute("aria-pressed")).toBe("true");
+    expect((pressed as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === `/api/favorites/${CARD_A.slug}` &&
+          init?.method === "POST",
+      ),
+    ).toBe(true);
+    resolvePost(jsonRes({ ok: true }));
+    await waitFor(() =>
+      expect((pressed as HTMLButtonElement).disabled).toBe(false),
+    );
+    // The settle invalidation refetched server truth — still saved.
+    expect(
+      screen.getByRole("button", {
+        name: "Remove Hero Sprint pro cycle from saved",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("a visitor heart tap navigates to /auth (Phase 3 D-03 rule)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/listings") {
+          return jsonRes({ items: [CARD_A], nextCursor: null });
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+    renderListings(
+      <Routes>
+        <Route path="/" element={<FeedPage />} />
+        <Route path="/auth" element={<p data-testid="auth-probe">auth</p>} />
+      </Routes>,
+      { route: "/", session: "anonymous" },
+    );
+    const heart = await screen.findByRole("button", {
+      name: "Save Hero Sprint pro cycle",
+    });
+    // Visitors keep tappable hearts (the ids query never fetches for them).
+    expect((heart as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(heart);
+    expect(await screen.findByTestId("auth-probe")).toBeTruthy();
+  });
+
+  it("a needs-profile heart tap navigates to /auth/profile (the RequireAuth target rule)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/listings") {
+          return jsonRes({ items: [CARD_A], nextCursor: null });
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+    renderListings(
+      <Routes>
+        <Route path="/" element={<FeedPage />} />
+        <Route
+          path="/auth/profile"
+          element={<p data-testid="profile-probe">profile</p>}
+        />
+      </Routes>,
+      { route: "/", session: "anonymous" },
+    );
+    // The harness knows three statuses; force needs-profile on the store — the
+    // page re-renders from its subscription.
+    useSession.setState({ status: "needs-profile", user: SESSION_USER });
+    const heart = await screen.findByRole("button", {
+      name: "Save Hero Sprint pro cycle",
+    });
+    await userEvent.click(heart);
+    expect(await screen.findByTestId("profile-probe")).toBeTruthy();
+  });
+
+  it("mounts the snapshot-failure Alert above an unaffected grid and disables hearts (E2)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path === "/api/favorites/ids") {
+          return jsonRes({ error: { code: "INTERNAL", message: "boom" } }, 500);
+        }
+        if (path === "/api/listings") {
+          return jsonRes({ items: [CARD_A], nextCursor: null });
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+    renderListings(<FeedPage />, { route: "/", session: "authenticated" });
+    expect(
+      await screen.findByText(
+        "Can't reach the marketplace. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // The grid itself is unaffected; hearts render unsaved + disabled.
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    const heart = screen.getByRole("button", {
+      name: "Save Hero Sprint pro cycle",
+    }) as HTMLButtonElement;
+    expect(heart.disabled).toBe(true);
+    expect(heart.getAttribute("aria-pressed")).toBe("false");
   });
 });

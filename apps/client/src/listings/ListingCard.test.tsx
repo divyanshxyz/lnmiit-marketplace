@@ -1,6 +1,7 @@
 import type { ListingCard as ListingCardData } from "@lnm/shared";
 import type { ListingStatus } from "@lnm/shared";
 import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
 import { ListingCard } from "./ListingCard";
@@ -148,4 +149,110 @@ describe("ListingCard — D-06 status stamp", () => {
       expect(screen.queryByRole("button", { name: label })).toBeNull();
     },
   );
+});
+
+// D-07 heart overlay (04-05): a 32px icon button rendered ONLY when
+// onToggleSave is provided, as a SIBLING of the whole-card Link (a button
+// nested in an anchor is invalid HTML) inside a relative wrapper, top-2
+// right-2 — the top-left corner stays free for the D-06 stamp. Unsaved =
+// stroke-only text-foreground; saved = the phase's only accent fill
+// (fill-primary text-primary); aria-pressed reflects saved; the title rides
+// the aria-label only; disabled while the snapshot loads or a toggle is in
+// flight (E2/E14 — the card renders the state it is given).
+describe("ListingCard — D-07 heart overlay (04-05)", () => {
+  it("renders no heart when onToggleSave is absent — the card stays the bare Link", () => {
+    const { container } = renderListings(<ListingCard listing={BASE} />);
+    expect(
+      screen.queryByRole("button", { name: `Save ${BASE.title}` }),
+    ).toBeNull();
+    expect(document.querySelector("[aria-pressed]")).toBeNull();
+    // Root is the Link itself — no relative wrapper (zero-churn rule).
+    expect(container.firstElementChild?.tagName).toBe("A");
+  });
+
+  it("renders the unsaved heart: sibling of the Link, 32px round backdrop, stroke-only, aria-pressed=false", () => {
+    const { container } = renderListings(
+      <ListingCard listing={BASE} onToggleSave={() => {}} />,
+    );
+    const heart = screen.getByRole("button", {
+      name: `Save ${BASE.title}`,
+    }) as HTMLButtonElement;
+    expect(heart.getAttribute("aria-pressed")).toBe("false");
+    expect(heart.disabled).toBe(false);
+    // Sibling of the Link inside a relative wrapper — never nested in the anchor.
+    expect(heart.closest("a")).toBeNull();
+    const wrapper = heart.parentElement;
+    expect(wrapper?.className).toContain("relative");
+    expect(wrapper?.querySelector("a")).not.toBeNull();
+    expect(container.firstElementChild?.tagName).toBe("DIV");
+    for (const cls of [
+      "size-8",
+      "rounded-full",
+      "bg-background/80",
+      "backdrop-blur-sm",
+      "top-2",
+      "right-2",
+    ]) {
+      expect(heart.className).toContain(cls);
+    }
+    const icon = heart.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("text-foreground");
+    expect(icon?.getAttribute("class")).not.toContain("fill-primary");
+  });
+
+  it("renders the saved heart with the accent fill and the 'Remove {title} from saved' name", () => {
+    renderListings(
+      <ListingCard listing={BASE} saved onToggleSave={() => {}} />,
+    );
+    const heart = screen.getByRole("button", {
+      name: `Remove ${BASE.title} from saved`,
+    });
+    expect(heart.getAttribute("aria-pressed")).toBe("true");
+    const icon = heart.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("fill-primary");
+    expect(icon?.getAttribute("class")).toContain("text-primary");
+    expect(
+      screen.queryByRole("button", { name: `Save ${BASE.title}` }),
+    ).toBeNull();
+  });
+
+  it("renders the state it is given and ignores taps while disabled (E2 disabled-unsaved form)", () => {
+    renderListings(
+      <ListingCard listing={BASE} heartDisabled onToggleSave={() => {}} />,
+    );
+    const heart = screen.getByRole("button", {
+      name: `Save ${BASE.title}`,
+    }) as HTMLButtonElement;
+    expect(heart.disabled).toBe(true);
+    expect(heart.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("taps call onToggleSave", async () => {
+    const onToggleSave = vi.fn();
+    renderListings(<ListingCard listing={BASE} onToggleSave={onToggleSave} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: `Save ${BASE.title}` }),
+    );
+    expect(onToggleSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("heart and D-06 stamp render on opposite corners without nesting violations", () => {
+    renderListings(
+      <ListingCard
+        listing={{ ...BASE, status: "SOLD" as ListingStatus }}
+        saved
+        onToggleSave={() => {}}
+      />,
+    );
+    // Stamp: top-2 left-2, non-interactive span inside the Link.
+    const stamp = screen.getByText("Sold");
+    expect(stamp.className).toContain("left-2");
+    expect(stamp.closest("a")).not.toBeNull();
+    // Heart: top-2 right-2, interactive button OUTSIDE the Link.
+    const heart = screen.getByRole("button", {
+      name: `Remove ${BASE.title} from saved`,
+    });
+    expect(heart.className).toContain("right-2");
+    expect(heart.closest("a")).toBeNull();
+  });
 });

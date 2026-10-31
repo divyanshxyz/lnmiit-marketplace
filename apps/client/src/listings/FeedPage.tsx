@@ -5,6 +5,7 @@ import {
   conditionEnum,
   feedResponseSchema,
   hostelEnum,
+  type ListingCard as ListingCardData,
 } from "@lnm/shared";
 import { Popover } from "@base-ui/react/popover";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -20,6 +21,7 @@ import { Skeleton } from "@/skeleton";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { formatPrice, rupeesToPaise } from "../lib/priceFormat";
+import { useFavoriteSlugs, useFavoriteToggle } from "../lib/useFavorites";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
 import { CompactCardStrip } from "./compactCardStrip";
@@ -208,6 +210,42 @@ export function FeedPage() {
     () => feed.data?.pages.flatMap((page) => page.items) ?? [],
     [feed.data],
   );
+
+  // Favorites (FAV-01, 04-05): one light ids snapshot drives every feed heart;
+  // the shared toggle mutation is the phase's only optimistic surface (hearts —
+  // status is never optimistic). E2/E14: hearts render unsaved and ignore taps
+  // while the snapshot loads or has failed, and while any toggle is in flight —
+  // no save races the snapshot, no double-toggle. Anonymous visitors keep
+  // tappable hearts: their taps redirect (Phase 3 D-03), they never fetch.
+  const favoriteSlugs = useFavoriteSlugs();
+  const favoriteToggle = useFavoriteToggle();
+  const savedSlugs = favoriteSlugs.data ?? [];
+  const heartsDisabled =
+    favoriteToggle.isPending ||
+    favoriteSlugs.isLoading ||
+    favoriteSlugs.isError;
+
+  function toggleSave(item: ListingCardData) {
+    if (status === "authenticated") {
+      favoriteToggle.reset();
+      favoriteToggle.mutate({
+        slug: item.slug,
+        saved: savedSlugs.includes(item.slug),
+        // Feed payloads omit status (D-05: AVAILABLE-only) — synthesize the
+        // saved shape for the items-cache insert; the onSettled invalidation
+        // re-renders server truth immediately after.
+        card: {
+          ...item,
+          status: item.status ?? "AVAILABLE",
+          savedAt: new Date().toISOString(),
+        },
+      });
+    } else if (status === "needs-profile") {
+      navigate("/auth/profile");
+    } else {
+      navigate("/auth"); // Phase 3 D-03 visitor rule
+    }
+  }
 
   // My-hostel explainer (DISC-05): only when authenticated AND no filter/search
   // is active; hidden for anonymous visitors.
@@ -445,6 +483,26 @@ export function FeedPage() {
           </div>
         )}
 
+        {/* (4.5) Favorites-snapshot failure (E2, 04-05): the destructive Alert
+            mounts above the grid and Try again re-fires the favorites query —
+            the grid itself is unaffected, hearts stay disabled-unsaved. */}
+        {favoriteSlugs.isError && (
+          <Alert variant="destructive">
+            <AlertDescription className="flex items-center justify-between gap-3">
+              <span>{NETWORK_ERROR_COPY}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => void favoriteSlugs.refetch()}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {/* (5) Grid + documented states. */}
         {feed.isPending ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -507,7 +565,13 @@ export function FeedPage() {
           <>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {items.map((item) => (
-                <ListingCard key={item.slug} listing={item} />
+                <ListingCard
+                  key={item.slug}
+                  listing={item}
+                  saved={savedSlugs.includes(item.slug)}
+                  heartDisabled={heartsDisabled}
+                  onToggleSave={() => toggleSave(item)}
+                />
               ))}
               {/* load-more skeletons append while the next page fetches. */}
               {feed.isFetchingNextPage &&
