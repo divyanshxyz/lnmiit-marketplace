@@ -182,8 +182,10 @@ export const uploadSignatureResponseSchema = z.object({
   timestamp: z.number().int().positive(), // unix seconds — signature valid 1 hour
   folder: z.literal("listings"),
   allowedFormats: z.array(z.string()).min(1),
-  // WR-03: the signed max upload size in BYTES — a signature that omits it
-  // authorizes unlimited-size uploads for its 1-hour validity.
+  // G-3-2 (UAT revision of WR-03): NOT part of the signature — Cloudinary
+  // excludes max_file_size from the upload string-to-sign, so signing it
+  // guarantees a 401 on every upload. Response-only: feeds the client's 5MB
+  // pre-check; the enforced caps are the client pre-check + daily issuance.
   maxFileSize: z.number().int().positive(),
   signature: z.string().min(1),
   uploadUrl: z.url(),
