@@ -131,7 +131,9 @@ describe("FAV-01 — idempotent toggles", () => {
     // The backstop itself: a RAW duplicate insert rejects P2002 — the constraint the
     // repo's swallow rides (foundation.db.test.ts P2002 idiom).
     await expect(
-      prisma.favorite.create({ data: { userId: saverId!, listingId: keep.id } }),
+      prisma.favorite.create({
+        data: { userId: saverId!, listingId: keep.id },
+      }),
     ).rejects.toMatchObject({ code: "P2002" });
   });
 
@@ -165,9 +167,9 @@ describe("FAV-01 — idempotent toggles", () => {
     const missing = `no-such-slug-${suffix}`;
     // Missing and tombstoned parity, both directions (T-04-03):
     for (const slug of [missing, tomb.slug]) {
-      await expect(favoriteService.saveBySlug(saverId!, slug)).rejects.toMatchObject(
-        { status: 404, code: "NOT_FOUND" },
-      );
+      await expect(
+        favoriteService.saveBySlug(saverId!, slug),
+      ).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
       await expect(
         favoriteService.unsaveBySlug(saverId!, slug),
       ).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });

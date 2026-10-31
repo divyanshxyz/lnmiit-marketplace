@@ -35,9 +35,9 @@ export async function saveFavorite(
   try {
     await prisma.favorite.create({ data: { userId, listingId } });
   } catch (e) {
-    if (
-      !(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
-    ) {
+    if (!(
+      e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002"
+    )) {
       throw e;
     }
   }
