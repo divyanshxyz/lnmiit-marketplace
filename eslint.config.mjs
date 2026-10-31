@@ -68,7 +68,7 @@ export default defineConfig([
   // introduces new components in later phases.
   {
     files: [
-      "apps/client/src/{alert,badge,button,card,field,input-otp,input,label,select,separator,skeleton}.tsx",
+      "apps/client/src/{alert,badge,button,card,checkbox,field,input-otp,input,label,select,separator,skeleton,textarea}.tsx",
     ],
     rules: { "react-refresh/only-export-components": "off" },
   },

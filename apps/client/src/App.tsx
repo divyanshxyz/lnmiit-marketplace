@@ -1,5 +1,5 @@
 import { healthResponseSchema, type HealthResponse } from "@lnm/shared";
-import { BadgeCheck } from "lucide-react";
+import { BadgeCheck, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Route, Routes, useNavigate } from "react-router-dom";
 import { CompleteProfileScreen } from "./auth/CompleteProfileScreen";
@@ -12,6 +12,7 @@ import { Button } from "./button";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
 import { FeedPage } from "./listings/FeedPage";
+import { ListingFormPage } from "./listings/ListingFormPage";
 import { useSession } from "./stores/session";
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
@@ -45,9 +46,10 @@ function useSessionBootstrap() {
 // App chrome (UI-SPEC S1, D-03 shell swap): h-14 top bar (bg-card, border-b
 // border-border) — app name left; the right cluster swaps by session status:
 // anonymous renders a ghost "Sign in" -> /auth where the member cluster sits (no
-// Sell CTA — visitors get no dead auth-wall click; the member Sell CTA lands with
-// its route in 03-08); authenticated keeps the Phase 2 cluster (display name
-// truncated max-w-40 with full value in title, Verified badge, ghost "Log out").
+// Sell CTA — visitors get no dead auth-wall click); authenticated leads with the
+// emerald "Sell" CTA (Plus icon -> /listings/new, 03-08) before the Phase 2
+// cluster (display name truncated max-w-40 with full value in title, Verified
+// badge, ghost "Log out"). Sell/Sign in always visible; targets stay >= 32px.
 function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const status = useSession((s) => s.status);
@@ -75,6 +77,13 @@ function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-3">
           {status === "authenticated" ? (
             <>
+              {/* S1 member cluster: the emerald Sell CTA leads — posting is the
+                  product's primary action; the Phase 2 identity cluster follows
+                  intact. Default variant = the reserved accent (03-08). */}
+              <Button type="button" onClick={() => navigate("/listings/new")}>
+                <Plus aria-hidden="true" />
+                Sell
+              </Button>
               {/* Chrome display-name affordance — the E6-sanctioned profile entry
                   point (02-UAT gap G-2-1 closure): visible chrome composition
                   unchanged, contract copy "Edit profile" carried in the accessible
@@ -193,8 +202,9 @@ function HealthCard() {
 
 // Routed shell (D-03 route split): splash while the boot /me resolves (UI-SPEC E1),
 // auth routes public, browse routes (`/` and the `*` fallback) open to anonymous —
-// DISC-01 login-free browsing; /profile (and the posting routes 03-08 adds) keep
-// the (UX-only) RequireAuth guard — the server re-checks everything.
+// DISC-01 login-free browsing; /profile and the posting routes (/listings/new,
+// /listings/:slug/edit — 03-08) keep the (UX-only) RequireAuth guard — the server
+// re-checks everything.
 export function App() {
   useSessionBootstrap();
   const status = useSession((s) => s.status);
@@ -223,6 +233,28 @@ export function App() {
           <RequireAuth>
             <AppShell>
               <ProfileScreen />
+            </AppShell>
+          </RequireAuth>
+        }
+      />
+      {/* Posting routes (D-03 final state): RequireAuth is the UX-only guard —
+          the server re-checks everything (03-05 requireAuth on POST/PUT). */}
+      <Route
+        path="/listings/new"
+        element={
+          <RequireAuth>
+            <AppShell>
+              <ListingFormPage mode="create" />
+            </AppShell>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/listings/:slug/edit"
+        element={
+          <RequireAuth>
+            <AppShell>
+              <ListingFormPage mode="edit" />
             </AppShell>
           </RequireAuth>
         }

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { EMPTY_LISTING_FIELDS, useListingDraft } from "./stores/listingDraft";
 import { useSession } from "./stores/session";
 
 // Render smoke (SC3 client side) + the 02-05 Task 3 chrome behavior: server-render
@@ -152,6 +153,54 @@ describe("App", () => {
     await user.click(signIn);
     expect(
       await screen.findByText("Sign in to LNMIIT Marketplace"),
+    ).toBeTruthy();
+  });
+
+  // 03-08 D-03 final state: the posting route is RequireAuth-wrapped (UX-only;
+  // the server enforces for real) — an anonymous visit lands on the auth
+  // redirect and the create form NEVER flashes.
+  it("anonymous /listings/new lands on the auth redirect with no form flash", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/listings/new"]);
+    // RequireAuth: anonymous -> /auth — the request screen mounts, not the form.
+    expect(
+      await screen.findByText("Sign in to LNMIIT Marketplace"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Post listing" })).toBeNull();
+    expect(screen.queryByText("Post a listing")).toBeNull();
+  });
+
+  // 03-08 S1 member cluster: the emerald Sell CTA leads the shell for a signed-in
+  // member and opens the create form; the visitor shell's no-Sell rule is held by
+  // the anonymous test above.
+  it("member shell renders the Sell CTA which opens the create form", async () => {
+    localStorage.clear();
+    useListingDraft.setState({
+      fields: EMPTY_LISTING_FIELDS,
+      imagePublicIds: [],
+      savedAt: null,
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderApp(["/"]);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    const sell = screen.getByRole("button", { name: "Sell" });
+    await user.click(sell);
+    // /listings/new mounts the create form (RequireAuth passes for a member).
+    expect(
+      await screen.findByRole("button", { name: "Post listing" }),
     ).toBeTruthy();
   });
 });
