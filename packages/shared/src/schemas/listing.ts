@@ -89,7 +89,15 @@ export const cursorSchema = z
       const payload = z
         .union([
           z.object({
-            c: z.string().min(1), // boundary row createdAt (ISO)
+            // WR-02: a shape-valid cursor with a non-timestamp c reached the
+            // SQL ::timestamptz cast and returned 500 — validate the value
+            // here so garbage cursors 422 at the contract boundary.
+            c: z
+              .string()
+              .min(1)
+              .refine((v) => !Number.isNaN(Date.parse(v)), {
+                message: "Cursor boundary is not a valid timestamp",
+              }), // boundary row createdAt (ISO)
             id: z.string().min(1), // boundary row id — the unique tiebreak
             h: z.union([z.literal(0), z.literal(1)]), // hostelMatch flag at the boundary
           }),
@@ -112,8 +120,10 @@ export const feedQuerySchema = z.object({
   category: categoryEnum.optional(),
   hostel: hostelEnum.optional(),
   condition: conditionEnum.optional(),
-  min: z.coerce.number().int().min(0).optional(), // RUPEES — server converts ×100
-  max: z.coerce.number().int().min(0).optional(), // RUPEES — server converts ×100
+  // WR-02: bounded at the int4 paise ceiling (×100 must stay < 2^31) — an
+  // unbounded rupee value overflowed the SQL ::int cast and returned 500.
+  min: z.coerce.number().int().min(0).max(21474836).optional(), // RUPEES — server converts ×100
+  max: z.coerce.number().int().min(0).max(21474836).optional(), // RUPEES — server converts ×100
   cursor: cursorSchema.optional(),
 });
 
