@@ -377,15 +377,58 @@ export async function getListingBySlug(
 
 /**
  * GET /mine (LIST-01, 03-05): the caller's own NON-TOMBSTONED listings, newest first,
- * through the feed contract with nextCursor null — one un-paged page, bounded by the
- * D-07 daily cap. No status filter: the seller sees their own RESERVED/SOLD rows too
- * (Phase 4's state machine widens this naturally); tombstoned rows never surface.
+ * through the feed contract. WR-04: keyset-paginated on (createdAt, id) like every
+ * other feed read — the old "bounded by the D-07 daily cap" comment was wrong (a
+ * per-day POST cap is not a lifetime bound). Same 24-shown + 1-lookahead page; the
+ * token's h is 0 (no hostel interleave on the mine feed). No status filter: the
+ * seller sees their own RESERVED/SOLD rows too (Phase 4's state machine widens this
+ * naturally); tombstoned rows never surface.
  */
-export async function getMyListings(userId: string): Promise<FeedResponse> {
-  const rows = await prisma.listing.findMany({
-    where: { sellerId: userId, deletedAt: null },
-    orderBy: { createdAt: "desc" },
-    include: { images: { orderBy: { sortOrder: "asc" } } },
-  });
-  return { items: rows.map((row) => toCard(row)), nextCursor: null };
+export async function getMyListings(
+  userId: string,
+  cursor?: CursorPayload | null,
+  limit?: number,
+): Promise<FeedResponse> {
+  const fetchCount = Math.max(2, limit ?? DEFAULT_FETCH);
+  // Mine consumes only browse-shaped tokens ({ c, id, h } with h constant 0) —
+  // a search token carried onto the mine path starts at page 1 (same guard as
+  // the browse branch).
+  const cur: CursorPayload | null = cursor && "c" in cursor ? cursor : null;
+  const rows = await prisma.$queryRaw<FeedRow[]>`
+    SELECT
+      "Listing"."id",
+      "Listing"."slug",
+      "Listing"."title",
+      "Listing"."price",
+      "Listing"."condition",
+      "Listing"."negotiable",
+      "Listing"."hostel",
+      "Listing"."createdAt",
+      (SELECT li."publicId" FROM "ListingImage" li
+        WHERE li."listingId" = "Listing"."id"
+        ORDER BY li."sortOrder" ASC, li."id" ASC
+        LIMIT 1) AS "coverPublicId"
+    FROM "Listing"
+    WHERE "Listing"."sellerId" = ${userId}
+      AND "Listing"."deletedAt" IS NULL
+      AND (${cur?.c ?? null}::timestamptz IS NULL
+           OR ("Listing"."createdAt", "Listing"."id")
+                 < (${cur?.c ?? null}::timestamptz,
+                    ${cur?.id ?? null}::text))
+    ORDER BY "Listing"."createdAt" DESC,
+             "Listing"."id" DESC
+    LIMIT ${fetchCount}
+  `;
+
+  const items = toCards(rows.slice(0, fetchCount - 1));
+
+  let nextCursor: string | null = null;
+  if (rows.length === fetchCount) {
+    // Lookahead row exists — the boundary is the LAST SHOWN row, so the next
+    // page starts strictly after it (same contract as the browse feed).
+    const boundary = rows[fetchCount - 2];
+    nextCursor = encodeCursor(boundary, 0);
+  }
+
+  return { items, nextCursor };
 }

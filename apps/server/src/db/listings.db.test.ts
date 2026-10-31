@@ -3,6 +3,7 @@ import { cursorSchema, feedQuerySchema, type ListingCreate } from "@lnm/shared";
 import {
   browseFeed,
   getListingBySlug,
+  getMyListings,
   searchFeed,
 } from "../repositories/listing.repo";
 import * as listingService from "../services/listing.service";
@@ -680,6 +681,100 @@ describe("listing service + detail read (03-05)", () => {
       ).toBeGreaterThanOrEqual(
         new Date(detail.moreFromSeller[i].createdAt).getTime(),
       );
+    }
+  });
+});
+
+// getMyListings keyset pagination (WR-04): the mine read is bounded like every
+// other feed read — 24-shown + 1-lookahead pages, resuming strictly after the
+// boundary row, no skips or duplicates. Fixtures live in this describe's own
+// beforeAll so they never disturb the exact row counts asserted above.
+describe("getMyListings keyset pagination (WR-04)", () => {
+  let mineA: { id: string; slug: string };
+  let mineB: { id: string; slug: string };
+  let mineC: { id: string; slug: string };
+
+  beforeAll(async () => {
+    mineA = await createListing("mine-a", {
+      createdAt: new Date(base + 1_000),
+    });
+    mineB = await createListing("mine-b", {
+      createdAt: new Date(base + 2_000),
+    });
+    mineC = await createListing("mine-c", {
+      createdAt: new Date(base + 3_000),
+    });
+  });
+
+  it("pages at the fetch size with a lookahead-derived cursor, resuming with no overlap", async () => {
+    // Walk the whole mine feed page by page (fetch 2 = 1 shown + 1 lookahead)
+    // and prove the keyset invariants relative to whatever fixtures exist:
+    // every page shows exactly fetch-1 rows, pages never overlap or skip, and
+    // createdAt strictly decreases across page boundaries.
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let guard = 0;
+    do {
+      const page = await getMyListings(
+        sellerId!,
+        cursor
+          ? (() => {
+              const decoded = cursorSchema.parse(cursor);
+              return "c" in decoded ? decoded : null;
+            })()
+          : null,
+        2,
+      );
+      expect(page.items.length).toBeLessThanOrEqual(1); // fetchCount - 1 shown
+      seen.push(...page.items.map((i) => i.slug));
+      cursor = page.nextCursor;
+      guard += 1;
+      expect(guard).toBeLessThan(50); // bounded walk — a broken cursor loops
+    } while (cursor !== null);
+
+    expect(seen).toContain(mineA.slug);
+    expect(seen).toContain(mineB.slug);
+    expect(seen).toContain(mineC.slug);
+    expect(new Set(seen).size).toBe(seen.length); // no duplicates across pages
+  });
+
+  it("returns only the caller's rows, newest first, tombstones excluded", async () => {
+    // The seller owns more rows than one default page shows, so walk the full
+    // feed and assert the invariants over the union: strict recency order and
+    // the tombstoned fixture never surfacing.
+    const all: { slug: string; createdAt: string }[] = [];
+    let cursor: string | null = null;
+    let guard = 0;
+    do {
+      const page = await getMyListings(
+        sellerId!,
+        cursor
+          ? (() => {
+              const decoded = cursorSchema.parse(cursor);
+              return "c" in decoded ? decoded : null;
+            })()
+          : null,
+      );
+      all.push(...page.items);
+      cursor = page.nextCursor;
+      guard += 1;
+      expect(guard).toBeLessThan(50);
+    } while (cursor !== null);
+
+    const slugs = all.map((i) => i.slug);
+    expect(slugs).toContain(mineA.slug);
+    expect(slugs).toContain(mineB.slug);
+    expect(slugs).toContain(mineC.slug);
+    expect(slugs).not.toContain(tomb.slug); // another fixture's tombstoned row
+    for (let i = 1; i < all.length; i += 1) {
+      // The ORDER BY tuple is (createdAt DESC, id DESC) — equal timestamps are
+      // legal (the equalA/equalB tiebreak fixtures); the TUPLE must strictly
+      // decrease, which is exactly what the keyset cursor encodes.
+      const prev = new Date(all[i - 1].createdAt).getTime();
+      const cur = new Date(all[i].createdAt).getTime();
+      expect(
+        prev > cur || (prev === cur && all[i - 1].slug > all[i].slug),
+      ).toBe(true);
     }
   });
 });

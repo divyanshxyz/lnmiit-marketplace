@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  cursorSchema,
   feedQuerySchema,
   feedResponseSchema,
   listingCreateSchema,
@@ -74,12 +75,22 @@ listingsRouter.post(
   },
 );
 
-// The caller's own listings (LIST-01) — newest first, nextCursor null. Declared
+// The caller's own listings (LIST-01) — newest first, keyset-paginated (WR-04:
+// a per-day POST cap is not a lifetime bound) on the same (createdAt, id) tuple
+// as the browse feed; the cursor rides the validated shared contract. Declared
 // BEFORE /:slug: Express matches in declaration order.
-listingsRouter.get("/mine", requireAuth(), async (req, res) => {
-  const feed = await getMyListings(req.user!.id);
-  res.json(feedResponseSchema.parse(feed));
-});
+listingsRouter.get(
+  "/mine",
+  requireAuth(),
+  validate(z.object({ cursor: cursorSchema.optional() }), "query"),
+  async (req, res) => {
+    const { cursor } = req.validated!.query as {
+      cursor?: FeedQuery["cursor"];
+    };
+    const feed = await getMyListings(req.user!.id, cursor ?? null);
+    res.json(feedResponseSchema.parse(feed));
+  },
+);
 
 // LIST-04 detail: optionalAuth (anonymous browse is valid — D-03); viewerId feeds the
 // isOwner projection (true only for the seller). Missing/tombstoned/non-AVAILABLE
