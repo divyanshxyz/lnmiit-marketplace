@@ -1,0 +1,302 @@
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderListings } from "../test/listings-ui";
+import { FavoritesPage } from "./FavoritesPage";
+
+// S6 saved-items state contract (FAV-02, 04-05), checkable: pending -> 8
+// Card-shaped skeletons in real grid positions, error -> destructive Alert +
+// Try again re-firing the query, empty -> the verbatim copy + "Browse listings"
+// CTA, populated -> payload order with pre-checked hearts and D-06 stamps for
+// non-AVAILABLE statuses, unsave removing the card optimistically, and a failed
+// unsave rolling it back into place (E14). Transport: apiFetch rides the
+// stubbed global fetch (Phase 2 test idiom).
+
+function jsonRes(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const ERROR_BODY = {
+  error: { code: "INTERNAL", message: "Something broke." },
+};
+
+const SAVED_AVAILABLE = {
+  slug: "hero-sprint-pro-ab12cd34",
+  title: "Hero Sprint pro cycle",
+  price: 150000,
+  condition: "GOOD",
+  negotiable: true,
+  hostel: "BH1",
+  coverPublicId: null,
+  createdAt: "2026-10-30T10:00:00.000Z",
+  status: "AVAILABLE",
+  savedAt: "2026-10-31T09:00:00.000Z",
+};
+
+const SAVED_SOLD = {
+  ...SAVED_AVAILABLE,
+  slug: "cuddle-mattress-ef56ab78",
+  title: "Cuddle mattress 6x3",
+  price: 0,
+  condition: "FAIR",
+  negotiable: false,
+  hostel: "GH",
+  status: "SOLD",
+  savedAt: "2026-10-31T10:00:00.000Z",
+};
+
+/** Mount the page at its real route. `current.items` backs the mutable
+ * /api/favorites payload; the GET answers `getStatus` (500 renders ERROR_BODY)
+ * and DELETE /api/favorites/:slug mutates it on success and answers
+ * `deleteStatus` verbatim on failure. */
+function mountFavorites(
+  items: Array<Record<string, unknown>>,
+  deleteStatus = 200,
+  getStatus = 200,
+) {
+  const current = { items: [...items] };
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/favorites" && init?.method !== "DELETE") {
+        if (getStatus !== 200) return jsonRes(ERROR_BODY, getStatus);
+        return jsonRes({ items: current.items });
+      }
+      if (init?.method === "DELETE" && path.startsWith("/api/favorites/")) {
+        if (deleteStatus === 200) {
+          const slug = path.replace("/api/favorites/", "");
+          current.items = current.items.filter((item) => item.slug !== slug);
+          return jsonRes({ ok: true });
+        }
+        return jsonRes(ERROR_BODY, deleteStatus);
+      }
+      return jsonRes({}, 404);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const render = renderListings(
+    <Routes>
+      <Route path="/favorites" element={<FavoritesPage />} />
+      <Route path="/" element={<p data-testid="feed-probe">feed</p>} />
+    </Routes>,
+    { route: "/favorites", session: "authenticated" },
+  );
+  return { fetchMock, current, ...render };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("FavoritesPage — pending state (S6.6/E8)", () => {
+  it("renders 8 Card-shaped skeletons in real grid positions — never the empty state", async () => {
+    let resolveFavorites!: (res: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFavorites = resolve;
+          }),
+      ),
+    );
+    const { container } = renderListings(
+      <Routes>
+        <Route path="/favorites" element={<FavoritesPage />} />
+      </Routes>,
+      { route: "/favorites", session: "authenticated" },
+    );
+    const cards = container.querySelectorAll('main [data-slot="card"]');
+    expect(cards).toHaveLength(8);
+    expect(
+      container.querySelector('main .grid [data-slot="card"]'),
+    ).not.toBeNull();
+    expect(screen.queryByText("No favorites yet")).toBeNull();
+    resolveFavorites(jsonRes({ items: [] }));
+    expect(await screen.findByText("No favorites yet")).toBeTruthy();
+  });
+});
+
+describe("FavoritesPage — error state (S6.6/E8)", () => {
+  it("renders the destructive Alert + Try again re-firing the query", async () => {
+    const { fetchMock } = mountFavorites([], 200, 500);
+    expect(await screen.findByText("Something broke.")).toBeTruthy();
+    const callsBefore = fetchMock.mock.calls.filter(
+      ([input, init]) =>
+        String(input) === "/api/favorites" && init?.method !== "DELETE",
+    ).length;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([input, init]) =>
+            String(input) === "/api/favorites" && init?.method !== "DELETE",
+        ).length,
+      ).toBeGreaterThan(callsBefore),
+    );
+  });
+});
+
+describe("FavoritesPage — empty state (S6.6/E8)", () => {
+  it("renders 'No favorites yet' with the verbatim body and the 'Browse listings' CTA navigating to /", async () => {
+    mountFavorites([]);
+    expect(await screen.findByText("No favorites yet")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Tap the heart on any listing to keep track of it here.",
+      ),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Browse listings" }),
+    );
+    expect(await screen.findByTestId("feed-probe")).toBeTruthy();
+  });
+});
+
+describe("FavoritesPage — populated grid (S6.2-6.5/E8)", () => {
+  it("renders cards in payload order (most-recently-saved first) with pre-checked hearts and a stamp for the SOLD favorite", async () => {
+    const { container } = mountFavorites([SAVED_SOLD, SAVED_AVAILABLE]);
+    const sold = await screen.findByText("Cuddle mattress 6x3");
+    const available = screen.getByText("Hero Sprint pro cycle");
+    // Payload order renders verbatim — the server join already orders
+    // most-recently-saved first (04-02); the page adds no reordering.
+    expect(
+      sold.compareDocumentPosition(available) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Hearts pre-checked: every row is saved (aria-pressed + remove label).
+    for (const title of ["Cuddle mattress 6x3", "Hero Sprint pro cycle"]) {
+      const heart = screen.getByRole("button", {
+        name: `Remove ${title} from saved`,
+      });
+      expect(heart.getAttribute("aria-pressed")).toBe("true");
+    }
+    expect(
+      screen.queryByRole("button", { name: "Save Cuddle mattress 6x3" }),
+    ).toBeNull();
+    // FAV-02 literal: the SOLD favorite stays listed, stamped (D-06); the
+    // AVAILABLE one renders no stamp.
+    expect(screen.getByText("Sold")).toBeTruthy();
+    expect(screen.queryByText("Available")).toBeNull();
+    // Heading is number-neutral; no count line exists.
+    expect(screen.getByText("Saved items")).toBeTruthy();
+    expect(container.textContent).not.toContain("2 items");
+  });
+});
+
+describe("FavoritesPage — optimistic unsave (S6.4/E14)", () => {
+  it("removes the card optimistically while the DELETE is in flight and keeps it gone after the refetch", async () => {
+    let resolveDelete!: (res: Response) => void;
+    const deferredDelete = new Promise<Response>((resolve) => {
+      resolveDelete = resolve;
+    });
+    const current = { items: [SAVED_SOLD, SAVED_AVAILABLE] };
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/favorites" && init?.method !== "DELETE") {
+          return jsonRes({ items: current.items });
+        }
+        if (
+          init?.method === "DELETE" &&
+          path === `/api/favorites/${SAVED_SOLD.slug}`
+        ) {
+          return deferredDelete.then(() => {
+            current.items = current.items.filter(
+              (item) => item.slug !== SAVED_SOLD.slug,
+            );
+            return jsonRes({ ok: true });
+          });
+        }
+        return jsonRes({}, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(
+      <Routes>
+        <Route path="/favorites" element={<FavoritesPage />} />
+      </Routes>,
+      { route: "/favorites", session: "authenticated" },
+    );
+    await screen.findByText("Cuddle mattress 6x3");
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Remove Cuddle mattress 6x3 from saved",
+      }),
+    );
+    // Optimistic: the card leaves the grid while the DELETE is still pending.
+    await waitFor(() =>
+      expect(screen.queryByText("Cuddle mattress 6x3")).toBeNull(),
+    );
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    resolveDelete(jsonRes({ ok: true }));
+    // The settle invalidation refetches server truth — still gone.
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(([input]) =>
+          String(input).startsWith("/api/favorites"),
+        ).length,
+      ).toBeGreaterThanOrEqual(3),
+    );
+    expect(screen.queryByText("Cuddle mattress 6x3")).toBeNull();
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+  });
+
+  it("rolls the card back into place when the unsave fails (E14 — the snap-back is the feedback)", async () => {
+    // Deferred failing DELETE: the optimistic window must be observable before
+    // the 500 lands, or removal + rollback collapse into one flush.
+    let resolveDelete!: (res: Response) => void;
+    const deferredDelete = new Promise<Response>((resolve) => {
+      resolveDelete = resolve;
+    });
+    const current = { items: [SAVED_SOLD, SAVED_AVAILABLE] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/favorites" && init?.method !== "DELETE") {
+          return jsonRes({ items: current.items });
+        }
+        if (
+          init?.method === "DELETE" &&
+          path === `/api/favorites/${SAVED_SOLD.slug}`
+        ) {
+          return deferredDelete;
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+    renderListings(
+      <Routes>
+        <Route path="/favorites" element={<FavoritesPage />} />
+      </Routes>,
+      { route: "/favorites", session: "authenticated" },
+    );
+    await screen.findByText("Cuddle mattress 6x3");
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Remove Cuddle mattress 6x3 from saved",
+      }),
+    );
+    // Optimistic removal happens first...
+    await waitFor(() =>
+      expect(screen.queryByText("Cuddle mattress 6x3")).toBeNull(),
+    );
+    // ...then the failure rolls the card back into place, still saved and
+    // stamped (no per-card toast — the snap-back IS the feedback).
+    resolveDelete(jsonRes(ERROR_BODY, 500));
+    expect(await screen.findByText("Cuddle mattress 6x3")).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Remove Cuddle mattress 6x3 from saved",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("Sold")).toBeTruthy();
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+  });
+});

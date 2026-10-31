@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { renderListings } from "../test/listings-ui";
+import { useSession } from "../stores/session";
 import { ListingDetailPage } from "./ListingDetailPage";
 
 // UI-SPEC S3 state contract, checkable: gallery thumbs with accessible names +
@@ -104,6 +105,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   useRecentlyViewed.setState({ items: [] });
+  useSession.setState({ status: "loading", user: null });
 });
 
 describe("ListingDetailPage — gallery (S3.1, backstop E4)", () => {
@@ -500,5 +502,137 @@ describe("ListingDetailPage — seller transitions (D-01/D-03, 04-04)", () => {
         "This listing is no longer available. It may have been deleted.",
       ),
     ).toBeNull();
+  });
+});
+
+// 04-05 D-07 Save control (S3.2): beside the price, hidden for the owner,
+// "Save listing" / "Saved" states over the shared optimistic toggle, disabled
+// while the favorites snapshot loads or has failed (E3), and the E3
+// snapshot-failure Alert with Try again.
+describe("ListingDetailPage — Save control (S3.2, 04-05)", () => {
+  it("hides the Save control for the owner and shows it for non-owners", async () => {
+    mountDetail({ ...DETAIL, isOwner: true });
+    await screen.findByText(DETAIL.title);
+    expect(screen.queryByRole("button", { name: "Save listing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Saved" })).toBeNull();
+    cleanup();
+    mountDetail();
+    expect(
+      await screen.findByRole("button", { name: "Save listing" }),
+    ).toBeTruthy();
+  });
+
+  it("toggles to 'Saved' optimistically — no busy label swap, no double-fire while pending", async () => {
+    let resolvePost: (res: Response) => void = () => {};
+    const deferredPost = new Promise<Response>((resolve) => {
+      resolvePost = resolve;
+    });
+    const savedSlugs = new Set<string>();
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/favorites/ids") {
+          return jsonRes({ slugs: [...savedSlugs] });
+        }
+        if (path === `/api/favorites/${SLUG}` && init?.method === "POST") {
+          return deferredPost.then(() => {
+            savedSlugs.add(SLUG);
+            return jsonRes({ ok: true });
+          });
+        }
+        if (path === `/api/listings/${SLUG}`) return jsonRes(DETAIL);
+        return jsonRes(ERROR_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(
+      <Routes>
+        <Route path="/listings/:slug" element={<ListingDetailPage />} />
+      </Routes>,
+      { route: `/listings/${SLUG}`, session: "authenticated" },
+    );
+    const save = await screen.findByRole("button", { name: "Save listing" });
+    // The control renders disabled while the ids snapshot is in flight; wait
+    // for it to settle before tapping.
+    await waitFor(() =>
+      expect((save as HTMLButtonElement).disabled).toBe(false),
+    );
+    await userEvent.click(save);
+    // Optimistic: the label flips to "Saved" while the POST is in flight and
+    // the button disables — the optimistic state IS the feedback (E3/E14).
+    const savedButton = await screen.findByRole("button", { name: "Saved" });
+    expect((savedButton as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === `/api/favorites/${SLUG}` && init?.method === "POST",
+      ),
+    ).toBe(true);
+    resolvePost(jsonRes({ ok: true }));
+    await waitFor(() =>
+      expect((savedButton as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(screen.getByRole("button", { name: "Saved" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save listing" })).toBeNull();
+  });
+
+  it("renders 'Save listing' disabled while the favorites snapshot loads (E3)", async () => {
+    let resolveIds!: (res: Response) => void;
+    const deferredIds = new Promise<Response>((resolve) => {
+      resolveIds = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path === "/api/favorites/ids") return deferredIds;
+        if (path === `/api/listings/${SLUG}`) return jsonRes(DETAIL);
+        return jsonRes(ERROR_BODY, 404);
+      }),
+    );
+    renderListings(
+      <Routes>
+        <Route path="/listings/:slug" element={<ListingDetailPage />} />
+      </Routes>,
+      { route: `/listings/${SLUG}`, session: "authenticated" },
+    );
+    const save = await screen.findByRole("button", { name: "Save listing" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    resolveIds(jsonRes({ slugs: [] }));
+    await waitFor(() =>
+      expect((save as HTMLButtonElement).disabled).toBe(false),
+    );
+  });
+
+  it("on snapshot failure mounts the page-level Alert + Try again and leaves the control disabled in the 'Save listing' state (E3)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path === "/api/favorites/ids") {
+          return jsonRes({ error: { code: "INTERNAL", message: "boom" } }, 500);
+        }
+        if (path === `/api/listings/${SLUG}`) return jsonRes(DETAIL);
+        return jsonRes(ERROR_BODY, 404);
+      }),
+    );
+    renderListings(
+      <Routes>
+        <Route path="/listings/:slug" element={<ListingDetailPage />} />
+      </Routes>,
+      { route: `/listings/${SLUG}`, session: "authenticated" },
+    );
+    expect(
+      await screen.findByText(
+        "Can't reach the marketplace. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    const save = screen.getByRole("button", {
+      name: "Save listing",
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    // The listing itself renders normally.
+    expect(screen.getByText(DETAIL.title)).toBeTruthy();
   });
 });

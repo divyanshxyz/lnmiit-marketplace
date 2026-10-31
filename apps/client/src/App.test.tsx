@@ -245,4 +245,85 @@ describe("App", () => {
       await screen.findByRole("button", { name: "Post listing" }),
     ).toBeTruthy();
   });
+
+  // 04-05 S1/E9: the member cluster grows the Saved + My listings nav pair
+  // BEFORE the Sell CTA — icon-only aria-labels carry the visible labels
+  // (WCAG 2.5.3), and both links navigate client-side to their hubs.
+  it("member shell renders the Saved and My listings links before Sell, and both navigate client-side", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      if (path === "/api/favorites") return jsonRes({ items: [] });
+      if (path === "/api/listings/mine") {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      if (path === "/api/listings") {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderApp(["/"]);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    const header = screen.getByRole("banner");
+    const names = Array.from(header.querySelectorAll("button")).map(
+      (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
+    );
+    expect(names.indexOf("Saved items")).toBeGreaterThan(-1);
+    expect(names.indexOf("My listings")).toBeGreaterThan(-1);
+    // S1 ordering: Saved -> My listings -> the existing cluster (Sell first).
+    expect(names.indexOf("Saved items")).toBeLessThan(
+      names.indexOf("My listings"),
+    );
+    expect(names.indexOf("My listings")).toBeLessThan(names.indexOf("Sell"));
+    // Saved -> /favorites mounts the S6 hub client-side (no reload).
+    await user.click(screen.getByRole("button", { name: "Saved items" }));
+    expect(await screen.findByText("No favorites yet")).toBeTruthy();
+    // My listings -> /my-listings mounts the S5 hub.
+    await user.click(screen.getByRole("button", { name: "My listings" }));
+    expect(
+      await screen.findByText("You haven't posted anything yet"),
+    ).toBeTruthy();
+  });
+
+  // 04-05 E9: anonymous sessions render the visitor cluster WITHOUT either new
+  // link (both hubs are auth-gated — no dead click).
+  it("anonymous shell renders neither the Saved nor the My listings link", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path === "/api/listings") {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/"]);
+    expect(await screen.findByText("No listings yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Saved items" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "My listings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sell" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  });
+
+  // 04-05 S6.1/E9: /favorites sits behind the UX-only RequireAuth guard — an
+  // anonymous visit lands on the auth redirect and the hub NEVER flashes.
+  it("anonymous /favorites lands on the auth redirect with no saved-page flash", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/favorites"]);
+    expect(
+      await screen.findByText("Sign in to LNMIIT Marketplace"),
+    ).toBeTruthy();
+    expect(screen.queryByText("No favorites yet")).toBeNull();
+    expect(screen.queryByText("Saved items")).toBeNull();
+  });
 });
