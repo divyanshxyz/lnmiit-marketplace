@@ -98,7 +98,10 @@ describe("envSchema", () => {
 
   it('rejects non-literal SWEEP_DRY_RUN values ("TRUE"/"1"/"yes") — fail-fast, never silent coercion', () => {
     for (const bad of ["TRUE", "1", "yes"]) {
-      const parsed = envSchema.safeParse({ ...baseFixture, SWEEP_DRY_RUN: bad });
+      const parsed = envSchema.safeParse({
+        ...baseFixture,
+        SWEEP_DRY_RUN: bad,
+      });
       expect(parsed.success).toBe(false);
     }
   });
