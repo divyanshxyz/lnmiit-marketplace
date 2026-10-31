@@ -40,12 +40,19 @@ export const CLOUDINARY_PRESETS = {
 export type CloudinaryPreset = keyof typeof CLOUDINARY_PRESETS;
 
 /** Build the CDN delivery URL for an uploaded asset. f_auto,q_auto always —
- * format/quality negotiated by Cloudinary, extension never needed. */
+ * format/quality negotiated by Cloudinary, extension never needed. Throws on
+ * a missing VITE_CLOUDINARY_CLOUD_NAME (G-3-2/IN-01): a silent
+ * res.cloudinary.com/undefined/... URL breaks every image with no signal. */
 export function deliveryUrl(
   publicId: string,
   preset: CloudinaryPreset,
 ): string {
   const cloud = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+  if (!cloud) {
+    throw new Error(
+      "VITE_CLOUDINARY_CLOUD_NAME is missing from the client env (restart the Vite dev server after .env changes)",
+    );
+  }
   return `https://res.cloudinary.com/${cloud}/image/upload/f_auto,q_auto,${CLOUDINARY_PRESETS[preset]}/${publicId}`;
 }
 
