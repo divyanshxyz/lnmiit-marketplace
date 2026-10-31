@@ -1,11 +1,14 @@
 import type { ListingCard as ListingCardData } from "@lnm/shared";
 import { cleanup, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
 import { ListingCard } from "./ListingCard";
 
 // D-02 lean-card anatomy against the UI-SPEC contract (rendered through the
-// renderListings harness — the card needs a router for its Link).
+// renderListings harness — the card needs a router for its Link). The cover
+// link 03-02 deferred is completed here (03-07 Task 2): a non-null
+// coverPublicId renders the deliveryUrl card-preset img as the Card's first
+// child; null keeps the bg-muted + ImagePlus defensive square.
 
 const BASE: ListingCardData = {
   slug: "hero-sprint-pro-ab12cd34",
@@ -18,6 +21,10 @@ const BASE: ListingCardData = {
   createdAt: new Date().toISOString(), // "just now"
 };
 
+beforeAll(() => {
+  vi.stubEnv("VITE_CLOUDINARY_CLOUD_NAME", "test-cloud");
+});
+
 afterEach(cleanup);
 
 describe("ListingCard (D-02 lean anatomy)", () => {
@@ -29,12 +36,25 @@ describe("ListingCard (D-02 lean anatomy)", () => {
     expect(screen.getByText("Good")).toBeTruthy();
     expect(screen.getByText("Negotiable")).toBeTruthy();
     expect(screen.getByText("just now")).toBeTruthy();
-    // Defensive zero-image render: the bg-muted square with the muted ImagePlus
-    // icon (real covers are wired by 03-07 — NOT this plan).
+    // Real cover: the deliveryUrl card preset img is the Card's first child.
+    const img = document.querySelector(
+      '[data-slot="card"] > img:first-child',
+    ) as HTMLImageElement | null;
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toBe(
+      "https://res.cloudinary.com/test-cloud/image/upload/f_auto,q_auto,w_400,h_400,c_fill/listings/fixture-cover",
+    );
+    expect(img?.className).toContain("aspect-square");
+    expect(img?.className).toContain("object-cover");
+  });
+
+  it("keeps the bg-muted + ImagePlus square ONLY for a null coverPublicId", () => {
+    renderListings(<ListingCard listing={{ ...BASE, coverPublicId: null }} />);
     expect(
       document.querySelector('[data-slot="card"] .bg-muted'),
     ).not.toBeNull();
     expect(document.querySelector('[data-slot="card"] svg')).not.toBeNull();
+    expect(document.querySelector('[data-slot="card"] img')).toBeNull();
   });
 
   it("omits the Negotiable badge when the flag is false and shows it when true", () => {

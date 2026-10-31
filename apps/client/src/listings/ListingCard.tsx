@@ -6,6 +6,7 @@ import { ImagePlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/badge";
 import { Card, CardContent } from "@/card";
+import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { timeAgo } from "../lib/timeAgo";
 
@@ -16,8 +17,11 @@ import { timeAgo } from "../lib/timeAgo";
 // set, (5) time-ago 14px muted. NO status ribbon, NO description snippet, NO
 // category chip — D-02 locks these out (status becomes semantic UI in Phase 4).
 // The whole card is one link to /listings/{slug}; the image slot is the Card's
-// first child so the built-in img:first-child rounding applies once real covers
-// land. Labels come from @lnm/shared — never client-invented maps.
+// first child so the built-in img:first-child rounding applies to the real
+// cover (deliveryUrl card preset, 03-07 Task 2 — the 03-02 deferred link).
+// The bg-muted square survives ONLY as the null-coverPublicId defensive
+// fallback (listings enforce >=1 image, D-01 image-dominant feed). Labels come
+// from @lnm/shared — never client-invented maps.
 export function ListingCard({ listing }: { listing: ListingCardData }) {
   return (
     <Link
@@ -25,14 +29,19 @@ export function ListingCard({ listing }: { listing: ListingCardData }) {
       className="focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-3"
     >
       <Card size="sm" className="h-full pt-0">
-        {/* (1) image — DEFENSIVE PLACEHOLDER: listings enforce >=1 image, so this
-            slot is a fallback only. apps/client/src/lib/cloudinary.ts does not
-            exist in this wave (built in 03-07); 03-07 Task 2 OWNS swapping this
-            block for the deliveryUrl(listing.coverPublicId, "card") img — the
-            swap is NOT automatic and NOT this plan's job. */}
-        <div className="bg-muted text-muted-foreground flex aspect-square w-full items-center justify-center">
-          <ImagePlus aria-hidden="true" />
-        </div>
+        {/* (1) image — real cover via the fixed card transform; null cover keeps
+            the defensive muted square (fallback only). */}
+        {listing.coverPublicId ? (
+          <img
+            src={deliveryUrl(listing.coverPublicId, "card")}
+            alt=""
+            className="aspect-square w-full object-cover"
+          />
+        ) : (
+          <div className="bg-muted text-muted-foreground flex aspect-square w-full items-center justify-center">
+            <ImagePlus aria-hidden="true" />
+          </div>
+        )}
         <CardContent className="flex flex-col gap-1">
           {/* (2) price */}
           <p className="text-base font-semibold">
