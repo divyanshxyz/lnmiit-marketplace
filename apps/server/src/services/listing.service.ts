@@ -84,7 +84,11 @@ export async function pickSlug(
 function assertImageScope(raw: readonly string[]): string[] {
   const deduped = [...new Set(raw)];
   if (deduped.length < 1 || deduped.length > MAX_IMAGES) {
-    throw new AppError(422, "VALIDATION_ERROR", "A listing carries 1 to 8 images.");
+    throw new AppError(
+      422,
+      "VALIDATION_ERROR",
+      "A listing carries 1 to 8 images.",
+    );
   }
   for (const publicId of deduped) {
     if (!IMAGE_PUBLIC_ID_PATTERN.test(publicId)) {
@@ -199,7 +203,11 @@ export async function updateListing(
     try {
       await cloudinary.uploader.destroy(publicId);
     } catch (error) {
-      console.error("Cloudinary destroy failed (best-effort):", publicId, error);
+      console.error(
+        "Cloudinary destroy failed (best-effort):",
+        publicId,
+        error,
+      );
     }
   }
 
