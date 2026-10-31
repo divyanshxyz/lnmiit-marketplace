@@ -14,6 +14,7 @@ import { parseApiError } from "./lib/apiError";
 import { FeedPage } from "./listings/FeedPage";
 import { ListingDetailPage } from "./listings/ListingDetailPage";
 import { ListingFormPage } from "./listings/ListingFormPage";
+import { MyListingsPage } from "./listings/MyListingsPage";
 import { useSession } from "./stores/session";
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
@@ -267,6 +268,18 @@ export function App() {
           <RequireAuth>
             <AppShell>
               <ListingFormPage mode="edit" />
+            </AppShell>
+          </RequireAuth>
+        }
+      />
+      {/* My-listings hub (S5, 03-06): the LIST-02/03 management surface —
+          RequireAuth per the S5 access contract. */}
+      <Route
+        path="/my-listings"
+        element={
+          <RequireAuth>
+            <AppShell>
+              <MyListingsPage />
             </AppShell>
           </RequireAuth>
         }
