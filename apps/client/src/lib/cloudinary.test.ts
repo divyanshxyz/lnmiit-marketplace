@@ -32,7 +32,11 @@ class FakeXhr {
   static instances: FakeXhr[] = [];
   upload = {
     onprogress: null as
-      | ((e: { lengthComputable: boolean; loaded: number; total: number }) => void)
+      | ((e: {
+          lengthComputable: boolean;
+          loaded: number;
+          total: number;
+        }) => void)
       | null,
   };
   onload: (() => void) | null = null;

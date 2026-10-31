@@ -1,5 +1,8 @@
 import imageCompression from "browser-image-compression";
-import { uploadSignatureResponseSchema, type UploadSignature } from "@lnm/shared";
+import {
+  uploadSignatureResponseSchema,
+  type UploadSignature,
+} from "@lnm/shared";
 import { apiFetch } from "./apiFetch";
 import { parseApiError } from "./apiError";
 
