@@ -42,7 +42,10 @@ export const listingStatusEnum = z.enum([
 ]);
 
 /** Display labels for status stamps — keyed by listingStatusEnum values. */
-export const STATUS_LABELS: Record<z.infer<typeof listingStatusEnum>, string> = {
+export const STATUS_LABELS: Record<
+  z.infer<typeof listingStatusEnum>,
+  string
+> = {
   AVAILABLE: "Available",
   RESERVED: "Reserved",
   SOLD: "Sold",
