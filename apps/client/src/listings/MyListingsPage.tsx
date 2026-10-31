@@ -7,7 +7,6 @@ import {
   Loader2,
   Pencil,
   Trash2,
-  Undo2,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
