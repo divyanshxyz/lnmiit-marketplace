@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useSearchParams } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
+import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
 import { FeedPage } from "./FeedPage";
 
@@ -50,6 +51,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   useSession.setState({ status: "loading", user: null });
+  useRecentlyViewed.setState({ items: [] });
+  localStorage.clear();
 });
 
 describe("FeedPage — grid and loading states", () => {
@@ -324,5 +327,34 @@ describe("FeedPage — my-hostel explainer (DISC-05)", () => {
     renderListings(<FeedPage />, { route: "/", session: "anonymous" });
     await screen.findByText("Hero Sprint pro cycle");
     expect(screen.queryByText(/Listings from your hostel/)).toBeNull();
+  });
+});
+
+describe("FeedPage — recently-viewed strip (DISC-07)", () => {
+  it("renders the strip from the client store between the explainer and the grid, and nothing at zero", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [CARD_A], nextCursor: null })),
+    );
+    renderListings(<FeedPage />, { route: "/", session: "anonymous" });
+    await screen.findByText("Hero Sprint pro cycle");
+    // Zero views: the strip is entirely absent — no heading, no placeholder.
+    expect(screen.queryByText("Recently viewed")).toBeNull();
+    // Detail views accumulate -> the strip renders from the store snapshot
+    // (client-side only; no network call backs this).
+    act(() => {
+      useRecentlyViewed.getState().recordView({
+        slug: CARD_B.slug,
+        title: CARD_B.title,
+        price: CARD_B.price,
+        // The file's card fixtures are untyped literals; the store's snapshot
+        // contract narrows hostel/condition to the shared enum unions.
+        hostel: CARD_B.hostel as "GH",
+        condition: CARD_B.condition as "FAIR",
+        coverPublicId: null,
+      });
+    });
+    expect(screen.getByText("Recently viewed")).toBeTruthy();
+    expect(screen.getByText("Cuddle mattress 6x3")).toBeTruthy();
   });
 });

@@ -20,16 +20,19 @@ import { Skeleton } from "@/skeleton";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { formatPrice, rupeesToPaise } from "../lib/priceFormat";
+import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
+import { CompactCardStrip } from "./compactCardStrip";
 import { ListingCard } from "./ListingCard";
 
-// Feed page (UI-SPEC S2, DISC-01/02/04/05): the anonymous-capable browse surface —
-// chip row (search + 9 category + 5 hostel + 4 condition chips + price popover +
-// Clear all), my-hostel explainer, search header, D-01 photo grid of D-02 lean
-// cards, and load-more pagination. Every filter/search state is URL-addressable
-// (D-04): params round-trip through useSearchParams and the ["listings", params]
-// query key; chip/param changes push history so back-button walks states. Server
-// state rides useInfiniteQuery over apiFetch (transport unchanged).
+// Feed page (UI-SPEC S2, DISC-01/02/04/05/07): the anonymous-capable browse
+// surface — chip row (search + 9 category + 5 hostel + 4 condition chips + price
+// popover + Clear all), my-hostel explainer, the client-side recently-viewed
+// strip, search header, D-01 photo grid of D-02 lean cards, and load-more
+// pagination. Every filter/search state is URL-addressable (D-04): params
+// round-trip through useSearchParams and the ["listings", params] query key;
+// chip/param changes push history so back-button walks states. Server state
+// rides useInfiniteQuery over apiFetch (transport unchanged).
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
@@ -213,6 +216,10 @@ export function FeedPage() {
     user !== null &&
     user.hostel !== null &&
     !hasAnyParam;
+
+  // Recently-viewed strip (DISC-07): the client-side store snapshot — no fetch.
+  // CompactCardStrip renders nothing at zero, so no placeholder ever shows.
+  const recentlyViewed = useRecentlyViewed((s) => s.items);
 
   // Price chip + popover state (drafts sync from the active params on open).
   const priceActive = min !== "" || max !== "";
@@ -419,7 +426,11 @@ export function FeedPage() {
           </p>
         )}
 
-        {/* (3) Search header — only when q is active; 0 results renders the
+        {/* (3) Recently-viewed strip (DISC-07) — client-side store; absent at
+            zero, most-recent-first, capped at 12 by the store itself. */}
+        <CompactCardStrip heading="Recently viewed" items={recentlyViewed} />
+
+        {/* (4) Search header — only when q is active; 0 results renders the
             results-empty state instead of the count. */}
         {rawQ && (
           <div className="flex flex-col gap-0.5">
@@ -434,7 +445,7 @@ export function FeedPage() {
           </div>
         )}
 
-        {/* (4) Grid + documented states. */}
+        {/* (5) Grid + documented states. */}
         {feed.isPending ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {Array.from({ length: 8 }, (_, index) => (
@@ -498,7 +509,7 @@ export function FeedPage() {
               {items.map((item) => (
                 <ListingCard key={item.slug} listing={item} />
               ))}
-              {/* (5) load-more skeletons append while the next page fetches. */}
+              {/* load-more skeletons append while the next page fetches. */}
               {feed.isFetchingNextPage &&
                 Array.from({ length: 4 }, (_, index) => (
                   <SkeletonCard key={`more-${index}`} />
