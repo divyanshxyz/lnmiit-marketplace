@@ -8,7 +8,8 @@ import { redis } from "./config/redis";
 import { prisma } from "./lib/prisma";
 import { startMailWorker } from "./workers/mail.worker";
 import type { MailJob } from "./workers/mail.types";
-import { mailQueue } from "./workers/queues";
+import { startMaintenanceWorker } from "./workers/maintenance.worker";
+import { mailQueue, maintenanceQueue } from "./workers/queues";
 
 // Composition root: ONE shared http.Server so Phase 5 Socket.io attaches to the same
 // server object without architectural change (single-process topology).
@@ -23,13 +24,23 @@ server.listen(env.PORT, () => {
 // startup here — fail fast instead of silently running without mail.
 const mailWorker: Worker<MailJob> = await startMailWorker();
 
-// Graceful shutdown — the order IS the contract (02-RESEARCH Pattern 1): stop accepting
-// HTTP, close the worker FIRST so an in-flight send finishes before its Redis connection
-// dies, then the queue, then Redis, then the DB pool.
+// The maintenance worker (WORK-02/03/04, 04-03) lives in this same process beside the
+// mail worker: three repeatable sweeps on the shared redis singleton. Scheduler
+// registration (inside startMaintenanceWorker) is an idempotent upsert — safe on every
+// boot; the schedule lives in Redis and survives restarts.
+const maintenanceWorker: Worker = await startMaintenanceWorker();
+
+// Graceful shutdown — the order IS the contract (02-RESEARCH Pattern 1; extended 04-03):
+// stop accepting HTTP, close the maintenance worker BEFORE the mail worker so an
+// in-flight sweep or send finishes before its Redis connection dies, then the queues,
+// then Redis, then the DB pool. Order: HTTP → maintenance worker → mail worker → queues
+// → redis → prisma.
 async function shutdown(): Promise<void> {
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  await maintenanceWorker.close();
   await mailWorker.close();
   await mailQueue.close();
+  await maintenanceQueue.close();
   await redis.quit();
   await prisma.$disconnect();
   process.exit(0);

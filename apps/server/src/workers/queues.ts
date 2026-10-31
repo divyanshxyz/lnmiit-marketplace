@@ -23,3 +23,24 @@ export const mailQueue = new Queue<MailJob>("mail", {
     backoff: { type: "exponential", delay: 2000 },
   },
 });
+
+// The maintenance queue (WORK-02/03/04, 04-03): three repeatable upsertJobScheduler
+// schedulers (archive-expired hourly, unreserve-stale hourly +10m offset, purge-orphans
+// daily 03:00 IST) registered at boot by startMaintenanceWorker — repeatables ONLY (zero
+// per-listing delayed jobs, zero QueueEvents, zero polling — the WORK-04 budget
+// discipline). Built on the same shared redis singleton as the mail queue — one producer
+// connection per process protects the Upstash command budget.
+export const maintenanceQueue = new Queue("maintenance", {
+  connection: redis,
+  defaultJobOptions: {
+    // Same aggressive completion purge as the mail queue (Upstash command budget): the
+    // sweeps are log-and-flip jobs whose results live in Postgres and logs, never Redis.
+    removeOnComplete: true,
+    // Failed sweeps keep a 7-day tail for diagnosis, then are removed.
+    removeOnFail: { age: 604800 },
+    // Transient Upstash/Neon hiccups retry with exponential backoff instead of dropping
+    // a sweep occurrence.
+    attempts: 3,
+    backoff: { type: "exponential", delay: 2000 },
+  },
+});
