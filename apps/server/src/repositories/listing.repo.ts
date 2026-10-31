@@ -1,8 +1,15 @@
-import type { FeedQuery, FeedResponse } from "@lnm/shared";
+import type {
+  FeedQuery,
+  FeedResponse,
+  ListingCard,
+  ListingDetail,
+} from "@lnm/shared";
+import { AppError } from "../api/middleware/appError";
 import { prisma } from "../lib/prisma";
 
-// Listing feed data access (03-01 browse + 03-03 ranked search, DISC-02/03/04/05):
-// the raw-SQL keyset feed, two branches behind one contract.
+// Listing data access (03-01 browse + 03-03 ranked search feeds, DISC-02/03/04/05;
+// 03-05 detail + mine reads, LIST-04): read-only module over the raw-SQL keyset feed,
+// the slug-keyed detail read, and the seller's own list.
 // Invariants (BOTH branches):
 // - EVERY query filters "deletedAt" IS NULL AND status = 'AVAILABLE' — tombstoned and
 //   non-AVAILABLE rows never surface (T-03-07). This phase everything is AVAILABLE;
@@ -272,4 +279,113 @@ export async function searchFeed(
   }
 
   return { items, nextCursor };
+}
+
+// --- Detail + mine reads (03-05, LIST-04 / LIST-01) ------------------------------------
+
+/** "More from this seller" page size (UI-SPEC: up to 6 other listings). */
+const MORE_FROM_SELLER_COUNT = 6;
+
+/**
+ * Structural input of the card projection — a Prisma Listing row with its images
+ * already ordered by sortOrder asc (both detail and mine queries include them so).
+ * PG enum columns arrive as the generated string-literal unions, matching the shared
+ * contract's value sets (documented duplication — profile.ts precedent).
+ */
+interface CardRow {
+  slug: string;
+  title: string;
+  price: number;
+  condition: "NEW" | "LIKE_NEW" | "GOOD" | "FAIR";
+  negotiable: boolean;
+  hostel: "BH1" | "BH2" | "BH3" | "BH4" | "GH";
+  createdAt: Date;
+  images: { publicId: string; sortOrder: number }[];
+}
+
+/** Wire card projection — cover = first image by sortOrder (D-06), null when bare. */
+function toCard(row: CardRow): ListingCard {
+  return {
+    slug: row.slug,
+    title: row.title,
+    price: row.price,
+    condition: row.condition,
+    negotiable: row.negotiable,
+    hostel: row.hostel,
+    coverPublicId: row.images[0]?.publicId ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * The listing detail read (LIST-04): slug-keyed with the seller join and the image
+ * gallery ordered by sortOrder, mapped into the shared listingDetailSchema input shape.
+ * The WHERE carries the SAME invariant as the feed PLUS status = AVAILABLE — this phase
+ * listingDetailSchema pins status to z.literal("AVAILABLE"), so a non-AVAILABLE row can
+ * never be rendered as a detail: it answers the same 404 NOT_FOUND as a missing or
+ * tombstoned slug (prohibition 3 — no existence leak between the three cases).
+ * moreFromSeller is a second indexed query (sellerId, createdAt desc — see the schema's
+ * @@index comment): up to 6 OTHER AVAILABLE listings by the same seller in recency
+ * order, embedded per the Open Question 3 resolution. findFirst, not findUnique — slug
+ * uniqueness is the partial SQL index Prisma cannot see (foundation.db.test precedent).
+ */
+export async function getListingBySlug(
+  slug: string,
+  viewerId: string | null,
+): Promise<ListingDetail> {
+  const listing = await prisma.listing.findFirst({
+    where: { slug, deletedAt: null, status: "AVAILABLE" },
+    include: {
+      seller: true,
+      images: { orderBy: { sortOrder: "asc" } },
+    },
+  });
+  if (!listing) {
+    throw new AppError(404, "NOT_FOUND", "Listing not found.");
+  }
+  const moreRows = await prisma.listing.findMany({
+    where: {
+      sellerId: listing.sellerId,
+      id: { not: listing.id },
+      status: "AVAILABLE",
+      deletedAt: null,
+    },
+    orderBy: { createdAt: "desc" },
+    take: MORE_FROM_SELLER_COUNT,
+    include: { images: { orderBy: { sortOrder: "asc" } } },
+  });
+  return {
+    ...toCard(listing),
+    description: listing.description,
+    category: listing.category,
+    status: "AVAILABLE",
+    images: listing.images.map((image) => ({
+      publicId: image.publicId,
+      sortOrder: image.sortOrder,
+    })),
+    seller: {
+      displayName: listing.seller.displayName,
+      hostel: listing.seller.hostel,
+      batch: listing.seller.batch,
+      memberSince: listing.seller.createdAt.toISOString(),
+    },
+    isOwner: listing.sellerId === viewerId,
+    updatedAt: listing.updatedAt.toISOString(),
+    moreFromSeller: moreRows.map((row) => toCard(row)),
+  };
+}
+
+/**
+ * GET /mine (LIST-01, 03-05): the caller's own NON-TOMBSTONED listings, newest first,
+ * through the feed contract with nextCursor null — one un-paged page, bounded by the
+ * D-07 daily cap. No status filter: the seller sees their own RESERVED/SOLD rows too
+ * (Phase 4's state machine widens this naturally); tombstoned rows never surface.
+ */
+export async function getMyListings(userId: string): Promise<FeedResponse> {
+  const rows = await prisma.listing.findMany({
+    where: { sellerId: userId, deletedAt: null },
+    orderBy: { createdAt: "desc" },
+    include: { images: { orderBy: { sortOrder: "asc" } } },
+  });
+  return { items: rows.map((row) => toCard(row)), nextCursor: null };
 }
