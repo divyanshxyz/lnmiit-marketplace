@@ -3,17 +3,20 @@ import type {
   FeedResponse,
   ListingCard,
   ListingDetail,
+  ListingStatus,
 } from "@lnm/shared";
 import { AppError } from "../api/middleware/appError";
 import { prisma } from "../lib/prisma";
 
 // Listing data access (03-01 browse + 03-03 ranked search feeds, DISC-02/03/04/05;
-// 03-05 detail + mine reads, LIST-04): read-only module over the raw-SQL keyset feed,
-// the slug-keyed detail read, and the seller's own list.
-// Invariants (BOTH branches):
-// - EVERY query filters "deletedAt" IS NULL AND status = 'AVAILABLE' — tombstoned and
-//   non-AVAILABLE rows never surface (T-03-07). This phase everything is AVAILABLE;
-//   Phase 4's state machine widens the surfaced set, never this WHERE clause.
+// 03-05 detail + mine reads, LIST-04; 04-01 status widening, LIST-05/D-05): module over
+// the raw-SQL keyset feed, the slug-keyed detail read, and the seller's own list.
+// Status visibility (D-05, 04-01): the feed/search WHERE clauses are UNCHANGED and stay
+// AVAILABLE-only — zero query/keyset churn, and their payloads stay status-free (the
+// SELECT never fetches the column). The detail read (getListingBySlug) serves
+// non-AVAILABLE rows (RESERVED/SOLD/ARCHIVED reachable via direct link) with the REAL
+// status, and the mine read stamps each card with the current status so the seller grid
+// can offer transitions. Tombstoned rows never surface through ANY read (T-03-07).
 // - Keyset tuples always end in the unique id — ((hostelMatch,) createdAt, id) for
 //   browse, (ts_rank, id) for search — row-value comparison cannot merge, skip, or
 //   duplicate rows at the boundary (DISC-04); every component is immutable per row, so
@@ -47,6 +50,9 @@ interface FeedRow {
   hostel: "BH1" | "BH2" | "BH3" | "BH4" | "GH";
   createdAt: Date;
   coverPublicId: string | null;
+  // OPTIONAL (04-01): only getMyListings SELECTs the status column, so its mine cards
+  // carry the current status while browse/search projections stay status-free (D-05).
+  status?: ListingStatus;
 }
 
 /** Search rows carry the boundary rank for the (rank, id) keyset + cursor token. */
@@ -74,7 +80,8 @@ function encodeSearchCursor(row: SearchFeedRow): string {
   );
 }
 
-/** Wire cards (D-02 lean contents) — the same projection both branches return. */
+/** Wire cards (D-02 lean contents) — the same projection both branches return. Rows
+ * that SELECTed status (mine only, 04-01) carry it; feed rows omit it (D-05). */
 function toCards(rows: FeedRow[]) {
   return rows.map((row) => ({
     slug: row.slug,
@@ -85,6 +92,7 @@ function toCards(rows: FeedRow[]) {
     hostel: row.hostel,
     coverPublicId: row.coverPublicId,
     createdAt: row.createdAt.toISOString(),
+    ...(row.status !== undefined ? { status: row.status } : {}),
   }));
 }
 
@@ -318,23 +326,24 @@ function toCard(row: CardRow): ListingCard {
 }
 
 /**
- * The listing detail read (LIST-04): slug-keyed with the seller join and the image
- * gallery ordered by sortOrder, mapped into the shared listingDetailSchema input shape.
- * The WHERE carries the SAME invariant as the feed PLUS status = AVAILABLE — this phase
- * listingDetailSchema pins status to z.literal("AVAILABLE"), so a non-AVAILABLE row can
- * never be rendered as a detail: it answers the same 404 NOT_FOUND as a missing or
- * tombstoned slug (prohibition 3 — no existence leak between the three cases).
- * moreFromSeller is a second indexed query (sellerId, createdAt desc — see the schema's
- * @@index comment): up to 6 OTHER AVAILABLE listings by the same seller in recency
- * order, embedded per the Open Question 3 resolution. findFirst, not findUnique — slug
- * uniqueness is the partial SQL index Prisma cannot see (foundation.db.test precedent).
+ * The listing detail read (LIST-04, widened 04-01 per D-05): slug-keyed with the seller
+ * join and the image gallery ordered by sortOrder, mapped into the shared
+ * listingDetailSchema input shape. The WHERE carries ONLY { slug, deletedAt: null } —
+ * non-AVAILABLE rows (RESERVED/SOLD/ARCHIVED) ARE served with their real status so a
+ * direct link (or saved-page/recently-viewed entry) always renders, while missing and
+ * tombstoned slugs still answer the same 404 NOT_FOUND (prohibition 3 — no existence
+ * leak between the two remaining cases). moreFromSeller is a second indexed query
+ * (sellerId, createdAt desc — see the schema's @@index comment): up to 6 OTHER AVAILABLE
+ * listings by the same seller in recency order — the strip stays AVAILABLE-only (D-05),
+ * never widens with the detail. findFirst, not findUnique — slug uniqueness is the
+ * partial SQL index Prisma cannot see (foundation.db.test precedent).
  */
 export async function getListingBySlug(
   slug: string,
   viewerId: string | null,
 ): Promise<ListingDetail> {
   const listing = await prisma.listing.findFirst({
-    where: { slug, deletedAt: null, status: "AVAILABLE" },
+    where: { slug, deletedAt: null },
     include: {
       seller: true,
       images: { orderBy: { sortOrder: "asc" } },
@@ -358,7 +367,7 @@ export async function getListingBySlug(
     ...toCard(listing),
     description: listing.description,
     category: listing.category,
-    status: "AVAILABLE",
+    status: listing.status, // the REAL status value — 04-01 widened the shared contract (Pitfall 8)
     images: listing.images.map((image) => ({
       publicId: image.publicId,
       sortOrder: image.sortOrder,
@@ -376,13 +385,16 @@ export async function getListingBySlug(
 }
 
 /**
- * GET /mine (LIST-01, 03-05): the caller's own NON-TOMBSTONED listings, newest first,
- * through the feed contract. WR-04: keyset-paginated on (createdAt, id) like every
- * other feed read — the old "bounded by the D-07 daily cap" comment was wrong (a
- * per-day POST cap is not a lifetime bound). Same 24-shown + 1-lookahead page; the
- * token's h is 0 (no hostel interleave on the mine feed). No status filter: the
- * seller sees their own RESERVED/SOLD rows too (Phase 4's state machine widens this
- * naturally); tombstoned rows never surface.
+ * GET /mine (LIST-01, 03-05; status stamps 04-01): the caller's own NON-TOMBSTONED
+ * listings, newest first, through the feed contract. WR-04: keyset-paginated on
+ * (createdAt, id) like every other feed read — the old "bounded by the D-07 daily cap"
+ * comment was wrong (a per-day POST cap is not a lifetime bound). Same 24-shown +
+ * 1-lookahead page; the token's h is 0 (no hostel interleave on the mine feed). No
+ * status filter: the seller sees their own RESERVED/SOLD/ARCHIVED rows too, and the
+ * SELECT fetches "status" so each card carries the CURRENT status (D-05's mine
+ * widening) — the seller grid stamps non-AVAILABLE cards and offers the legal
+ * transitions. The browse/search SELECTs stay status-free (D-05 zero feed churn);
+ * tombstoned rows never surface.
  */
 export async function getMyListings(
   userId: string,
@@ -404,6 +416,7 @@ export async function getMyListings(
       "Listing"."negotiable",
       "Listing"."hostel",
       "Listing"."createdAt",
+      "Listing"."status",
       (SELECT li."publicId" FROM "ListingImage" li
         WHERE li."listingId" = "Listing"."id"
         ORDER BY li."sortOrder" ASC, li."id" ASC

@@ -1,13 +1,16 @@
 import { z } from "zod";
 
-// Listing contract (DISC-01..05, LIST-01) — consumed by GET /api/listings (03-01), the
-// create/edit forms and feed UI (03-02..03-05), and the detail response (03-05).
-// OWNERSHIP RULE: this shared package is the SOLE owner of the category/condition/hostel
-// value sets and their display labels — the client derives select options from
-// `schema.shape.x.options` and label maps from the exported records (02-05 precedent);
-// the Prisma schema deliberately duplicates the enum VALUES for storage (profile.ts
-// precedent). Price is INTEGER PAISE end-to-end (schema: "integer paise — never float");
-// feed min/max filter params arrive in RUPEES and the server converts ×100 before SQL.
+// Listing contract (DISC-01..05, LIST-01; Phase 4 status lifecycle LIST-05/06) —
+// consumed by GET /api/listings (03-01), the create/edit forms and feed UI
+// (03-02..03-05), the detail response (03-05), and the status transition endpoint
+// (PATCH /:slug/status, 04-01).
+// OWNERSHIP RULE: this shared package is the SOLE owner of the category/condition/
+// hostel/status value sets and their display labels — the client derives select
+// options from `schema.shape.x.options` and label maps from the exported records
+// (02-05 precedent); the Prisma schema deliberately duplicates the enum VALUES for
+// storage (profile.ts precedent). Price is INTEGER PAISE end-to-end (schema: "integer
+// paise — never float"); feed min/max filter params arrive in RUPEES and the server
+// converts ×100 before SQL.
 
 /** The 9-value campus category taxonomy (UI-SPEC final table — closed set). */
 export const categoryEnum = z.enum([
@@ -25,6 +28,31 @@ export const categoryEnum = z.enum([
 export const conditionEnum = z.enum(["NEW", "LIKE_NEW", "GOOD", "FAIR"]);
 
 export const hostelEnum = z.enum(["BH1", "BH2", "BH3", "BH4", "GH"]);
+
+/**
+ * The 4-value listing lifecycle (D-03 transition table; Prisma's ListingStatus enum
+ * duplicates the values for storage). AVAILABLE stays the only feed-visible value (D-05);
+ * the other three surface on detail/mine/saved reads and as card stamps.
+ */
+export const listingStatusEnum = z.enum([
+  "AVAILABLE",
+  "RESERVED",
+  "SOLD",
+  "ARCHIVED",
+]);
+
+/** Display labels for status stamps — keyed by listingStatusEnum values. */
+export const STATUS_LABELS: Record<z.infer<typeof listingStatusEnum>, string> = {
+  AVAILABLE: "Available",
+  RESERVED: "Reserved",
+  SOLD: "Sold",
+  ARCHIVED: "Archived",
+};
+
+/** PATCH /api/listings/:slug/status body (LIST-05): the requested target status. */
+export const listingStatusTransitionSchema = z.object({
+  target: listingStatusEnum,
+});
 
 /** Display labels for the category chips — keyed by categoryEnum values. */
 export const CATEGORY_LABELS: Record<z.infer<typeof categoryEnum>, string> = {
@@ -137,6 +165,10 @@ export const listingCardSchema = z.object({
   hostel: hostelEnum,
   coverPublicId: z.string().nullable(), // null = no images attached
   createdAt: z.string(), // ISO timestamp
+  // OPTIONAL (D-05 zero feed churn): browse/search projections omit status so feed
+  // payloads stay byte-identical to Phase 3; mine/saved projections carry it so the
+  // seller grid and saved page can stamp cards and offer transitions (04-01).
+  status: listingStatusEnum.optional(),
 });
 
 /** The feed wire response: one page of cards + the opaque next-page cursor. */
@@ -149,7 +181,7 @@ export const feedResponseSchema = z.object({
 export const listingDetailSchema = listingCardSchema.extend({
   description: z.string(),
   category: categoryEnum,
-  status: z.literal("AVAILABLE"), // this phase everything is AVAILABLE (Phase 4 widens)
+  status: listingStatusEnum, // widened 04-01 (D-05): detail serves non-AVAILABLE rows with the real value
   images: z.array(
     z.object({ publicId: z.string(), sortOrder: z.number().int() }),
   ),
@@ -170,6 +202,10 @@ export type FeedQuery = z.infer<typeof feedQuerySchema>;
 export type ListingCard = z.infer<typeof listingCardSchema>;
 export type FeedResponse = z.infer<typeof feedResponseSchema>;
 export type ListingDetail = z.infer<typeof listingDetailSchema>;
+export type ListingStatus = z.infer<typeof listingStatusEnum>;
+export type ListingStatusTransition = z.infer<
+  typeof listingStatusTransitionSchema
+>;
 
 // Signed direct upload (LIST-01, D-05) — the ONLY payload shape crossing the signature
 // wire (03-04 POST /api/uploads/signature → 03-07's browser XHR upload). Mirrors the

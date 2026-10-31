@@ -66,6 +66,7 @@ model User {
   listings      Listing[]
   refreshTokens RefreshToken[] // one per device session (D-03: family per device)
   otpCodes      OtpCode[] // issued login/signup codes for this email
+  favorites     Favorite[] // FAV-01 saved listings (04-01)
 }
 
 model Listing {
@@ -82,6 +83,7 @@ model Listing {
   status      ListingStatus   @default(AVAILABLE)
   slug        String // uniqueness owned by the partial unique index in the init migration — Prisma cannot express WHERE predicates
   expiresAt   DateTime? // WORK-02 auto-archive needs it; cheap now
+  statusChangedAt DateTime? // written by EVERY status flip — seller transitions AND sweeps; the truthful 7-day RESERVED clock (D-02) — never updatedAt, which D-04 edits pollute
   deletedAt   DateTime? // tombstone pattern — hard deletes: never
   createdAt   DateTime        @default(now()) // cursor-pagination key
   updatedAt   DateTime        @updatedAt
@@ -92,6 +94,7 @@ model Listing {
   // from the generated client (Pitfall 3). The trigger keeps the column never-null.
   search      Unsupported("tsvector")?
   images      ListingImage[]
+  favorites   Favorite[]
 
   @@index([status, createdAt(sort: Desc)]) // default feed: status filter + keyset order
   @@index([sellerId, createdAt(sort: Desc)]) // "more from this seller"
@@ -119,6 +122,22 @@ model RefreshToken {
 
   @@index([userId])
   @@index([familyId])
+}
+
+// FAV-01/02 (04-01): one saved-listing row per (user, listing). The compound unique is
+// the double-save backstop — P2002 collapses to idempotent success semantics (Phase 2
+// RefreshToken FK shape precedent). Rows are NOT tombstoned: deleting a listing
+// cascades its favorites; the saved-page JOIN filters non-cascade staleness instead.
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) // savedAt — the saved page orders most-recently-saved first
+
+  @@unique([userId, listingId]) // idempotent double-save backstop (P2002 → success)
+  @@index([userId, createdAt(sort: Desc)]) // saved-page read: newest saves first
 }
 
 model OtpCode {
