@@ -32,6 +32,9 @@ export {
   listingCardSchema,
   feedResponseSchema,
   listingDetailSchema,
+  savedListingSchema,
+  savedListingsResponseSchema,
+  favoriteIdsResponseSchema,
   uploadSignatureResponseSchema,
   type ListingCreate,
   type ListingUpdate,
@@ -41,5 +44,8 @@ export {
   type ListingDetail,
   type ListingStatus,
   type ListingStatusTransition,
+  type SavedListing,
+  type SavedListingsResponse,
+  type FavoriteIdsResponse,
   type UploadSignature,
 } from "./schemas/listing";

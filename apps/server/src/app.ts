@@ -6,6 +6,7 @@ import { authRouter } from "./api/routes/auth.routes";
 import { usersRouter } from "./api/routes/users.routes";
 import { listingsRouter } from "./api/routes/listings.routes";
 import { uploadsRouter } from "./api/routes/uploads.routes";
+import { favoritesRouter } from "./api/routes/favorites.routes";
 import { errorHandler } from "./api/middleware/errorHandler";
 
 export function createApp() {
@@ -22,6 +23,8 @@ export function createApp() {
   app.use("/api/listings", listingsRouter);
   // LIST-01 (03-04): signed-direct-upload signature issuance — every route requireAuth.
   app.use("/api/uploads", uploadsRouter);
+  // FAV-01/02 (04-02): the member-only favorites data plane — every route requireAuth.
+  app.use("/api/favorites", favoritesRouter);
   // Phase 2: requireAuth middleware slots in here.
   // Registration order is the contract: errorHandler is LAST — Express forwards every
   // thrown/rejected error here. Anything registered after it in later phases is a bug.

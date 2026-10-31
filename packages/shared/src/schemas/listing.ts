@@ -199,6 +199,35 @@ export const listingDetailSchema = listingCardSchema.extend({
   moreFromSeller: z.array(listingCardSchema),
 });
 
+/**
+ * One saved item (FAV-02, 04-02): a card + the listing's CURRENT status + savedAt.
+ * Status is REQUIRED here (overrides the card's optional) — the saved page stamps every
+ * card, and SOLD/ARCHIVED favorites stay listed with their real value (the literal
+ * FAV-02). savedAt is the Favorite row's createdAt (most-recently-saved ordering data).
+ */
+export const savedListingSchema = listingCardSchema.extend({
+  status: listingStatusEnum,
+  savedAt: z.string(), // ISO timestamp
+});
+
+/**
+ * GET /api/favorites wire response (FAV-02): FULL fetch, no cursor — campus-scale
+ * volume and UI-SPEC S6 has no Load-more (04-02 planner resolution; keyset revisited
+ * only if favorites grow past a few hundred rows).
+ */
+export const savedListingsResponseSchema = z.object({
+  items: z.array(savedListingSchema),
+});
+
+/**
+ * GET /api/favorites/ids wire response (FAV-02): the light slug snapshot the feed/
+ * detail hearts pre-check (04-05 wires it into ListingCard — one query drives all
+ * hearts; hearts render unsaved+disabled while it loads).
+ */
+export const favoriteIdsResponseSchema = z.object({
+  slugs: z.array(z.string()),
+});
+
 export type ListingCreate = z.infer<typeof listingCreateSchema>;
 export type ListingUpdate = z.infer<typeof listingUpdateSchema>;
 export type FeedQuery = z.infer<typeof feedQuerySchema>;
@@ -209,6 +238,9 @@ export type ListingStatus = z.infer<typeof listingStatusEnum>;
 export type ListingStatusTransition = z.infer<
   typeof listingStatusTransitionSchema
 >;
+export type SavedListing = z.infer<typeof savedListingSchema>;
+export type SavedListingsResponse = z.infer<typeof savedListingsResponseSchema>;
+export type FavoriteIdsResponse = z.infer<typeof favoriteIdsResponseSchema>;
 
 // Signed direct upload (LIST-01, D-05) — the ONLY payload shape crossing the signature
 // wire (03-04 POST /api/uploads/signature → 03-07's browser XHR upload). Mirrors the
