@@ -177,9 +177,12 @@ export async function createListing(userId: string, data: ListingCreate) {
 
 /**
  * LIST-02 edit (D-04, 04-01): ONE transaction — find by slug (missing/tombstoned →
- * 404), the SOLD guard (edits after SOLD are rejected 409; RESERVED adds NO
+ * 404), the advisory SOLD guard (edits after SOLD are rejected 409; RESERVED adds NO
  * restriction — the reserved buyer renegotiates in person), the ownership-keyed
- * updateMany (a foreign listing affects 0 rows → the same 404, never 403), then the
+ * updateMany whose WHERE ALSO carries `status: { not: "SOLD" }` — the read shapes UX
+ * only, the WHERE is the D-04 backstop (a concurrent SOLD transition loses the race
+ * as 0 rows → re-read → the same 409; a foreign listing affects 0 rows → the same
+ * 404, never 403), then the
  * simplest correct image diff: replace ALL ListingImage rows to match the submitted
  * ordered list (sortOrder = index of the NEW list). The slug is NEVER regenerated
  * (Pitfall 8). Edits NEVER refresh expiresAt (anti-bump — editing must never become a
@@ -213,10 +216,19 @@ export async function updateListing(
     if (existing.status === "SOLD") {
       throw new AppError(409, "CONFLICT", "Sold listings can't be edited.");
     }
-    // Ownership IN the WHERE (T-03-04): a foreign listing updates 0 rows — the
-    // transaction rolls back untouched and the caller gets the same 404 NOT_FOUND.
+    // Ownership AND the D-04 guard IN the WHERE (T-03-04 + Pitfall 3): the SOLD
+    // read above is advisory UX shaping only — a concurrent transitionListing to
+    // SOLD can commit between this read and the write, so `status: { not: "SOLD" }`
+    // makes the check and the write one atomic statement (the same seam the
+    // transition path uses: the WHERE is the backstop). A foreign listing still
+    // updates 0 rows — the transaction rolls back untouched and the caller gets
+    // the same 404 NOT_FOUND (never 403).
     const updated = await tx.listing.updateMany({
-      where: { id: existing.id, sellerId: userId },
+      where: {
+        id: existing.id,
+        sellerId: userId,
+        status: { not: "SOLD" },
+      },
       data: {
         title: data.title,
         description: data.description,
@@ -228,6 +240,15 @@ export async function updateListing(
       },
     });
     if (updated.count === 0) {
+      // Disambiguate the two 0-row causes: foreign/missing → the 404, a row
+      // that raced into SOLD between the read and the write → the D-04 409.
+      const nowRow = await tx.listing.findFirst({
+        where: { id: existing.id, sellerId: userId },
+        select: { status: true },
+      });
+      if (nowRow?.status === "SOLD") {
+        throw new AppError(409, "CONFLICT", "Sold listings can't be edited.");
+      }
       throw new AppError(404, "NOT_FOUND", NOT_FOUND_MESSAGE);
     }
     // The image diff: full replacement to match the submitted ordered list — rows are

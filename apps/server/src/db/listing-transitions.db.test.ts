@@ -272,6 +272,69 @@ describe("D-04 edit guards (LIST-05 roadmap criterion 1)", () => {
       Math.abs(row.expiresAt!.getTime() - (Date.now() + 86_400_000)),
     ).toBeLessThan(60_000);
   });
+
+  it("a SOLD commit racing the edit's write is rejected 409 — the WHERE carries the guard, no check-then-write (04-review M-01)", async () => {
+    // The exact race from the review, forced deterministically instead of left
+    // to a Promise.allSettled coin flip (a loose race cannot distinguish the
+    // legal edit-wins outcome from the bug): a holder transaction takes the row
+    // lock FIRST, so the edit's advisory read sees the last COMMITTED status
+    // (AVAILABLE) while its updateMany blocks behind the lock; the holder then
+    // stamps SOLD — the same write transitionListing's updateMany makes — and
+    // commits, and Postgres re-evaluates the edit's WHERE against the committed
+    // SOLD row (EvalPlanQual). With the guard in the WHERE the edit matches 0
+    // rows → re-read → the D-04 409; without it the edit would silently apply
+    // onto the SOLD row.
+    const fixture = await seedListing("race-edit-sold", {
+      status: "AVAILABLE",
+    });
+    let lockHeld!: () => void;
+    const lockHeldGate = new Promise<void>((resolve) => {
+      lockHeld = resolve;
+    });
+    let releaseHolder!: () => void;
+    const releaseGate = new Promise<void>((resolve) => {
+      releaseHolder = resolve;
+    });
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Listing" WHERE id = ${fixture.id} FOR UPDATE`;
+      lockHeld(); // the row lock is held — the edit may start and block
+      await releaseGate;
+      await tx.listing.update({
+        where: { id: fixture.id },
+        data: { status: "SOLD", statusChangedAt: new Date() },
+      });
+    });
+    await lockHeldGate;
+    // Fire the edit WITHOUT awaiting it (its settlement needs the holder's
+    // commit — awaiting here first would deadlock on the row lock).
+    const editPromise = listingService
+      .updateListing(sellerId!, fixture.slug, editPayload)
+      .then(
+        () => "fulfilled" as const,
+        (error: unknown) => error,
+      );
+    // Give the edit's blocked write its moment behind the lock before the
+    // holder stamps SOLD and commits (it cannot cause a false pass: every
+    // interleaving answers 409 once the SOLD row is committed).
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    releaseHolder();
+    const editOutcome = await editPromise;
+    await holder;
+    expect(editOutcome).toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      message: "Sold listings can't be edited.",
+    });
+    // The row is the transition's winner state — SOLD — and the edit never
+    // landed: the title is the seeded original.
+    const row = await readRow(fixture.id);
+    expect(row.status).toBe("SOLD");
+    const untouched = await prisma.listing.findFirst({
+      where: { id: fixture.id },
+      select: { title: true },
+    });
+    expect(untouched!.title).toBe("Transition race-edit-sold listing");
+  });
 });
 
 describe("T-04-01 ownership parity on transitions", () => {
