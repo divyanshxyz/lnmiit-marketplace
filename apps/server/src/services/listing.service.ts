@@ -185,9 +185,10 @@ export async function createListing(userId: string, data: ListingCreate) {
  * (Pitfall 8). Edits NEVER refresh expiresAt (anti-bump — editing must never become a
  * free bump) and NEVER touch statusChangedAt (the D-02 RESERVED clock stays truthful).
  * AFTER the transaction commits, removed Cloudinary assets are destroyed best-effort
- * OUTSIDE the transaction (Pitfall 7): a failed save must never lose live images, and
- * a failed destroy must never fail the request — both log-and-continue. Returns the
- * re-read detail (isOwner true for the caller).
+ * OUTSIDE the transaction (Pitfall 7) — and only when no OTHER ListingImage row still
+ * references them (the purge sweep's referenced-set discipline, H-01). A failed save
+ * must never lose live images, and a failed destroy must never fail the request —
+ * both log-and-continue. Returns the re-read detail (isOwner true for the caller).
  */
 export async function updateListing(
   userId: string,
@@ -245,6 +246,27 @@ export async function updateListing(
   });
 
   // Post-commit, best-effort asset destruction (Pitfall 7) — never propagated.
+  // T-04-04 referenced-set discipline (04-review H-01): a removed publicId is
+  // destroyed ONLY when no ListingImage row anywhere still references it — the
+  // purge sweep's query shape (NO owner filter, NO deletedAt filter), because
+  // the transaction above already dropped THIS listing's removed rows: any row
+  // left holding the id belongs to ANOTHER listing. Public ids are public (they
+  // ride the delivery URLs), so upload ownership can never clear a destroy —
+  // the referenced-set subtraction closes both the accidental same-user
+  // duplicate case and the malicious foreign-attach case.
+  if (removedPublicIds.length > 0) {
+    const stillReferenced = new Set(
+      (
+        await prisma.listingImage.findMany({
+          where: { publicId: { in: removedPublicIds } },
+          select: { publicId: true },
+        })
+      ).map((row) => row.publicId),
+    );
+    removedPublicIds = removedPublicIds.filter(
+      (publicId) => !stillReferenced.has(publicId),
+    );
+  }
   for (const publicId of removedPublicIds) {
     try {
       await cloudinary.uploader.destroy(publicId);

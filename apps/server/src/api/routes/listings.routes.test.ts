@@ -430,6 +430,69 @@ describe("listing CRUD (LIST-01/02/03, 03-05)", () => {
     expect(destroyMock).toHaveBeenCalledWith(img3);
   });
 
+  it("never destroys a publicId still referenced by another listing (04-review H-01 referenced-set guard)", async () => {
+    // The attack path from the review: public ids are public (they ride the
+    // delivery URLs), and imagePublicIds validation is regex-only — so a second
+    // account can attach a victim's live publicId to its own listing and edit it
+    // away. The destroy must consult the referenced set over ALL listings, not
+    // just the edited one.
+    const shared = `listings/crud-shared-${suffix}`;
+    const victimCookie = await signIn(crudEmail);
+    const attackerCookie = await signIn(viewerEmail);
+    const victim = await createViaApi(victimCookie, {
+      ...validPayload(),
+      title: "Shared Asset Victim",
+      imagePublicIds: [shared],
+    });
+    const attackerListing = await createViaApi(attackerCookie, {
+      ...validPayload(),
+      title: "Shared Asset Attacker",
+      imagePublicIds: [shared], // regex-legal foreign attach — the attack path
+    });
+    const destroyMock = vi.mocked(
+      (await import("cloudinary")).v2.uploader.destroy,
+    );
+    destroyMock.mockClear();
+
+    // The attacker edits its listing to drop the victim's publicId.
+    const attackerEdit = await request(app)
+      .put(`/api/listings/${attackerListing.slug}`)
+      .set("Cookie", attackerCookie)
+      .send({
+        ...validPayload(),
+        title: "Shared Asset Attacker Renamed",
+        imagePublicIds: [img1], // the shared id leaves the attacker's set
+      });
+    expect(attackerEdit.status).toBe(200);
+    // The shared asset survives: the victim's ListingImage row still references
+    // it, so the referenced-set subtraction empties the destroy list entirely.
+    expect(destroyMock).not.toHaveBeenCalledWith(shared);
+    expect(destroyMock).not.toHaveBeenCalled();
+
+    // The victim's listing still serves its image untouched.
+    const victimDetail = await request(app)
+      .get(`/api/listings/${victim.slug}`)
+      .set("Cookie", victimCookie);
+    expect(victimDetail.status).toBe(200);
+    expect(listingDetailSchema.parse(victimDetail.body).images).toEqual([
+      { publicId: shared, sortOrder: 0 },
+    ]);
+
+    // The guard is not over-broad: when the LAST reference goes away, the
+    // destroy fires for the shared id.
+    const victimEdit = await request(app)
+      .put(`/api/listings/${victim.slug}`)
+      .set("Cookie", victimCookie)
+      .send({
+        ...validPayload(),
+        title: "Shared Asset Victim Renamed",
+        imagePublicIds: [img2],
+      });
+    expect(victimEdit.status).toBe(200);
+    expect(destroyMock).toHaveBeenCalledTimes(1);
+    expect(destroyMock).toHaveBeenCalledWith(shared);
+  });
+
   it("serves GET /mine newest-first through the feed contract with nextCursor null", async () => {
     const cookie = await signIn(crudEmail);
     // Slugs derive from the TITLE (slugify + suffix), so the pair is identified by
