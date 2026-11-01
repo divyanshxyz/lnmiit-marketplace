@@ -290,6 +290,64 @@ describe("App", () => {
     ).toBeTruthy();
   });
 
+  // 04-06 G-04-2 regression guard: the S1 shell collapse contract (04-UI-SPEC
+  // §S1 line 99) — the display-name ghost button collapses below sm (its span is
+  // the sole content, so the whole button hides — no empty 32px tap target), the
+  // Verified badge below md, and the sub-sm width budget lands (cluster gap-2,
+  // max-sm:px-2 squeeze on the four member buttons, brand min-w-0 truncate
+  // safety valve). jsdom performs no layout — the class list IS the contract;
+  // the 360px pixel truth is re-measured by /gsd:verify-work resuming UAT test 2
+  // with the debug probe harness.
+  it("member shell collapse contract: identity hidden below sm, Verified hidden below md, sub-sm budget classes present", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      if (path === "/api/listings") {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/"]);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    const header = screen.getByRole("banner");
+    // S1 rule 1: identity button hidden below sm, restored inline-flex at >=sm.
+    const identity = screen.getByRole("button", {
+      name: "Edit profile: Test Student",
+    });
+    expect(identity.className).toContain("hidden");
+    expect(identity.className).toContain("sm:inline-flex");
+    // Long-name contract preserved: max-w-40 truncate + full value in title.
+    const identitySpan = identity.querySelector("span");
+    expect(identitySpan).toBeTruthy();
+    expect(identitySpan?.className).toContain("max-w-40");
+    expect(identitySpan?.className).toContain("truncate");
+    expect(identitySpan?.getAttribute("title")).toBe("Test Student");
+    // S1 rule 2: the Verified badge is hidden below md (unchanged at >=md).
+    const badge = screen.getByText("Verified");
+    expect(badge.className).toContain("hidden");
+    expect(badge.className).toContain("md:inline-flex");
+    // Sub-sm budget: the cluster gap tightens below sm (sm:gap-3 restores).
+    const cluster = header.lastElementChild as HTMLElement;
+    expect(cluster.className).toContain("gap-2");
+    expect(cluster.className).toContain("sm:gap-3");
+    // ...and the four member buttons carry the padding-only squeeze below sm
+    // (h-8 targets and shrink-0 ride button.tsx's own contract — not asserted here).
+    for (const name of ["Saved items", "My listings", "Sell", "Log out"]) {
+      expect(screen.getByRole("button", { name }).className).toContain(
+        "max-sm:px-2",
+      );
+    }
+    // Brand safety valve: under squeeze the brand ellipsizes instead of
+    // wrapping to two lines or overflowing (the 320px survival mechanism).
+    const brand = header.firstElementChild as HTMLElement;
+    expect(brand.className).toContain("min-w-0");
+    expect(brand.className).toContain("truncate");
+  });
+
   // 04-05 E9: anonymous sessions render the visitor cluster WITHOUT either new
   // link (both hubs are auth-gated — no dead click).
   it("anonymous shell renders neither the Saved nor the My listings link", async () => {

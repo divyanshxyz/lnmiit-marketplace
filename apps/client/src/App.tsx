@@ -53,6 +53,10 @@ function useSessionBootstrap() {
 // emerald "Sell" CTA (Plus icon -> /listings/new, 03-08) before the Phase 2
 // cluster (display name truncated max-w-40 with full value in title, Verified
 // badge, ghost "Log out"). Sell/Sign in always visible; targets stay >= 32px.
+// S1 collapse rules (04-06 G-04-2, §S1 line 99): the display-name button hides
+// below sm (its span is the sole content) and the Verified badge below md; the
+// sub-sm width budget (cluster gap-2, max-sm:px-2 on the member buttons, brand
+// min-w-0 truncate) lands the fully collapsed cluster at 353.3px <= 360px.
 function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const status = useSession((s) => s.status);
@@ -76,8 +80,10 @@ function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="bg-background text-foreground min-h-screen">
       <header className="bg-card border-border flex h-14 items-center justify-between border-b px-4">
-        <span className="font-heading font-semibold">LNMIIT Marketplace</span>
-        <div className="flex items-center gap-3">
+        <span className="font-heading min-w-0 truncate font-semibold">
+          LNMIIT Marketplace
+        </span>
+        <div className="flex items-center gap-2 sm:gap-3">
           {status === "authenticated" ? (
             <>
               {/* S1 nav pair (04-05): Saved -> /favorites, My listings ->
@@ -90,6 +96,7 @@ function AppShell({ children }: { children: ReactNode }) {
               <Button
                 variant="ghost"
                 type="button"
+                className="max-sm:px-2"
                 aria-label="Saved items"
                 onClick={() => navigate("/favorites")}
               >
@@ -99,6 +106,7 @@ function AppShell({ children }: { children: ReactNode }) {
               <Button
                 variant="ghost"
                 type="button"
+                className="max-sm:px-2"
                 aria-label="My listings"
                 onClick={() => navigate("/my-listings")}
               >
@@ -108,18 +116,25 @@ function AppShell({ children }: { children: ReactNode }) {
               {/* S1 member cluster: the emerald Sell CTA leads — posting is the
                   product's primary action; the Phase 2 identity cluster follows
                   intact. Default variant = the reserved accent (03-08). */}
-              <Button type="button" onClick={() => navigate("/listings/new")}>
+              <Button
+                type="button"
+                className="max-sm:px-2"
+                onClick={() => navigate("/listings/new")}
+              >
                 <Plus aria-hidden="true" />
                 Sell
               </Button>
               {/* Chrome display-name affordance — the E6-sanctioned profile entry
                   point (02-UAT gap G-2-1 closure): visible chrome composition
                   unchanged, contract copy "Edit profile" carried in the accessible
-                  name (suffixed with the displayed identity for WCAG 2.5.3). */}
+                  name (suffixed with the displayed identity for WCAG 2.5.3). S1
+                  rule 1: hidden below sm — the display-name span is the button's
+                  sole content, so the whole ghost button collapses (no empty 32px
+                  tap target); sm:inline-flex restores it at >=sm. */}
               <Button
                 variant="ghost"
                 type="button"
-                className="cursor-pointer"
+                className="hidden cursor-pointer sm:inline-flex"
                 onClick={() => navigate("/profile")}
                 aria-label={`Edit profile: ${user?.displayName ?? user?.email}`}
               >
@@ -130,11 +145,13 @@ function AppShell({ children }: { children: ReactNode }) {
                   {user?.displayName ?? user?.email}
                 </span>
               </Button>
-              <Badge>
+              {/* S1 rule 2: the Verified badge is hidden below md (unchanged at
+                  >=md) — part of the collapsed identity cluster budget. */}
+              <Badge className="hidden md:inline-flex">
                 <BadgeCheck />
                 Verified
               </Badge>
-              <Button variant="ghost" onClick={logout}>
+              <Button variant="ghost" className="max-sm:px-2" onClick={logout}>
                 Log out
               </Button>
             </>
