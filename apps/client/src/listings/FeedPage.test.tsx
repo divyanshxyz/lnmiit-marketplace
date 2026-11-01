@@ -513,4 +513,78 @@ describe("FeedPage — hearts (04-05, FAV-01)", () => {
     expect(heart.disabled).toBe(true);
     expect(heart.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("flipping to anonymous drops the cached saved state — hearts render unsaved (04-review M-02)", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/favorites/ids")
+        return jsonRes({ slugs: [CARD_A.slug] });
+      if (path === "/api/listings") {
+        return jsonRes({ items: [CARD_A], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(<FeedPage />, { route: "/", session: "authenticated" });
+    // A's snapshot arrived: the heart renders saved.
+    expect(
+      await screen.findByRole("button", {
+        name: "Remove Hero Sprint pro cycle from saved",
+      }),
+    ).toBeTruthy();
+    // Logout flips the store in place — the cached snapshot must NOT keep
+    // rendering (the disabled anonymous query would never refetch over it, so
+    // filled hearts would persist for the whole anonymous session otherwise).
+    act(() => {
+      useSession.setState({ status: "anonymous", user: null });
+    });
+    const heart = screen.getByRole("button", {
+      name: "Save Hero Sprint pro cycle",
+    });
+    expect(heart.getAttribute("aria-pressed")).toBe("false");
+    // No new favorites fetch fired for the anonymous identity.
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === "/api/favorites/ids",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("a different account never sees the previous account's cached saved slugs (04-review M-02)", async () => {
+    let idsCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/favorites/ids") {
+        idsCalls += 1;
+        // User A's snapshot carries the saved slug; every later identity's is
+        // empty — so any rendered saved state after the switch is cached bleed.
+        return jsonRes({ slugs: idsCalls === 1 ? [CARD_A.slug] : [] });
+      }
+      if (path === "/api/listings") {
+        return jsonRes({ items: [CARD_A], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(<FeedPage />, { route: "/", session: "authenticated" });
+    expect(
+      await screen.findByRole("button", {
+        name: "Remove Hero Sprint pro cycle from saved",
+      }),
+    ).toBeTruthy();
+    // User B signs in on the same browser within the staleTime window: B's
+    // first render must show B's own (empty) snapshot — never a flash of A's
+    // cached slugs — and B's identity-keyed snapshot must fetch server truth.
+    act(() => {
+      useSession.setState({
+        status: "authenticated",
+        user: { ...SESSION_USER, id: "u2" },
+      });
+    });
+    const heart = screen.getByRole("button", {
+      name: "Save Hero Sprint pro cycle",
+    });
+    expect(heart.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(idsCalls).toBe(2));
+  });
 });

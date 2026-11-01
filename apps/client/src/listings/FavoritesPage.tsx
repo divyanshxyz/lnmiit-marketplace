@@ -8,6 +8,7 @@ import { Skeleton } from "@/skeleton";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useFavoriteToggle } from "../lib/useFavorites";
+import { useSession } from "../stores/session";
 import { ListingCard } from "./ListingCard";
 
 // S6 saved items (FAV-02, 04-05): the favorites hub behind the UX-only
@@ -20,9 +21,10 @@ import { ListingCard } from "./ListingCard";
 // tombstoned favorites, so ghost cards are structurally impossible and a
 // cover-less favorite renders the card's bg-muted defensive square. Unsave =
 // the shared heart mutation — the ONE surface where the heart removes a card
-// (S6.4): the ["favorites","items"] onMutate update drops the card
-// optimistically and the onError rollback puts it back (E14 — the snap-back is
-// the feedback, no per-card toast). No status tabs, no count line (v1).
+// (S6.4): the identity-scoped ["favorites","items",userId] onMutate update
+// drops the card optimistically and the onError rollback puts it back (E14 —
+// the snap-back is the feedback, no per-card toast). No status tabs, no count
+// line (v1).
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
@@ -47,9 +49,12 @@ function SkeletonCard() {
 export function FavoritesPage() {
   const navigate = useNavigate();
   const toggle = useFavoriteToggle();
+  // Identity-scoped cache key (04-review M-02): another account's (or a past
+  // session's) cached items never render here — a new identity is a new key.
+  const userId = useSession((s) => s.user?.id ?? null);
 
   const favorites = useQuery({
-    queryKey: ["favorites", "items"],
+    queryKey: ["favorites", "items", userId],
     queryFn: async () => {
       const res = await apiFetch("/api/favorites");
       if (!res.ok) {
