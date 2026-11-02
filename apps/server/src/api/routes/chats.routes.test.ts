@@ -7,6 +7,7 @@ import {
   listingDetailSchema,
   messageSchema,
   messagesPageSchema,
+  offerMessageSchema,
   roomCreatedResponseSchema,
 } from "@lnm/shared";
 import { createApp } from "../../app";
@@ -43,6 +44,7 @@ let sellerId: string;
 let buyerId: string;
 let listingId: string;
 let roomId: string;
+let offerId: string; // the buyer's first offer card (created by the CHAT-03 describe)
 
 const cookieCache = new Map<string, string>();
 
@@ -289,5 +291,133 @@ describe("POST /api/chats/:roomId/seen (D-13 re-arm)", () => {
       select: { buyerLastSeenAt: true },
     });
     expect(room!.buyerLastSeenAt).not.toBeNull();
+  });
+});
+
+// CHAT-03 offer routes (05-02): the offer wire surface over supertest with the shared
+// schemas as the single source of shape truth. Cases run after the room/message suites
+// above (the same roomId/listing fixtures; the happy-path accept below is what flips
+// the listing RESERVED). The rate-limit seam stays stubbed at this layer (the factory
+// above carries limitOffer) — the real window is offer.service.test.ts's proof.
+describe("POST /api/chats/:roomId/offers (CHAT-03)", () => {
+  it("answers 401 UNAUTHORIZED without a session (requireAuth)", async () => {
+    const res = await request(app)
+      .post(`/api/chats/${roomId}/offers`)
+      .send({ amount: 500_000 });
+    expect(res.status).toBe(401);
+    expect(errorResponseSchema.parse(res.body).error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("answers 201 with an offerMessageSchema-valid body (kind OFFER, card embedded)", async () => {
+    const cookie = await signIn(buyerEmail);
+    const res = await request(app)
+      .post(`/api/chats/${roomId}/offers`)
+      .set("Cookie", cookie)
+      .send({ amount: 500_000 });
+    expect(res.status).toBe(201);
+    const message = offerMessageSchema.parse(res.body);
+    expect(message.kind).toBe("OFFER");
+    expect(message.senderId).toBe(buyerId);
+    expect(message.body).toBeNull();
+    expect(message.offer.amount).toBe(500_000);
+    expect(message.offer.status).toBe("PENDING");
+    expect(message.offer.authorId).toBe(buyerId);
+    offerId = message.offer.id;
+  });
+
+  it("answers 422 for amount 99, the int4+1 ceiling breach, and a non-integer amount (shared edge bounds)", async () => {
+    const cookie = await signIn(buyerEmail);
+    for (const amount of [99, 2_147_483_601, 100.5]) {
+      const res = await request(app)
+        .post(`/api/chats/${roomId}/offers`)
+        .set("Cookie", cookie)
+        .send({ amount });
+      expect(res.status).toBe(422);
+      expect(errorResponseSchema.parse(res.body).error.code).toBe(
+        "VALIDATION_ERROR",
+      );
+    }
+  });
+
+  it("answers the SAME 404 NOT_FOUND for a foreign caller on all three offer routes (parity)", async () => {
+    const cookie = await signIn(foreignEmail);
+    for (const doRequest of [
+      () =>
+        request(app)
+          .post(`/api/chats/${roomId}/offers`)
+          .set("Cookie", cookie)
+          .send({ amount: 500_000 }),
+      () =>
+        request(app)
+          .post(`/api/chats/${roomId}/offers/${offerId}/accept`)
+          .set("Cookie", cookie),
+      () =>
+        request(app)
+          .post(`/api/chats/${roomId}/offers/${offerId}/decline`)
+          .set("Cookie", cookie),
+    ]) {
+      const res = await doRequest();
+      expect(res.status).toBe(404);
+      expect(errorResponseSchema.parse(res.body).error.code).toBe("NOT_FOUND");
+    }
+  });
+
+  it("answers 409 CONFLICT when the offer's author hits accept on their own offer (self-accept prohibition)", async () => {
+    const cookie = await signIn(buyerEmail);
+    const res = await request(app)
+      .post(`/api/chats/${roomId}/offers/${offerId}/accept`)
+      .set("Cookie", cookie);
+    expect(res.status).toBe(409);
+    expect(errorResponseSchema.parse(res.body).error.code).toBe("CONFLICT");
+  });
+
+  it("decline by the recipient answers 200 { ok: true } and the declined offer then rejects accept with 409", async () => {
+    const sellerCookie = await signIn(sellerEmail);
+    const declined = await request(app)
+      .post(`/api/chats/${roomId}/offers/${offerId}/decline`)
+      .set("Cookie", sellerCookie);
+    expect(declined.status).toBe(200);
+    expect(declined.body).toEqual({ ok: true });
+
+    const accepted = await request(app)
+      .post(`/api/chats/${roomId}/offers/${offerId}/accept`)
+      .set("Cookie", sellerCookie);
+    expect(accepted.status).toBe(409);
+    expect(errorResponseSchema.parse(accepted.body).error.code).toBe(
+      "CONFLICT",
+    );
+  });
+
+  it("accepts the recipient's happy path with the ack shape and the history tail reads the ACCEPTED card (server truth over the wire)", async () => {
+    const buyerCookie = await signIn(buyerEmail);
+    const sellerCookie = await signIn(sellerEmail);
+    // A fresh offer (the previous one is terminal — D-06: the author may re-offer).
+    const made = await request(app)
+      .post(`/api/chats/${roomId}/offers`)
+      .set("Cookie", buyerCookie)
+      .send({ amount: 450_000 });
+    expect(made.status).toBe(201);
+    const fresh = offerMessageSchema.parse(made.body);
+
+    const res = await request(app)
+      .post(`/api/chats/${roomId}/offers/${fresh.offer.id}/accept`)
+      .set("Cookie", sellerCookie);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+
+    // Server truth over the wire: the room's history tail is the OFFER message whose
+    // card now reads ACCEPTED (the accept transaction's committed state).
+    const history = await request(app)
+      .get(`/api/chats/${roomId}/messages`)
+      .set("Cookie", buyerCookie);
+    expect(history.status).toBe(200);
+    const page = messagesPageSchema.parse(history.body);
+    const tail = page.messages[0];
+    expect(tail.kind).toBe("OFFER");
+    if (tail.kind === "OFFER") {
+      expect(tail.offer.id).toBe(fresh.offer.id);
+      expect(tail.offer.status).toBe("ACCEPTED");
+      expect(tail.offer.amount).toBe(450_000);
+    }
   });
 });
