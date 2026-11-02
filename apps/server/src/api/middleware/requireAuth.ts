@@ -31,8 +31,12 @@ declare module "express-serve-static-core" {
  * HS256-pinned verify (T-02-11: never accept the default algorithm list — algorithm
  * confusion is a kill class). Returns null for every invalid token so the middleware
  * itself needs no try/catch.
+ *
+ * Exported from 05-03: the socket handshake middleware (sockets/socketAuth.ts) shares
+ * this ONE implementation — REST and the socket door verify identically, so the
+ * HS256 pin and every failure class collapse the same way in both places.
  */
-function verifyAccessToken(token: string): jwt.JwtPayload | null {
+export function verifyAccessToken(token: string): jwt.JwtPayload | null {
   try {
     return jwt.verify(token, env.JWT_ACCESS_SECRET, {
       algorithms: ["HS256"],

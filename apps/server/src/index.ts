@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import { env } from "./config/env";
 import { redis } from "./config/redis";
 import { prisma } from "./lib/prisma";
+import { createSocketServer } from "./sockets/io";
 import { startMailWorker } from "./workers/mail.worker";
 import type { MailJob } from "./workers/mail.types";
 import { startMaintenanceWorker } from "./workers/maintenance.worker";
@@ -14,6 +15,12 @@ import { mailQueue, maintenanceQueue } from "./workers/queues";
 // Composition root: ONE shared http.Server so Phase 5 Socket.io attaches to the same
 // server object without architectural change (single-process topology).
 const server = http.createServer(createApp());
+
+// Phase 5 Socket.io attaches HERE (05-03): the typed gateway on the shared server —
+// handshake cookie auth, membership-checked joins, in-memory presence — and the same
+// call arms the 05-01 emitter seam (setIo), turning the services' post-commit
+// emitToRoom calls from no-ops into live fan-out.
+const io = createSocketServer(server);
 
 server.listen(env.PORT, () => {
   console.log(`server listening on port ${env.PORT}`);
@@ -30,12 +37,19 @@ const mailWorker: Worker<MailJob> = await startMailWorker();
 // boot; the schedule lives in Redis and survives restarts.
 const maintenanceWorker: Worker = await startMaintenanceWorker();
 
-// Graceful shutdown — the order IS the contract (02-RESEARCH Pattern 1; extended 04-03):
-// stop accepting HTTP, close the maintenance worker BEFORE the mail worker so an
-// in-flight sweep or send finishes before its Redis connection dies, then the queues,
-// then Redis, then the DB pool. Order: HTTP → maintenance worker → mail worker → queues
-// → redis → prisma.
+// Graceful shutdown — the order IS the contract (02-RESEARCH Pattern 1; extended 04-03;
+// extended again 05-03 with io.close() FIRST, RESEARCH Pattern 7). io.close() is the
+// first teardown step because it does BOTH jobs in one call — it disconnects every
+// socket client AND closes the underlying HTTP server (socket.io server-api caveat) —
+// so the old leading `server.close()` await was relocated to belt-and-braces AFTER it:
+// server.close() alone stops accepting new connections but waits for existing ones to
+// end, and an open WebSocket never ends on its own — SIGTERM would hang until forced
+// (Pitfall 1). Effective order: HTTP+io (one call) → maintenance worker → mail worker
+// → queues → redis → prisma.
 async function shutdown(): Promise<void> {
+  await io.close();
+  // Harmless belt-and-braces: io.close() already closed the HTTP server, so this
+  // resolves immediately — kept so the express-composition contract stays explicit.
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await maintenanceWorker.close();
   await mailWorker.close();
