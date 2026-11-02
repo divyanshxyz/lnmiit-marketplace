@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { errorResponseSchema, sessionResponseSchema } from "@lnm/shared";
 import { createApp } from "../../app";
 import { prisma } from "../../lib/prisma";
+import type { OtpJob } from "../../workers/mail.types";
 import { mailQueue } from "../../workers/queues";
 
 // Same isolation rule as auth.routes.test.ts: stub the producer seam (the real
@@ -38,7 +39,10 @@ async function signIn(asEmail: string): Promise<string> {
   await request(app).post("/api/auth/request-otp").send({ email: asEmail });
   const code = vi
     .mocked(mailQueue.add)
-    .mock.calls.findLast(([, payload]) => payload.to === asEmail)?.[1].code;
+    .mock.calls.findLast(
+      (call): call is [string, OtpJob] =>
+        call[1].to === asEmail && call[1].kind === "otp",
+    )?.[1].code;
   if (!code) throw new Error(`no enqueued OTP for ${asEmail}`);
   const res = await request(app)
     .post("/api/auth/verify-otp")

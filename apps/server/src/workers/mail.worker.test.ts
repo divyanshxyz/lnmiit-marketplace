@@ -1,9 +1,11 @@
 import { Worker } from "bullmq";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { env } from "../config/env";
 import { redis } from "../config/redis";
 
 import type { MailJob } from "./mail.types";
+import { mailJobSchema } from "./mail.types";
 import { processMailJob } from "./mail.worker";
 import type { Mailer } from "./mailer/mailer";
 import { mailQueue } from "./queues";
@@ -38,6 +40,201 @@ describe("processMailJob (unit, recording mailer)", () => {
       ),
     ).rejects.toThrow();
     expect(record).toEqual([]);
+  });
+});
+
+// CHAT-05 teaser fixtures (05-05, D-15/D-16): envelope fields only — sender display
+// name, listing title, amount (integer paise), roomId deep link. No body-like key ever
+// appears; the no-body structural rule is asserted against the schema below.
+const chatFixtures = {
+  message: {
+    kind: "chat-message" as const,
+    to: "seller-notify@lnmiit.ac.in",
+    senderName: "Asha",
+    listingTitle: "Study Lamp",
+    roomId: "room-notify-1",
+  },
+  offer: {
+    kind: "chat-offer" as const,
+    to: "seller-notify@lnmiit.ac.in",
+    senderName: "Asha",
+    amount: 500_000,
+    listingTitle: "Study Lamp",
+    roomId: "room-notify-1",
+  },
+  resolved: (outcome: "accepted" | "declined" | "countered") => ({
+    kind: "chat-offer-resolved" as const,
+    to: "buyer-notify@lnmiit.ac.in",
+    senderName: "Asha",
+    amount: 500_000,
+    listingTitle: "Study Lamp",
+    roomId: "room-notify-1",
+    outcome,
+  }),
+};
+
+describe("mail union — the four kinds parse (CHAT-05, 05-05)", () => {
+  it("accepts the otp kind unchanged (the live path must not move)", () => {
+    expect(
+      mailJobSchema.safeParse({
+        kind: "otp",
+        to: "23cs001@lnmiit.ac.in",
+        code: "123456",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts the three chat teaser kinds with their teaser payloads", () => {
+    const payloads = [
+      chatFixtures.message,
+      chatFixtures.offer,
+      chatFixtures.resolved("accepted"),
+      chatFixtures.resolved("declined"),
+      chatFixtures.resolved("countered"),
+    ];
+    for (const payload of payloads) {
+      expect(mailJobSchema.safeParse(payload)).toMatchObject({ success: true });
+    }
+  });
+
+  it("rejects a chat job carrying a message-body field (the D-15 structural rule)", () => {
+    for (const leak of ["text", "body", "message"] as const) {
+      expect(
+        mailJobSchema.safeParse({
+          ...chatFixtures.message,
+          [leak]: "secret message text",
+        }).success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe("processMailJob chat teaser templates (D-15/D-16 copy, 05-05)", () => {
+  /** Full-body recorder: captures subject/text/html per send. */
+  function recordingBodyMailer(
+    record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[],
+  ): Mailer {
+    return {
+      async send(msg) {
+        record.push({ ...msg });
+      },
+    };
+  }
+  const deepLink = `${env.CLIENT_URL}/chats/room-notify-1`;
+
+  it("renders the chat-message teaser and the /chats/:roomId deep link", async () => {
+    const record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[] = [];
+    await processMailJob(
+      { data: chatFixtures.message },
+      recordingBodyMailer(record),
+    );
+    expect(record).toEqual([
+      {
+        to: "seller-notify@lnmiit.ac.in",
+        subject: "New message on LNMIIT Marketplace",
+        text: `Asha sent you a message about Study Lamp.\n\nOpen the conversation: ${deepLink}`,
+        html: `<p>Asha sent you a message about Study Lamp.</p><p><a href="${deepLink}">Open the conversation</a></p>`,
+      },
+    ]);
+  });
+
+  it("renders the chat-offer teaser with the ₹ en-IN grouped amount", async () => {
+    const record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[] = [];
+    await processMailJob(
+      { data: chatFixtures.offer },
+      recordingBodyMailer(record),
+    );
+    expect(record).toEqual([
+      {
+        to: "seller-notify@lnmiit.ac.in",
+        subject: "New offer on Study Lamp",
+        text: `Asha made an offer of ₹5,000 on Study Lamp.\n\nOpen the conversation: ${deepLink}`,
+        html: `<p>Asha made an offer of ₹5,000 on Study Lamp.</p><p><a href="${deepLink}">Open the conversation</a></p>`,
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "accepted",
+      "Your offer was accepted on Study Lamp",
+      "Asha accepted your ₹5,000 offer on Study Lamp.",
+    ],
+    [
+      "declined",
+      "Your offer was declined on Study Lamp",
+      "Asha declined your ₹5,000 offer on Study Lamp.",
+    ],
+    [
+      "countered",
+      "You received a counter offer on Study Lamp",
+      "Asha countered with ₹5,000 on Study Lamp.",
+    ],
+  ] as const)(
+    "renders the %s resolution teaser with its subject",
+    async (outcome, subject, teaser) => {
+      const record: {
+        to: string;
+        subject: string;
+        text: string;
+        html: string;
+      }[] = [];
+      await processMailJob(
+        { data: chatFixtures.resolved(outcome) },
+        recordingBodyMailer(record),
+      );
+      expect(record).toEqual([
+        {
+          to: "buyer-notify@lnmiit.ac.in",
+          subject,
+          text: `${teaser}\n\nOpen the conversation: ${deepLink}`,
+          html: `<p>${teaser}</p><p><a href="${deepLink}">Open the conversation</a></p>`,
+        },
+      ]);
+    },
+  );
+
+  it("escapes user-controlled name/title in the html twin (never raw markup)", async () => {
+    const record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[] = [];
+    await processMailJob(
+      {
+        data: {
+          ...chatFixtures.message,
+          senderName: "E<v>a",
+          listingTitle: "Lamp <b>&</b> desk",
+        },
+      },
+      recordingBodyMailer(record),
+    );
+    const sent = record[0]!;
+    expect(sent.html).not.toContain("<b>");
+    expect(sent.html).toContain(
+      "E&lt;v&gt;a sent you a message about Lamp &lt;b&gt;&amp;&lt;/b&gt; desk.",
+    );
+    // The text part is plain text — no escaping there.
+    expect(sent.text).toContain(
+      "E<v>a sent you a message about Lamp <b>&</b> desk.",
+    );
   });
 });
 

@@ -7,6 +7,7 @@ import {
 } from "@lnm/shared";
 import { createApp } from "../../app";
 import { prisma } from "../../lib/prisma";
+import type { OtpJob } from "../../workers/mail.types";
 import { mailQueue } from "../../workers/queues";
 import { sha256 } from "../../services/otp.service";
 
@@ -45,7 +46,10 @@ function lastOtpCodeFor(email: string): string {
   const call = vi
     .mocked(mailQueue.add)
     .mock.calls.reverse()
-    .find(([, payload]) => payload.to === email);
+    .find(
+      (call): call is [string, OtpJob] =>
+        call[1].to === email && call[1].kind === "otp",
+    );
   if (!call) throw new Error(`no enqueued OTP for ${email}`);
   return call[1].code;
 }

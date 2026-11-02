@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma";
 import { generateOtp, requestOtp, sha256, verifyOtp } from "./otp.service";
 import { limitOtpSend, limitOtpVerify } from "../api/middleware/rateLimit";
 import { AppError } from "../api/middleware/appError";
+import type { OtpJob } from "../workers/mail.types";
 import { mailQueue } from "../workers/queues";
 
 // The real shared "mail" queue on Upstash belongs to mail.worker.test.ts's integration
@@ -45,7 +46,10 @@ function lastOtpCodeFor(email: string): string {
   const call = vi
     .mocked(mailQueue.add)
     .mock.calls.reverse()
-    .find(([, payload]) => payload.to === email);
+    .find(
+      (call): call is [string, OtpJob] =>
+        call[1].to === email && call[1].kind === "otp",
+    );
   if (!call) throw new Error(`no enqueued OTP for ${email}`);
   return call[1].code;
 }
