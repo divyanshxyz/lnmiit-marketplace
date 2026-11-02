@@ -2,6 +2,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { offerMessageSchema } from "@lnm/shared";
 import { prisma } from "../lib/prisma";
 import * as chatService from "./chat.service";
+
+// The producer seam is stubbed (the 02-03 isolation contract): the 05-05 notify hooks
+// fan postMessage/offers out through the shared "mail" queue, whose real instance
+// belongs to mail.worker.test.ts — a live worker there consumes every pending job.
+vi.mock("../workers/queues", () => ({
+  mailQueue: { add: vi.fn().mockResolvedValue(undefined) },
+}));
 import * as offerService from "./offer.service";
 
 // The offer-accept DB race suite (CHAT-03, 05-02) — the Wave-0 gap from the research

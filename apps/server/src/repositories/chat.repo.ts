@@ -266,6 +266,47 @@ export async function stampSeen(roomId: string, userId: string) {
 }
 
 /**
+ * The D-13 suppression read (05-05): the role's { notifiedAt, lastSeenAt } pair — the
+ * first-then-quiet state machine's inputs. Suppression is QUIET iff notifiedAt is set
+ * AND un-seen (lastSeenAt null or <= notifiedAt); the service owns that comparison.
+ * Null room → null (the caller aborts silently).
+ */
+export async function readSuppression(
+  roomId: string,
+  role: "buyer" | "seller",
+) {
+  const room = await prisma.chatRoom.findUnique({
+    where: { id: roomId },
+    select:
+      role === "buyer"
+        ? { buyerNotifiedAt: true, buyerLastSeenAt: true }
+        : { sellerNotifiedAt: true, sellerLastSeenAt: true },
+  });
+  if (!room) return null;
+  return role === "buyer"
+    ? { notifiedAt: room.buyerNotifiedAt, lastSeenAt: room.buyerLastSeenAt }
+    : { notifiedAt: room.sellerNotifiedAt, lastSeenAt: room.sellerLastSeenAt };
+}
+
+/**
+ * D-13 stamp (05-05): record that the recipient was JUST emailed — stamped in the same
+ * step as the enqueue (check → enqueue → stamp) so further events stay quiet until
+ * their next markSeen re-arms. Role-keyed like stampSeen: the role rides the room's own
+ * ids, so a forged roomId can never write another participant's column.
+ */
+export async function stampNotified(
+  roomId: string,
+  role: "buyer" | "seller",
+  when: Date,
+) {
+  return prisma.chatRoom.update({
+    where: { id: roomId },
+    data:
+      role === "buyer" ? { buyerNotifiedAt: when } : { sellerNotifiedAt: when },
+  });
+}
+
+/**
  * The A5 lookup (GET /api/listings/:slug's viewerRoomId): the viewer's EXISTING room
  * for this listing when they are the BUYER, else null — the 05-04 Chat CTA's S3
  * visibility rule consumes it (server-derived; never a second client probe).

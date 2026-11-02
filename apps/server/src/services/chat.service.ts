@@ -13,6 +13,9 @@ import { limitChatMessage } from "../api/middleware/rateLimit";
 import { prisma } from "../lib/prisma";
 import * as chatRepo from "../repositories/chat.repo";
 import { emitToRoom } from "../sockets/emitter";
+import * as presence from "../sockets/presence";
+import type { ChatNotifyJob } from "../workers/mail.types";
+import { mailQueue } from "../workers/queues";
 import { conflictMessage } from "./listing.service";
 
 // Chat service (CHAT-01/02, 05-01): the room/message orchestration over chat.repo.
@@ -145,7 +148,7 @@ export async function postMessage(
   roomId: string,
   body: string,
 ): Promise<Message> {
-  await requireRoomMember(userId, roomId);
+  const room = await requireRoomMember(userId, roomId);
   await limitChatMessage(userId);
   const [created] = await prisma.$transaction([
     chatRepo.createMessage({ roomId, senderId: userId, kind: "TEXT", body }),
@@ -161,7 +164,64 @@ export async function postMessage(
     offer: null,
   });
   emitToRoom(`chat:${roomId}`, "message:new", payload);
+  // CHAT-05 hook (D-13, 05-05): the recipient's first-away email — strictly AFTER the
+  // transaction and the emit (the enqueue-never-inside-a-transaction rule). The
+  // sender's teaser identity is the display name with the generic "Student" fallback
+  // (the 03-06 precedent) — never the raw email prefix (D-15).
+  const recipientId = room.buyerId === userId ? room.sellerId : room.buyerId;
+  const senderName =
+    (room.buyerId === userId
+      ? room.buyer.displayName
+      : room.seller.displayName) ?? "Student";
+  await maybeNotifyOffline(roomId, recipientId, {
+    kind: "chat-message",
+    senderName,
+    listingTitle: room.listing.title,
+    roomId,
+  });
   return payload;
+}
+
+/**
+ * CHAT-05 (D-13/D-14/D-15, 05-05): the offline email rule — the FIRST event that lands
+ * while the recipient is away emails once, further events in the room stay quiet until
+ * their next visit (markSeen re-arms). The order below is load-bearing:
+ *   1. resolve the recipient's User row — the envelope address is ALWAYS the DB email
+ *      (T-05-14); an absent row aborts silently, never a guessable address;
+ *   2. the D-14 offline check — ONE presence-Map lookup, zero Redis commands;
+ *   3. the per-participant suppression read (05-01's ChatRoom columns — survives
+ *      restarts) — quiet iff a notification is outstanding and un-seen;
+ *   4. enqueue through the EXISTING mail queue + stamp notifiedAt in the same step.
+ * The helper runs strictly AFTER the emitting service's transaction by construction —
+ * every call site is post-commit (the enqueue-never-inside-a-tx rule, WORK-01).
+ */
+export async function maybeNotifyOffline(
+  roomId: string,
+  recipientId: string,
+  job: ChatNotifyJob,
+): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: recipientId },
+    select: { email: true },
+  });
+  if (!user) return;
+  if (presence.online(recipientId)) return;
+  const room = await chatRepo.findRoomById(roomId);
+  if (!room || room.listing.deletedAt !== null) return;
+  const isBuyer = room.buyerId === recipientId;
+  if (!isBuyer && room.sellerId !== recipientId) return;
+  const role = isBuyer ? "buyer" : "seller";
+  const suppression = await chatRepo.readSuppression(roomId, role);
+  if (!suppression) return;
+  const { notifiedAt, lastSeenAt } = suppression;
+  if (
+    notifiedAt !== null &&
+    (lastSeenAt === null || lastSeenAt <= notifiedAt)
+  ) {
+    return; // already emailed since their last visit — stay quiet (D-13)
+  }
+  await mailQueue.add("chat", { ...job, to: user.email });
+  await chatRepo.stampNotified(roomId, role, new Date());
 }
 
 /**

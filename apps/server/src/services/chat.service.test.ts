@@ -1,9 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { chatCursorSchema, messageSchema } from "@lnm/shared";
 import { AppError } from "../api/middleware/appError";
 import { limitChatMessage } from "../api/middleware/rateLimit";
 import { prisma } from "../lib/prisma";
 import * as chatService from "../services/chat.service";
+
+// The producer seam is stubbed (the 02-03 isolation contract): postMessage now fans
+// the D-13 offline email through the shared "mail" queue, whose real instance belongs
+// to mail.worker.test.ts — a live worker there consumes every pending job.
+vi.mock("../workers/queues", () => ({
+  mailQueue: { add: vi.fn().mockResolvedValue(undefined) },
+}));
 
 // The chat service suite (CHAT-01/02, 05-01) — the executable proof of the data-plane
 // semantics against the REAL Neon dev branch and the REAL Upstash fixed window: the

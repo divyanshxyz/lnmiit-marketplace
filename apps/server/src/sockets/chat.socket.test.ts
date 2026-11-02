@@ -3,10 +3,17 @@ import type { Response } from "express";
 import type { Socket as ClientSocket } from "socket.io-client";
 import { io as ioc } from "socket.io-client";
 import type { Server as IoServer } from "socket.io";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { messageSchema } from "@lnm/shared";
 import { createSocketServer } from "./io";
 import * as chatService from "../services/chat.service";
+
+// The producer seam is stubbed (the 02-03 isolation contract): postMessage now fans
+// the D-13 offline email through the shared "mail" queue, whose real instance belongs
+// to mail.worker.test.ts — a live worker there consumes every pending job.
+vi.mock("../workers/queues", () => ({
+  mailQueue: { add: vi.fn().mockResolvedValue(undefined) },
+}));
 import { ACCESS_COOKIE, issueSession } from "../services/token.service";
 import { prisma } from "../lib/prisma";
 
