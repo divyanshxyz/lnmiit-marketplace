@@ -377,6 +377,9 @@ export async function getListingBySlug(
   });
   return {
     ...toCard(listing),
+    // 05-04: the detail payload carries the listing's DB id — the Chat CTA's
+    // create-or-return POST (/api/chats { listingId }) is id-keyed.
+    id: listing.id,
     description: listing.description,
     category: listing.category,
     status: listing.status, // the REAL status value — 04-01 widened the shared contract (Pitfall 8)

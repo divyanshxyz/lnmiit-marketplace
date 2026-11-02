@@ -14,6 +14,7 @@ import {
   Heart,
   ImagePlus,
   Loader2,
+  MessageCircle,
   Pencil,
   Tag,
   Trash2,
@@ -29,6 +30,7 @@ import { Card, CardContent } from "@/card";
 import { Label } from "@/label";
 import { Separator } from "@/separator";
 import { Skeleton } from "@/skeleton";
+import { useCreateRoom } from "../chats/chatsApi";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { batchLabel } from "../lib/batchLabel";
@@ -373,6 +375,40 @@ function DetailBody({ data }: { data: ListingDetail }) {
     void queryClient.invalidateQueries({ queryKey: ["listings"] });
   }
 
+  // D-09/S3 amendment (05-04): the ONE buyer Chat CTA. Visibility (all must
+  // hold): NOT the owner, AND (the listing is AVAILABLE OR the viewer already
+  // holds a room on it — viewerRoomId, D-04's UI consequence: a buyer with
+  // history on a now-RESERVED item keeps their way in; a roomless viewer on a
+  // SOLD item gets no dead click). The session clause resolves at TAP time
+  // (the RequireAuth target rule from 04-05): an authenticated tap
+  // start-or-returns into the viewer's ONE room per listing (the server
+  // returns the SAME room id for an existing room — never a duplicate); a
+  // visitor tap follows 03 D-03 (/auth); a needs-profile tap /auth/profile.
+  // No loading state of its own — the CTA renders with the page (never on the
+  // skeleton, never in the error state); a failed POST surfaces the server
+  // message in the page-level alert slot and the tap stays retryable.
+  const createRoom = useCreateRoom();
+  const ctaVisible =
+    !data.isOwner &&
+    (data.status === "AVAILABLE" || data.viewerRoomId !== null);
+
+  async function startChat() {
+    if (status === "authenticated") {
+      createRoom.reset();
+      try {
+        const roomId = await createRoom.mutateAsync({ listingId: data.id });
+        navigate(`/chats/${roomId}`);
+      } catch {
+        // The page-level alert below renders the failure verbatim; the CTA
+        // stays enabled so the tap retries.
+      }
+    } else if (status === "needs-profile") {
+      navigate("/auth/profile");
+    } else {
+      navigate("/auth");
+    }
+  }
+
   const deleteMutation = useMutation({
     mutationFn: async () => {
       const res = await apiFetch(`/api/listings/${data.slug}`, {
@@ -441,6 +477,19 @@ function DetailBody({ data }: { data: ListingDetail }) {
             <AlertDescription>
               {deleteMutation.error instanceof Error
                 ? deleteMutation.error.message
+                : NETWORK_ERROR_COPY}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Chat CTA failure (05-04): the create-or-return POST's server
+            message verbatim via parseApiError (a 409 names the conflict — own
+            listing / non-AVAILABLE). The CTA stays enabled; the tap retries. */}
+        {createRoom.isError && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              {createRoom.error instanceof Error
+                ? createRoom.error.message
                 : NETWORK_ERROR_COPY}
             </AlertDescription>
           </Alert>
@@ -527,6 +576,27 @@ function DetailBody({ data }: { data: ListingDetail }) {
           </div>
         </div>
 
+        {/* D-09/S3 amendment (05-04): the ONE buyer Chat CTA — directly after
+            the facts block, before Description, mirroring the owner-actions
+            block's position (the contract the 04-05 standing comment
+            anticipated is now implemented). The fixed label is "Chat"
+            (MessageCircle aria-hidden) — no interpolation; the seller's
+            identity lives in the seller card. self-start keeps the
+            default-variant button inline (the flex-col parent would otherwise
+            stretch it full-width). */}
+        {ctaVisible && (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            className="self-start"
+            onClick={() => void startChat()}
+          >
+            <MessageCircle aria-hidden="true" />
+            Chat
+          </Button>
+        )}
+
         {/* Description (S3.3): full text, preserved newlines, no clamp. */}
         <section className="flex flex-col gap-2">
           <Label className="font-semibold">Description</Label>
@@ -540,9 +610,10 @@ function DetailBody({ data }: { data: ListingDetail }) {
         {/* Owner actions (S3.5/D-01): only the seller sees them, after a
             Separator. The block LEADS with the transition buttons (the full
             legal edge set per the lifecycle table — illegal edges never
-            render), then Edit (hidden when SOLD, D-04), then Delete. NO buyer
-            CTA exists — chat lands in Phase 5 (no dead UI). Non-AVAILABLE
-            payloads render this whole page normally (D-05/E12). */}
+            render), then Edit (hidden when SOLD, D-04), then Delete. The
+            buyer Chat CTA lives above the Description (05-04's S3 amendment)
+            — owners never see it (D-09). Non-AVAILABLE payloads render this
+            whole page normally (D-05/E12). */}
         {data.isOwner && (
           <>
             <Separator />

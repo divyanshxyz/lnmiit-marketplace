@@ -179,6 +179,7 @@ describe("App", () => {
   // wrapper; a visitor opens a listing login-free inside the full shell.
   it("anonymous /listings/:slug renders the detail page with no auth wall", async () => {
     const DETAIL = {
+      id: "listing-hero-1", // 05-04: the detail wire carries the DB id (the Chat CTA's create-or-return POST)
       slug: "hero-sprint-pro-ab12cd34",
       title: "Hero Sprint pro cycle",
       price: 150000,

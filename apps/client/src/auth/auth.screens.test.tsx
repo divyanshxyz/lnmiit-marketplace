@@ -11,7 +11,8 @@ import {
   vi,
 } from "vitest";
 import { ProfileScreen } from "./ProfileScreen";
-import { isSafeReturnPath, RequireAuth } from "./RequireAuth";
+import { RequireAuth } from "./RequireAuth";
+import { isSafeReturnPath } from "../lib/returnPath";
 import { RequestOtpScreen } from "./RequestOtpScreen";
 import { VerifyOtpScreen } from "./VerifyOtpScreen";
 import { apiFetch } from "../lib/apiFetch";

@@ -182,6 +182,11 @@ export const feedResponseSchema = z.object({
 
 /** GET /api/listings/:slug detail (03-05) — card fields plus the full page payload. */
 export const listingDetailSchema = listingCardSchema.extend({
+  // Phase 5 (05-04): the listing's DB id — the Chat CTA's create-or-return POST
+  // (/api/chats { listingId }) is id-keyed server-side, and the slug-keyed card
+  // projection cannot build it. ADDITIVE: only the detail payload carries it —
+  // feed/search/mine projections stay untouched (D-05 zero feed churn).
+  id: z.string().min(1),
   description: z.string(),
   category: categoryEnum,
   status: listingStatusEnum, // widened 04-01 (D-05): detail serves non-AVAILABLE rows with the real value

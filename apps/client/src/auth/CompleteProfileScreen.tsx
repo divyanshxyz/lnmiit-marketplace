@@ -36,7 +36,7 @@ import {
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useSession } from "../stores/session";
-import { isSafeReturnPath } from "./RequireAuth";
+import { isSafeReturnPath } from "../lib/returnPath";
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =

@@ -22,7 +22,7 @@ import { Separator } from "@/separator";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useSession } from "../stores/session";
-import { isSafeReturnPath } from "./RequireAuth";
+import { isSafeReturnPath } from "../lib/returnPath";
 
 // Copywriting Contract rows (binding).
 const WRONG_OTP_COPY =

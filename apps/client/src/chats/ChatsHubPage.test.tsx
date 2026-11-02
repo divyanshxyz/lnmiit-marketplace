@@ -1,0 +1,287 @@
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useSession } from "../stores/session";
+import { renderListings } from "../test/listings-ui";
+import { ChatsHubPage } from "./ChatsHubPage";
+
+// S7/D-10 hub contract, checkable (05-04 Task 3): the D-10 row anatomy from a
+// chatRoomsResponseSchema fixture (thumbnail via the card delivery preset,
+// counterpart name + right-aligned timeAgo, the one-line last-event preview
+// across all four kinds, the S3.1 status badge), the E3 state matrix
+// (skeleton-then-rows, destructive Alert + Try again re-fire, the documented
+// empty state), the "Student" fallback, and one Link per room into
+// /chats/:roomId. Transport: apiFetch rides the stubbed global fetch.
+
+function jsonRes(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const ROOM_BASE = {
+  id: "room-1",
+  listing: {
+    slug: "hero-sprint-pro-ab12cd34",
+    title: "Hero Sprint pro cycle",
+    price: 150000,
+    status: "AVAILABLE",
+    coverPublicId: "listings/cover01",
+  },
+  counterpart: { id: "user-2", displayName: "Riya Seller" },
+  lastActivityAt: new Date(Date.now() - 3_600_000).toISOString(), // "1h ago"
+  lastEvent: {
+    kind: "TEXT",
+    body: "Is this still available?",
+    offer: null,
+    createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+  },
+};
+
+function hubRoom(overrides: Record<string, unknown> = {}) {
+  return {
+    ...ROOM_BASE,
+    ...overrides,
+    listing: { ...ROOM_BASE.listing, ...(overrides.listing as object) },
+    counterpart: {
+      ...ROOM_BASE.counterpart,
+      ...(overrides.counterpart as object),
+    },
+    lastEvent: { ...ROOM_BASE.lastEvent, ...(overrides.lastEvent as object) },
+  };
+}
+
+/** Mount the hub at its real route with a /api/chats responder. */
+function mountHub(chats: unknown, status = 200) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === "/api/chats") return jsonRes(chats, status);
+    return jsonRes({ error: { code: "NOT_FOUND", message: "nope" } }, 404);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const render = renderListings(
+    <Routes>
+      <Route path="/chats" element={<ChatsHubPage />} />
+      <Route path="/" element={<div>home-probe</div>} />
+    </Routes>,
+    { route: "/chats", session: "authenticated" },
+  );
+  return { fetchMock, ...render };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  useSession.setState({ status: "loading", user: null });
+});
+
+describe("ChatsHubPage — D-10 row anatomy", () => {
+  it("renders one Link per room with thumbnail, name, timeAgo, preview, and status badge", async () => {
+    const { container } = mountHub({ rooms: [hubRoom()] });
+    const row = await screen.findByText("Riya Seller");
+    expect(row).toBeTruthy();
+    // 48x48 thumbnail through the ListingCard cover delivery preset.
+    const thumb = container.querySelector('main img[src*="listings/cover01"]');
+    expect(thumb?.getAttribute("src")).toContain(
+      "f_auto,q_auto,w_400,h_400,c_fill",
+    );
+    expect(thumb?.className).toContain("rounded-md");
+    expect(thumb?.className).toContain("object-cover");
+    // Line 1: name + right-aligned timeAgo of last activity.
+    expect(screen.getByText("Riya Seller")).toBeTruthy();
+    expect(screen.getByText("1h ago")).toBeTruthy();
+    // Line 2: the last TEXT event body.
+    expect(screen.getByText("Is this still available?")).toBeTruthy();
+    // Right: the S3.1 status badge.
+    expect(screen.getByText("Available")).toBeTruthy();
+    // The row is ONE link into the room.
+    const link = container.querySelector('a[href="/chats/room-1"]');
+    expect(link).not.toBeNull();
+  });
+
+  it.each([
+    [
+      "TEXT",
+      { kind: "TEXT", body: "Can you do 1100?", offer: null, createdAt: "x" },
+      "Can you do 1100?",
+    ],
+    [
+      "OFFER pending",
+      {
+        kind: "OFFER",
+        body: null,
+        offer: { amount: 120000, status: "PENDING" },
+        createdAt: "x",
+      },
+      "₹1,200 offer · Pending",
+    ],
+    [
+      "OFFER accepted",
+      {
+        kind: "OFFER",
+        body: null,
+        offer: { amount: 120000, status: "ACCEPTED" },
+        createdAt: "x",
+      },
+      "₹1,200 offer · Accepted",
+    ],
+    [
+      "SYSTEM",
+      {
+        kind: "SYSTEM",
+        body: "This item is now reserved",
+        offer: null,
+        createdAt: "x",
+      },
+      "This item is now reserved",
+    ],
+    [
+      "NONE",
+      { kind: "NONE", body: null, offer: null, createdAt: null },
+      "No messages yet",
+    ],
+  ])(
+    "renders the %s last-event preview per the D-10 contract",
+    async (_kind, lastEvent, expected) => {
+      mountHub({ rooms: [hubRoom({ lastEvent })] });
+      expect(await screen.findByText(expected)).toBeTruthy();
+    },
+  );
+
+  it("falls back to the generic campus identity 'Student' for a null display name (03-06 precedent)", async () => {
+    mountHub({
+      rooms: [hubRoom({ counterpart: { id: "user-2", displayName: null } })],
+    });
+    expect(await screen.findByText("Student")).toBeTruthy();
+    expect(screen.queryByText("Riya Seller")).toBeNull();
+  });
+
+  it("renders the bg-muted square with a muted ImagePlus when the cover is missing (the row degrades, never breaks)", async () => {
+    const { container } = mountHub({
+      rooms: [hubRoom({ listing: { coverPublicId: null } })],
+    });
+    await screen.findByText("Riya Seller");
+    expect(container.querySelector("main img")).toBeNull();
+    expect(
+      container.querySelector("main svg.lucide-image-plus"),
+    ).not.toBeNull();
+  });
+
+  it("renders all rooms in server order (no load-more), each linking into its room", async () => {
+    const { container } = mountHub({
+      rooms: [
+        hubRoom({ id: "room-a" }),
+        hubRoom({
+          id: "room-b",
+          listing: {
+            slug: "study-desk-bc23de45",
+            title: "Study desk",
+            coverPublicId: null,
+          },
+        }),
+      ],
+    });
+    await screen.findAllByText("Riya Seller");
+    const hrefs = Array.from(
+      container.querySelectorAll('main a[href^="/chats/"]'),
+    ).map((link) => link.getAttribute("href"));
+    expect(hrefs).toEqual(["/chats/room-a", "/chats/room-b"]);
+  });
+});
+
+describe("ChatsHubPage — S3.1 status badge mapping", () => {
+  it.each([
+    ["AVAILABLE", "Available", ["bg-secondary"]],
+    ["RESERVED", "Reserved", ["border-border"]],
+    ["SOLD", "Sold", ["bg-foreground", "text-background"]],
+    ["ARCHIVED", "Archived", ["border-border", "text-muted-foreground"]],
+  ])(
+    "renders the %s badge from the shared label map",
+    async (status, label, styleClasses) => {
+      mountHub({
+        rooms: [hubRoom({ listing: { status } })],
+      });
+      await screen.findByText("Riya Seller");
+      const badge = screen.getByText(label);
+      for (const styleClass of styleClasses) {
+        expect(badge.className).toContain(styleClass);
+      }
+    },
+  );
+});
+
+describe("ChatsHubPage — E3 state matrix", () => {
+  it("renders row-shaped skeletons on first load, then the rows (never a spinner-only page, never a flash of empty)", async () => {
+    let release!: (res: Response) => void;
+    const deferred = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => deferred),
+    );
+    const { container } = renderListings(
+      <Routes>
+        <Route path="/chats" element={<ChatsHubPage />} />
+      </Routes>,
+      { route: "/chats", session: "authenticated" },
+    );
+    // Skeletons in real list positions (thumb square + two text bars x 5).
+    await waitFor(() => {
+      expect(
+        container.querySelectorAll('[data-slot="skeleton"]').length,
+      ).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText("No chats yet")).toBeNull();
+    release(jsonRes({ rooms: [hubRoom()] }));
+    expect(await screen.findByText("Riya Seller")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+  });
+
+  it("mounts the destructive network Alert + Try again on failure; the retry re-fires the query", async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/chats") {
+        calls += 1;
+        return calls === 1
+          ? jsonRes({ error: { code: "INTERNAL", message: "boom" } }, 500)
+          : jsonRes({ rooms: [hubRoom()] });
+      }
+      return jsonRes({ error: { code: "NOT_FOUND", message: "nope" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(
+      <Routes>
+        <Route path="/chats" element={<ChatsHubPage />} />
+      </Routes>,
+      { route: "/chats", session: "authenticated" },
+    );
+    expect(
+      await screen.findByText(
+        "Can't reach the marketplace. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Riya Seller")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Riya Seller")).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input) === "/api/chats")
+        .length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("renders the documented empty state and its Browse listings path into the feed", async () => {
+    const user = userEvent.setup();
+    mountHub({ rooms: [] });
+    expect(await screen.findByText("No chats yet")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Start a chat from any listing to negotiate with the seller.",
+      ),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Browse listings" }));
+    expect(await screen.findByText("home-probe")).toBeTruthy();
+  });
+});

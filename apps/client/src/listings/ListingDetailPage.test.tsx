@@ -1,9 +1,10 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
-import { renderListings } from "../test/listings-ui";
+import { renderListings, SESSION_USER } from "../test/listings-ui";
 import { useSession } from "../stores/session";
 import { ListingDetailPage } from "./ListingDetailPage";
 
@@ -29,6 +30,7 @@ const ERROR_BODY = {
 };
 
 const DETAIL = {
+  id: "listing-hero-1", // 05-04: the detail wire carries the DB id (the Chat CTA's create-or-return POST)
   slug: SLUG,
   title: "Hero Sprint pro cycle",
   price: 150000, // paise → ₹1,500
@@ -635,5 +637,195 @@ describe("ListingDetailPage — Save control (S3.2, 04-05)", () => {
     expect(save.disabled).toBe(true);
     // The listing itself renders normally.
     expect(screen.getByText(DETAIL.title)).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 05-04 S3 amendment (D-09): the ONE buyer Chat CTA — placement after the
+// facts block, before Description; the three-clause visibility rule (NOT the
+// owner AND (AVAILABLE OR viewerRoomId)); the RequireAuth target rule at tap
+// time (authenticated -> start-or-return POST /api/chats -> /chats/:roomId;
+// needs-profile -> /auth/profile; anonymous -> /auth); no CTA on skeletons or
+// in the error state; no dead click when no room can exist.
+// ---------------------------------------------------------------------------
+
+/** Mount with a dedicated POST /api/chats responder and probe routes for every
+ * startChat navigation target. Sets the session store directly so the
+ * needs-profile variant is reachable (renderListings' union excludes it). */
+function mountForChat(
+  detail: unknown,
+  session: "anonymous" | "authenticated" | "needs-profile",
+  chatsResponder: () => Response | Promise<Response> = () =>
+    jsonRes({ id: "room-9" }),
+) {
+  useSession.setState({
+    status: session,
+    user: session === "anonymous" ? null : SESSION_USER,
+  });
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/chats" && init?.method === "POST") {
+        return chatsResponder();
+      }
+      if (path === `/api/listings/${SLUG}`) return jsonRes(detail);
+      if (path === "/api/favorites/ids" && session === "authenticated") {
+        return jsonRes({ slugs: [] });
+      }
+      return jsonRes(ERROR_BODY, 404);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[`/listings/${SLUG}`]}>
+        <Routes>
+          <Route path="/listings/:slug" element={<ListingDetailPage />} />
+          <Route path="/chats/:roomId" element={<div>room-probe</div>} />
+          <Route path="/auth" element={<div>auth-probe</div>} />
+          <Route path="/auth/profile" element={<div>profile-probe</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { fetchMock };
+}
+
+describe("ListingDetailPage — Chat CTA visibility (S3 amendment, 05-04)", () => {
+  it("renders for an anonymous non-owner on an AVAILABLE listing and the tap follows the 03 D-03 auth redirect", async () => {
+    const { fetchMock } = mountForChat(DETAIL, "anonymous");
+    const cta = await screen.findByRole("button", { name: "Chat" });
+    expect(cta.querySelector("svg.lucide-message-circle")).not.toBeNull();
+    await userEvent.click(cta);
+    expect(await screen.findByText("auth-probe")).toBeTruthy();
+    // The visitor tap never fires the create-or-return POST.
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === "/api/chats" && init?.method === "POST",
+      ),
+    ).toBe(false);
+  });
+
+  it("renders for an authenticated non-owner on an AVAILABLE listing and the tap start-or-returns into the returned room", async () => {
+    const { fetchMock } = mountForChat(DETAIL, "authenticated");
+    const cta = await screen.findByRole("button", { name: "Chat" });
+    // Placement contract: the CTA sits after the facts block and before the
+    // Description section (the S3 amendment).
+    const descriptionLabel = screen.getByText("Description");
+    expect(
+      cta.compareDocumentPosition(descriptionLabel) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(cta);
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === "/api/chats" && init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+    expect(await screen.findByText("room-probe")).toBeTruthy();
+  });
+
+  it("renders for an authenticated non-owner on a RESERVED listing they already hold a room on (D-04's UI consequence)", async () => {
+    mountForChat(
+      { ...DETAIL, status: "RESERVED", viewerRoomId: "room-9" },
+      "authenticated",
+    );
+    expect(await screen.findByRole("button", { name: "Chat" })).toBeTruthy();
+    // ...and the tap returns into the EXISTING room (start-or-return).
+    await userEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(await screen.findByText("room-probe")).toBeTruthy();
+  });
+
+  it("renders for a needs-profile non-owner and the tap lands on /auth/profile (the RequireAuth target rule)", async () => {
+    mountForChat(DETAIL, "needs-profile");
+    await userEvent.click(await screen.findByRole("button", { name: "Chat" }));
+    expect(await screen.findByText("profile-probe")).toBeTruthy();
+  });
+
+  it("renders NO CTA for the owner (D-09)", async () => {
+    mountForChat({ ...DETAIL, isOwner: true }, "authenticated");
+    await screen.findByText(DETAIL.title);
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+  });
+
+  it.each(["RESERVED", "SOLD"] as const)(
+    "renders NO CTA for a roomless non-owner on a %s listing (no dead click)",
+    async (status) => {
+      mountForChat({ ...DETAIL, status }, "authenticated");
+      await screen.findByText(DETAIL.title);
+      expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+    },
+  );
+
+  it("renders NO CTA in the error state (never a CTA from stale or missing data)", async () => {
+    mountDetail(ERROR_BODY, 500);
+    expect(
+      await screen.findByText(
+        "Can't reach the marketplace. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+  });
+
+  it("never renders on the detail skeleton (loading renders the skeleton only)", async () => {
+    let release!: (res: Response) => void;
+    const deferred = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => deferred),
+    );
+    renderListings(
+      <Routes>
+        <Route path="/listings/:slug" element={<ListingDetailPage />} />
+      </Routes>,
+      { route: `/listings/${SLUG}`, session: "authenticated" },
+    );
+    // While the detail query is in flight: the skeleton, never a CTA.
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+    release(jsonRes(DETAIL));
+    // The CTA exists only once the detail resolves — never before.
+    expect(await screen.findByRole("button", { name: "Chat" })).toBeTruthy();
+  });
+
+  it("mounts the page-level alert with the server message when the create-or-return POST fails, and keeps the CTA retryable", async () => {
+    const { fetchMock } = mountForChat(
+      { ...DETAIL, status: "RESERVED", viewerRoomId: "room-9" },
+      "authenticated",
+      () =>
+        jsonRes(
+          {
+            error: {
+              code: "CONFLICT",
+              message:
+                "That didn't go through — the listing is currently reserved.",
+            },
+          },
+          409,
+        ),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Chat" }));
+    expect(
+      await screen.findByText(
+        "That didn't go through — the listing is currently reserved.",
+      ),
+    ).toBeTruthy();
+    // No navigation — the viewer stays on the detail page with the CTA up.
+    expect(screen.queryByText("room-probe")).toBeNull();
+    expect(screen.getByRole("button", { name: "Chat" })).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === "/api/chats" && init?.method === "POST",
+      ),
+    ).toBe(true);
   });
 });
