@@ -54,6 +54,7 @@ const DETAIL = {
   isOwner: false,
   updatedAt: "2026-10-30T10:00:00.000Z", // == createdAt → no "· edited"
   moreFromSeller: [],
+  viewerRoomId: null, // 05-01 A5 additive detail field — this fixture's viewer holds no room
 };
 
 /** Stub fetch for the detail endpoint (GET) and optionally DELETE. */

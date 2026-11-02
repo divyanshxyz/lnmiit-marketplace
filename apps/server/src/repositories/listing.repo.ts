@@ -7,6 +7,7 @@ import type {
 } from "@lnm/shared";
 import { AppError } from "../api/middleware/appError";
 import { prisma } from "../lib/prisma";
+import { findViewerRoomForListing } from "./chat.repo";
 
 // Listing data access (03-01 browse + 03-03 ranked search feeds, DISC-02/03/04/05;
 // 03-05 detail + mine reads, LIST-04; 04-01 status widening + sweep flips,
@@ -18,6 +19,9 @@ import { prisma } from "../lib/prisma";
 // non-AVAILABLE rows (RESERVED/SOLD/ARCHIVED reachable via direct link) with the REAL
 // status, and the mine read stamps each card with the current status so the seller grid
 // can offer transitions. Tombstoned rows never surface through ANY read (T-03-07).
+// Phase 5 (05-01, Research A5): the detail payload additionally carries the viewer's
+// chat-room pointer (viewerRoomId — the buyer's existing room for this listing, else
+// null); feed/search/mine projections stay untouched (the additive detail widening).
 // - Keyset tuples always end in the unique id — ((hostelMatch,) createdAt, id) for
 //   browse, (ts_rank, id) for search — row-value comparison cannot merge, skip, or
 //   duplicate rows at the boundary (DISC-04); every component is immutable per row, so
@@ -337,7 +341,9 @@ function toCard(row: CardRow): ListingCard {
  * (sellerId, createdAt desc — see the schema's @@index comment): up to 6 OTHER AVAILABLE
  * listings by the same seller in recency order — the strip stays AVAILABLE-only (D-05),
  * never widens with the detail. findFirst, not findUnique — slug uniqueness is the
- * partial SQL index Prisma cannot see (foundation.db.test precedent).
+ * partial SQL index Prisma cannot see (foundation.db.test precedent). The 05-01 A5
+ * widening appends viewerRoomId (the buyer-viewer's existing chat room for this
+ * listing, else null) — additive, consumed by the Phase 5 detail CTA.
  */
 export async function getListingBySlug(
   slug: string,
@@ -353,6 +359,11 @@ export async function getListingBySlug(
   if (!listing) {
     throw new AppError(404, "NOT_FOUND", "Listing not found.");
   }
+  // A5 (05-01): the viewer's existing room for this listing when they are the buyer —
+  // one indexed lookup; anonymous/roomless viewers and sellers get null.
+  const viewerRoomId = viewerId
+    ? ((await findViewerRoomForListing(listing.id, viewerId))?.id ?? null)
+    : null;
   const moreRows = await prisma.listing.findMany({
     where: {
       sellerId: listing.sellerId,
@@ -382,9 +393,7 @@ export async function getListingBySlug(
     isOwner: listing.sellerId === viewerId,
     updatedAt: listing.updatedAt.toISOString(),
     moreFromSeller: moreRows.map((row) => toCard(row)),
-    // Phase 5 A5 field — the real viewer-room lookup (chatRepo.findViewerRoomForListing)
-    // wires in 05-01 Task 3; null keeps the additive contract satisfied until then.
-    viewerRoomId: null,
+    viewerRoomId,
   };
 }
 

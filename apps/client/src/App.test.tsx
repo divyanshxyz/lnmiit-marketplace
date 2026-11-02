@@ -200,6 +200,7 @@ describe("App", () => {
       isOwner: false,
       updatedAt: "2026-10-30T10:00:00.000Z",
       moreFromSeller: [],
+      viewerRoomId: null, // 05-01 A5 additive detail field — this fixture's viewer holds no room
     };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
