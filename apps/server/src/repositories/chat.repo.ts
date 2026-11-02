@@ -63,6 +63,9 @@ export function findRoomById(roomId: string) {
       id: true,
       buyerId: true,
       sellerId: true,
+      // The room's own listingId — the denormalized Offer.listingId input for 05-02's
+      // makeOffer (the Offer row is keyed to the listing, not just the room).
+      listingId: true,
       listing: { select: listingSummarySelect },
       buyer: { select: participantSelect },
       seller: { select: participantSelect },

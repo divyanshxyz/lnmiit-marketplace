@@ -29,6 +29,7 @@ vi.mock("../../api/middleware/rateLimit", () => ({
   limitUploadSign: vi.fn().mockResolvedValue(undefined),
   limitRelist: vi.fn().mockResolvedValue(undefined),
   limitChatMessage: vi.fn().mockResolvedValue(undefined),
+  limitOffer: vi.fn().mockResolvedValue(undefined),
 }));
 
 const app = createApp();

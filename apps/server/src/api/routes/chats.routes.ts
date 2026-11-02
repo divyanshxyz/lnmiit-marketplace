@@ -7,6 +7,8 @@ import {
   createRoomInputSchema,
   messageSchema,
   messagesPageSchema,
+  offerAmountSchema,
+  offerMessageSchema,
   postMessageInputSchema,
   roomCreatedResponseSchema,
   type ChatCursor,
@@ -14,6 +16,7 @@ import {
 import { requireAuth } from "../middleware/requireAuth";
 import { validate } from "../middleware/validate";
 import * as chatService from "../../services/chat.service";
+import * as offerService from "../../services/offer.service";
 
 // Chats routes (CHAT-01/02, 05-01): the member-only bargaining data plane. EVERY route
 // carries requireAuth — rooms are private to their two participants, and identity is
@@ -31,6 +34,15 @@ export const chatsRouter = Router();
 // body — a literal { ok: true }, parsed before sending (the 03-05 DELETE-ack shape;
 // declared locally for the same declare-locally reason as the favorites ack).
 const seenAckSchema = z.object({ ok: z.literal(true) });
+
+// CHAT-03 offer input (05-02): the amount is the ONLY user-writable offer field, and
+// its bounds live in the shared offerAmountSchema (the shared package stays SOLE owner
+// of the paise bounds — ₹1 min, int4 ceiling). Declared locally per the same
+// declare-locally reason as the acks (the shared barrel is untouched by 05-02); the
+// shared offerMessageSchema remains the response contract. The accept/decline ack is
+// the seen-ack shape.
+const makeOfferInputSchema = z.object({ amount: offerAmountSchema });
+const offerAckSchema = z.object({ ok: z.literal(true) });
 
 // CHAT-01/D-10: create-or-return the buyer's ONE room per (listing, buyer) — a second
 // POST returns the SAME room id; the seller's own listing answers 409 CONFLICT, and a
@@ -116,3 +128,53 @@ chatsRouter.post("/:roomId/seen", requireAuth(), async (req, res) => {
   await chatService.markSeen(req.user!.id, String(req.params.roomId));
   res.status(200).json(seenAckSchema.parse({ ok: true }));
 });
+
+// CHAT-03 offer routes (05-02). The service owns every gate (membership 404 parity,
+// the D-04 AVAILABLE 409, the T-05-06 offer cap, the D-07 supersede/P2002 net, and the
+// accept/decline WHERE-keyed conflicts) — the route validates the amount edge, parses
+// the response through the shared contract, and stays try/catch-free.
+chatsRouter.post(
+  "/:roomId/offers",
+  requireAuth(),
+  validate(makeOfferInputSchema, "body"),
+  async (req, res) => {
+    const data = req.validated!.body as { amount: number };
+    res
+      .status(201)
+      .json(
+        offerMessageSchema.parse(
+          await offerService.makeOffer(
+            req.user!.id,
+            String(req.params.roomId),
+            data.amount,
+          ),
+        ),
+      );
+  },
+);
+
+chatsRouter.post(
+  "/:roomId/offers/:offerId/accept",
+  requireAuth(),
+  async (req, res) => {
+    await offerService.acceptOffer(
+      req.user!.id,
+      String(req.params.roomId),
+      String(req.params.offerId),
+    );
+    res.status(200).json(offerAckSchema.parse({ ok: true }));
+  },
+);
+
+chatsRouter.post(
+  "/:roomId/offers/:offerId/decline",
+  requireAuth(),
+  async (req, res) => {
+    await offerService.declineOffer(
+      req.user!.id,
+      String(req.params.roomId),
+      String(req.params.offerId),
+    );
+    res.status(200).json(offerAckSchema.parse({ ok: true }));
+  },
+);

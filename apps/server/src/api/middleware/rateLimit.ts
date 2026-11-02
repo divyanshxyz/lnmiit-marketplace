@@ -77,11 +77,32 @@ const perUserChatMessage = new Ratelimit({
   prefix: "rl:chat:msg",
 });
 
+// --- Phase 5 (05-02, CHAT-03/T-05-06): per-user offer cap. Same REST seam as every
+// window above (~1 command per offer call, no probes) — a fixed 1-hour window keyed on
+// userId bounds offer spam (Research A3), env-tunable per the cap-tunables precedent.
+// The SERVICE calls limitOffer before the write (the call-site rule) — never the route.
+const OFFER_CAP_MESSAGE =
+  "You're sending offers too quickly. Try again in a moment."; // UI-SPEC offer-429 copy
+
+const perUserOffer = new Ratelimit({
+  redis: redisRest,
+  limiter: Ratelimit.fixedWindow(env.OFFER_CAP, "1 h"),
+  prefix: "rl:chat:offer",
+});
+
 /** Throws 429 RATE_LIMITED when the per-user chat message cap is exhausted (T-05-02). */
 export async function limitChatMessage(userId: string): Promise<void> {
   const { success } = await perUserChatMessage.limit(userId);
   if (!success) {
     throw new AppError(429, "RATE_LIMITED", CHAT_MSG_CAP_MESSAGE);
+  }
+}
+
+/** Throws 429 RATE_LIMITED when the per-user hourly offer cap is exhausted (T-05-06). */
+export async function limitOffer(userId: string): Promise<void> {
+  const { success } = await perUserOffer.limit(userId);
+  if (!success) {
+    throw new AppError(429, "RATE_LIMITED", OFFER_CAP_MESSAGE);
   }
 }
 
