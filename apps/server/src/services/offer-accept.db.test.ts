@@ -186,7 +186,11 @@ describe("supersede race on one room (D-07 partial unique index)", () => {
       offerService.makeOffer(sellerId!, supRoom!.id, 620_000),
     ]);
     const fulfilled = results.filter(
-      (r): r is PromiseFulfilledResult<unknown> => r.status === "fulfilled",
+      (
+        r,
+      ): r is PromiseFulfilledResult<
+        Awaited<ReturnType<typeof offerService.makeOffer>>
+      > => r.status === "fulfilled",
     );
     const rejected = results.filter(
       (r): r is PromiseRejectedResult => r.status === "rejected",
