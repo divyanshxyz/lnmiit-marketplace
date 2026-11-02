@@ -12,6 +12,7 @@ import { prisma } from "../lib/prisma";
 import * as chatRepo from "../repositories/chat.repo";
 import { emitToRoom } from "../sockets/emitter";
 import { conflictMessage } from "./listing.service";
+import { maybeNotifyOffline } from "./chat.service";
 
 // Offer service (CHAT-03, 05-02): the structured-offer engine over the 05-01 chat data
 // plane. IDENTITY + 404 PARITY (T-05-01): every call is keyed on the route's req.user.id
@@ -104,17 +105,23 @@ export async function makeOffer(
       createdAt: Date;
     };
     message: { id: string; createdAt: Date };
+    counteredAuthorId: string | null;
   };
   try {
     created = await prisma.$transaction(async (tx) => {
       // (1) Advisory in-tx read: the current live offer's AUTHOR shapes the supersede
-      // label only (UI-SPEC E8) — never a correctness gate (the partial unique index is).
+      // label (UI-SPEC E8) — never a correctness gate (the partial unique index is).
+      // The same author identity selects the D-16 email variant below: superseding
+      // ANOTHER party's live offer is a counter, and that old author is the one party
+      // who must learn their number was answered.
       const live = await tx.offer.findFirst({
         where: { roomId, status: "PENDING" },
         select: { authorId: true },
       });
+      const counteredAuthorId =
+        live && live.authorId !== userId ? live.authorId : null;
       const supersedeStatus =
-        live && live.authorId !== userId ? "COUNTERED" : "SUPERSEDED";
+        counteredAuthorId !== null ? "COUNTERED" : "SUPERSEDED";
       await tx.offer.updateMany({
         where: { roomId, status: "PENDING" },
         data: { status: supersedeStatus },
@@ -144,7 +151,7 @@ export async function makeOffer(
         where: { id: roomId },
         data: { lastActivityAt: new Date() },
       });
-      return { offer, message };
+      return { offer, message, counteredAuthorId };
     });
   } catch (e) {
     if (!(
@@ -173,6 +180,34 @@ export async function makeOffer(
     },
   });
   emitToRoom(`chat:${roomId}`, "message:new", payload);
+  // D-16 (05-05): the other party learns the new number through the room's
+  // first-then-quiet state — the countered variant when we answered THEIR live offer
+  // (ONE email to the old author, never a received+countered duplicate pair), the
+  // received variant for a fresh offer or a superseded own re-offer. Sender identity
+  // resolves server-side with the generic "Student" fallback (D-15).
+  const senderName =
+    (room.buyerId === userId
+      ? room.buyer.displayName
+      : room.seller.displayName) ?? "Student";
+  if (created.counteredAuthorId !== null) {
+    await maybeNotifyOffline(roomId, created.counteredAuthorId, {
+      kind: "chat-offer-resolved",
+      outcome: "countered",
+      senderName,
+      amount: created.offer.amount,
+      listingTitle: room.listing.title,
+      roomId,
+    });
+  } else {
+    const recipientId = room.buyerId === userId ? room.sellerId : room.buyerId;
+    await maybeNotifyOffline(roomId, recipientId, {
+      kind: "chat-offer",
+      senderName,
+      amount: created.offer.amount,
+      listingTitle: room.listing.title,
+      roomId,
+    });
+  }
   return payload;
 }
 
@@ -199,106 +234,136 @@ export async function acceptOffer(
 ): Promise<{ ok: true }> {
   await requireRoomMember(userId, roomId);
 
-  const createdNotes: { id: string; roomId: string; createdAt: Date }[] =
-    await prisma.$transaction(async (tx) => {
-      // (1) Advisory in-tx reads — labels and error copy only.
-      const room = await tx.chatRoom.findUnique({
-        where: { id: roomId },
-        select: { buyerId: true, sellerId: true, listingId: true },
-      });
-      if (!room || (room.buyerId !== userId && room.sellerId !== userId)) {
-        throw new AppError(404, "NOT_FOUND", NOT_FOUND_MESSAGE);
-      }
-      const offer = await tx.offer.findUnique({
-        where: { id: offerId },
-        select: {
-          id: true,
-          roomId: true,
-          status: true,
-          authorId: true,
-          listingId: true,
-        },
-      });
-      if (!offer || offer.roomId !== roomId) {
-        throw new AppError(409, "CONFLICT", RACE_CONFLICT_MESSAGE);
-      }
-      // (2) The offer resolution — the WHERE IS the gate (T-05-04): recipient-only
-      // (authorId not-accepter) + still-live (status PENDING). Covers double-accept,
-      // self-accept, and already-resolved as one 0-row conflict.
-      const accepted = await tx.offer.updateMany({
-        where: {
-          id: offerId,
-          roomId,
-          status: "PENDING",
-          authorId: { not: userId },
-        },
-        data: { status: "ACCEPTED" },
-      });
-      if (accepted.count === 0) {
-        throw new AppError(409, "CONFLICT", RACE_CONFLICT_MESSAGE);
-      }
-      // (3) The D-01 edge — acceptance commits the seller to the deal (RESERVED,
-      // statusChangedAt stamped); the WHERE carries sellerId + AVAILABLE + not-tombstoned
-      // so a racing transition/sweep loses as 0 rows → re-read → 409 naming the CURRENT
-      // status, and the whole transaction (including step 2) rolls back.
-      const moved = await tx.listing.updateMany({
-        where: {
-          id: offer.listingId,
-          sellerId: room.sellerId,
-          status: "AVAILABLE",
-          deletedAt: null,
-        },
-        data: { status: "RESERVED", statusChangedAt: new Date() },
-      });
-      if (moved.count === 0) {
-        const now_ = await tx.listing.findUnique({
-          where: { id: offer.listingId },
-          select: { status: true },
-        });
-        throw new AppError(
-          409,
-          "CONFLICT",
-          conflictMessage(now_?.status ?? "unavailable"),
-        );
-      }
-      // (4) D-02: every OTHER pending offer on the listing closes in the same breath.
-      await tx.offer.updateMany({
-        where: {
-          listingId: offer.listingId,
-          status: "PENDING",
-          id: { not: offerId },
-        },
-        data: { status: "DECLINED" },
-      });
-      // (5) D-03: a sender-less system note in every OTHER open room on the listing.
-      // Per-room create (not createMany) so each committed row's id rides its
-      // post-commit message:new payload.
-      const otherRooms = await tx.chatRoom.findMany({
-        where: { listingId: offer.listingId, id: { not: roomId } },
-        select: { id: true },
-      });
-      const notes: { id: string; roomId: string; createdAt: Date }[] = [];
-      for (const other of otherRooms) {
-        const note = await tx.message.create({
-          data: {
-            roomId: other.id,
-            senderId: null,
-            kind: "SYSTEM",
-            body: SYSTEM_NOTE_RESERVED,
-          },
-        });
-        await tx.chatRoom.update({
-          where: { id: other.id },
-          data: { lastActivityAt: new Date() },
-        });
-        notes.push({
-          id: note.id,
-          roomId: note.roomId,
-          createdAt: note.createdAt,
-        });
-      }
-      return notes;
+  const resolved: {
+    notes: { id: string; roomId: string; createdAt: Date }[];
+    autoDeclined: { roomId: string; authorId: string; amount: number }[];
+    offerAuthorId: string;
+    offerAmount: number;
+    listingTitle: string;
+  } = await prisma.$transaction(async (tx) => {
+    // (1) Advisory in-tx reads — labels and error copy only (the listing title and the
+    // offer amount feed the D-16 resolution emails after commit).
+    const room = await tx.chatRoom.findUnique({
+      where: { id: roomId },
+      select: {
+        buyerId: true,
+        sellerId: true,
+        listingId: true,
+        listing: { select: { title: true } },
+      },
     });
+    if (!room || (room.buyerId !== userId && room.sellerId !== userId)) {
+      throw new AppError(404, "NOT_FOUND", NOT_FOUND_MESSAGE);
+    }
+    const offer = await tx.offer.findUnique({
+      where: { id: offerId },
+      select: {
+        id: true,
+        roomId: true,
+        status: true,
+        authorId: true,
+        listingId: true,
+        amount: true,
+      },
+    });
+    if (!offer || offer.roomId !== roomId) {
+      throw new AppError(409, "CONFLICT", RACE_CONFLICT_MESSAGE);
+    }
+    // (2) The offer resolution — the WHERE IS the gate (T-05-04): recipient-only
+    // (authorId not-accepter) + still-live (status PENDING). Covers double-accept,
+    // self-accept, and already-resolved as one 0-row conflict.
+    const accepted = await tx.offer.updateMany({
+      where: {
+        id: offerId,
+        roomId,
+        status: "PENDING",
+        authorId: { not: userId },
+      },
+      data: { status: "ACCEPTED" },
+    });
+    if (accepted.count === 0) {
+      throw new AppError(409, "CONFLICT", RACE_CONFLICT_MESSAGE);
+    }
+    // (3) The D-01 edge — acceptance commits the seller to the deal (RESERVED,
+    // statusChangedAt stamped); the WHERE carries sellerId + AVAILABLE + not-tombstoned
+    // so a racing transition/sweep loses as 0 rows → re-read → 409 naming the CURRENT
+    // status, and the whole transaction (including step 2) rolls back.
+    const moved = await tx.listing.updateMany({
+      where: {
+        id: offer.listingId,
+        sellerId: room.sellerId,
+        status: "AVAILABLE",
+        deletedAt: null,
+      },
+      data: { status: "RESERVED", statusChangedAt: new Date() },
+    });
+    if (moved.count === 0) {
+      const now_ = await tx.listing.findUnique({
+        where: { id: offer.listingId },
+        select: { status: true },
+      });
+      throw new AppError(
+        409,
+        "CONFLICT",
+        conflictMessage(now_?.status ?? "unavailable"),
+      );
+    }
+    // (4) D-02: every OTHER pending offer on the listing closes in the same breath.
+    // The competing authors are read BEFORE the decline so each one's OWN room can
+    // ride its own first-then-quiet state after commit (advisory read — the
+    // updateMany WHERE below stays the correctness gate; an offer created inside the
+    // race window is declined but not emailed).
+    const autoDeclined = await tx.offer.findMany({
+      where: {
+        listingId: offer.listingId,
+        status: "PENDING",
+        id: { not: offerId },
+      },
+      select: { roomId: true, authorId: true, amount: true },
+    });
+    await tx.offer.updateMany({
+      where: {
+        listingId: offer.listingId,
+        status: "PENDING",
+        id: { not: offerId },
+      },
+      data: { status: "DECLINED" },
+    });
+    // (5) D-03: a sender-less system note in every OTHER open room on the listing.
+    // Per-room create (not createMany) so each committed row's id rides its
+    // post-commit message:new payload.
+    const otherRooms = await tx.chatRoom.findMany({
+      where: { listingId: offer.listingId, id: { not: roomId } },
+      select: { id: true },
+    });
+    const notes: { id: string; roomId: string; createdAt: Date }[] = [];
+    for (const other of otherRooms) {
+      const note = await tx.message.create({
+        data: {
+          roomId: other.id,
+          senderId: null,
+          kind: "SYSTEM",
+          body: SYSTEM_NOTE_RESERVED,
+        },
+      });
+      await tx.chatRoom.update({
+        where: { id: other.id },
+        data: { lastActivityAt: new Date() },
+      });
+      notes.push({
+        id: note.id,
+        roomId: note.roomId,
+        createdAt: note.createdAt,
+      });
+    }
+    return {
+      notes,
+      autoDeclined,
+      offerAuthorId: offer.authorId,
+      offerAmount: offer.amount,
+      listingTitle: room.listing.title,
+    };
+  });
 
   // AFTER commit (Pitfall 5): the accepting room re-syncs; each touched room gets the
   // committed note (validated through the shared union) plus a refresh invalidation.
@@ -306,7 +371,7 @@ export async function acceptOffer(
     roomId,
     reason: "offer-resolved",
   });
-  for (const note of createdNotes) {
+  for (const note of resolved.notes) {
     const notePayload = systemMessageSchema.parse({
       id: note.id,
       roomId: note.roomId,
@@ -320,6 +385,35 @@ export async function acceptOffer(
     emitToRoom(`chat:${note.roomId}`, "chat:refresh", {
       roomId: note.roomId,
       reason: "offer-resolved",
+    });
+  }
+  // D-16 (05-05): resolution emails ride the SAME first-then-quiet plumbing as chat
+  // messages — accepted to the offer's author, declined to every auto-declined buyer
+  // (D-02) through their OWN room's state. Identities resolve server-side with the
+  // generic "Student" fallback (D-15); the accepter is never emailed about their own
+  // action (their auto-declined counter learns nothing new from themselves).
+  const accepter = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { displayName: true },
+  });
+  const accepterName = accepter?.displayName ?? "Student";
+  await maybeNotifyOffline(roomId, resolved.offerAuthorId, {
+    kind: "chat-offer-resolved",
+    outcome: "accepted",
+    senderName: accepterName,
+    amount: resolved.offerAmount,
+    listingTitle: resolved.listingTitle,
+    roomId,
+  });
+  for (const declined of resolved.autoDeclined) {
+    if (declined.authorId === userId) continue;
+    await maybeNotifyOffline(declined.roomId, declined.authorId, {
+      kind: "chat-offer-resolved",
+      outcome: "declined",
+      senderName: accepterName,
+      amount: declined.amount,
+      listingTitle: resolved.listingTitle,
+      roomId: declined.roomId,
     });
   }
   return { ok: true };
@@ -338,7 +432,16 @@ export async function declineOffer(
   roomId: string,
   offerId: string,
 ): Promise<{ ok: true }> {
-  await requireRoomMember(userId, roomId);
+  const room = await requireRoomMember(userId, roomId);
+  // The author/amount read is advisory (the offer row is immutable outside status) —
+  // the updateMany below stays the gate; a missing offer 409s exactly as count 0 did.
+  const offer = await prisma.offer.findUnique({
+    where: { id: offerId },
+    select: { authorId: true, amount: true },
+  });
+  if (!offer) {
+    throw new AppError(409, "CONFLICT", RACE_CONFLICT_MESSAGE);
+  }
   const declined = await prisma.offer.updateMany({
     where: {
       id: offerId,
@@ -354,6 +457,20 @@ export async function declineOffer(
   emitToRoom(`chat:${roomId}`, "chat:refresh", {
     roomId,
     reason: "offer-resolved",
+  });
+  // D-16 (05-05): the author learns the offer died — through the room's first-then-
+  // quiet state, server-resolved identity (D-15), strictly after the gate + emit.
+  const decliner = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { displayName: true },
+  });
+  await maybeNotifyOffline(roomId, offer.authorId, {
+    kind: "chat-offer-resolved",
+    outcome: "declined",
+    senderName: decliner?.displayName ?? "Student",
+    amount: offer.amount,
+    listingTitle: room.listing.title,
+    roomId,
   });
   return { ok: true };
 }

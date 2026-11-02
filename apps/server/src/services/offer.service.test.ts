@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { ZodError } from "zod";
 import {
   SYSTEM_NOTE_RESERVED,
@@ -8,7 +16,18 @@ import {
 import { AppError } from "../api/middleware/appError";
 import { limitOffer } from "../api/middleware/rateLimit";
 import { prisma } from "../lib/prisma";
+import * as presence from "../sockets/presence";
+import type { MailJob } from "../workers/mail.types";
+import { mailQueue } from "../workers/queues";
 import * as offerService from "./offer.service";
+
+// The producer seam is stubbed (the 02-03 isolation contract): the 05-05 D-16 hooks
+// fan offer events out through the shared "mail" queue, whose real instance belongs
+// to mail.worker.test.ts — a live worker there consumes every pending job. Template
+// rendering is THAT suite's byte-tested proof; THIS suite asserts the hook wiring.
+vi.mock("../workers/queues", () => ({
+  mailQueue: { add: vi.fn().mockResolvedValue(undefined) },
+}));
 
 // The offer service suite (CHAT-03, 05-02) — the executable spec of the offer engine
 // against the REAL Neon dev branch: the D-07 supersede semantics (SUPERSEDED vs
@@ -107,6 +126,19 @@ let listingI: ListingRow;
 let roomI: RoomRow; // buyer3 — decline (recipient-only, recoverable)
 let listingJ: ListingRow;
 let roomJ: RoomRow; // buyer2 — the ₹1 boundary amount
+// D-16 fixtures (05-05): fresh rooms with clean suppression columns — the notify hooks
+// of the suites above stamp their own rooms, and first-then-quiet is per-room state.
+let listingK: ListingRow;
+let roomK: RoomRow; // buyer3 — received
+let listingL: ListingRow;
+let roomL: RoomRow; // buyer1 — countered (seller answers buyer1's live offer)
+let listingM: ListingRow;
+let roomM1: RoomRow; // buyer1 — the accepted room
+let roomM2: RoomRow; // buyer2 — the auto-declined room
+let listingN: ListingRow;
+let roomN: RoomRow; // buyer1 — the D-14 online skip
+let listingO: ListingRow;
+let roomO: RoomRow; // buyer2 — declined (recipient decline)
 
 beforeAll(async () => {
   const users = await Promise.all(
@@ -132,6 +164,11 @@ beforeAll(async () => {
   listingH = await createListing("h");
   listingI = await createListing("i");
   listingJ = await createListing("j");
+  listingK = await createListing("k");
+  listingL = await createListing("l");
+  listingM = await createListing("m");
+  listingN = await createListing("n");
+  listingO = await createListing("o");
   roomA = await createRoom(listingA.id, buyer1Id!);
   roomB = await createRoom(listingB.id, buyer2Id!);
   roomC = await createRoom(listingC.id, buyer3Id!);
@@ -144,6 +181,12 @@ beforeAll(async () => {
   roomH = await createRoom(listingH.id, buyer1Id!);
   roomI = await createRoom(listingI.id, buyer3Id!);
   roomJ = await createRoom(listingJ.id, buyer2Id!);
+  roomK = await createRoom(listingK.id, buyer3Id!);
+  roomL = await createRoom(listingL.id, buyer1Id!);
+  roomM1 = await createRoom(listingM.id, buyer1Id!);
+  roomM2 = await createRoom(listingM.id, buyer2Id!);
+  roomN = await createRoom(listingN.id, buyer1Id!);
+  roomO = await createRoom(listingO.id, buyer2Id!);
 });
 
 afterAll(async () => {
@@ -433,5 +476,130 @@ describe("CHAT-03 the offer spam cap (real fixed window, unique fixture key)", (
     expect((error as AppError).message).toBe(
       "You're sending offers too quickly. Try again in a moment.",
     );
+  });
+});
+
+describe("D-16 — offer-event offline notifications (05-05)", () => {
+  /** The chat-offer-resolved variant of a recorded mail job. */
+  type ResolvedJob = Extract<MailJob, { kind: "chat-offer-resolved" }>;
+  const isResolved = (job: MailJob): job is ResolvedJob =>
+    job.kind === "chat-offer-resolved";
+
+  beforeEach(() => {
+    presence.resetForTests(); // every case starts with every participant offline
+    vi.mocked(mailQueue.add).mockClear();
+  });
+
+  it("offline seller + buyer offer → exactly one chat-offer add with the DB email and the Student fallback", async () => {
+    const payload = offerMessageSchema.parse(
+      await offerService.makeOffer(buyer3Id!, roomK!.id, 460_000),
+    );
+    expect(payload.kind).toBe("OFFER");
+    expect(mailQueue.add).toHaveBeenCalledTimes(1);
+    const [name, job] = vi.mocked(mailQueue.add).mock.calls[0]!;
+    expect(name).toBe("chat");
+    // Envelope hygiene (T-05-14): the address is the recipient's User row email;
+    // sender identity is the generic Student (buyer3 has no displayName, D-15).
+    expect(job).toEqual({
+      kind: "chat-offer",
+      to: sellerEmail,
+      senderName: "Student",
+      amount: 460_000,
+      listingTitle: "Offer k listing",
+      roomId: roomK!.id,
+    });
+    const room = await prisma.chatRoom.findUnique({
+      where: { id: roomK!.id },
+      select: { sellerNotifiedAt: true, buyerNotifiedAt: true },
+    });
+    expect(room!.sellerNotifiedAt).not.toBeNull();
+    expect(room!.buyerNotifiedAt).toBeNull();
+  });
+
+  it("seller counters an offline buyer → ONE countered add, never a received+countered pair", async () => {
+    await offerService.makeOffer(buyer1Id!, roomL!.id, 450_000); // received → seller
+    await offerService.makeOffer(sellerId!, roomL!.id, 420_000); // answered buyer1's live offer
+
+    const calls = vi.mocked(mailQueue.add).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]![1]).toMatchObject({
+      kind: "chat-offer",
+      to: sellerEmail,
+      amount: 450_000,
+    });
+    expect(calls[1]![1]).toMatchObject({
+      kind: "chat-offer-resolved",
+      outcome: "countered",
+      to: buyer1Email,
+      amount: 420_000, // the NEW offer's amount (D-16)
+      roomId: roomL!.id,
+    });
+    // The single-email rule: buyer1 received NO received-variant duplicate.
+    expect(calls.filter(([, job]) => job.to === buyer1Email)).toHaveLength(1);
+  });
+
+  it("accept emails the winner AND each auto-declined buyer through their own room's state", async () => {
+    const winnerOffer = offerMessageSchema.parse(
+      await offerService.makeOffer(buyer1Id!, roomM1!.id, 470_000),
+    );
+    const loserOffer = offerMessageSchema.parse(
+      await offerService.makeOffer(buyer2Id!, roomM2!.id, 480_000),
+    );
+    await expect(
+      offerService.acceptOffer(sellerId!, roomM1!.id, winnerOffer.offer.id),
+    ).resolves.toEqual({ ok: true });
+
+    const jobs = vi.mocked(mailQueue.add).mock.calls.map(([, job]) => job);
+    const accepted = jobs
+      .filter(isResolved)
+      .find((job) => job.outcome === "accepted");
+    expect(accepted).toMatchObject({
+      to: buyer1Email,
+      amount: 470_000,
+      roomId: roomM1!.id,
+    });
+    const declined = jobs
+      .filter(isResolved)
+      .find((job) => job.outcome === "declined");
+    // The D-02 auto-decline rides the LOSER's own room and the LOSER's own amount.
+    expect(declined).toMatchObject({
+      to: buyer2Email,
+      amount: 480_000,
+      roomId: roomM2!.id,
+    });
+    expect(loserOffer.kind).toBe("OFFER");
+  });
+
+  it("online recipients are skipped (D-14) — no add, no stamp", async () => {
+    presence.addSocket(sellerId!, "test-socket"); // the seller HAS a live socket
+
+    await offerService.makeOffer(buyer1Id!, roomN!.id, 455_000);
+    expect(mailQueue.add).not.toHaveBeenCalled();
+    const room = await prisma.chatRoom.findUnique({
+      where: { id: roomN!.id },
+      select: { sellerNotifiedAt: true },
+    });
+    expect(room!.sellerNotifiedAt).toBeNull();
+
+    presence.removeSocket(sellerId!, "test-socket");
+  });
+
+  it("a declined offer emails its author with the decliner's identity and the offer's own amount", async () => {
+    const offer = offerMessageSchema.parse(
+      await offerService.makeOffer(buyer2Id!, roomO!.id, 465_000),
+    );
+    await expect(
+      offerService.declineOffer(sellerId!, roomO!.id, offer.offer.id),
+    ).resolves.toEqual({ ok: true });
+
+    const jobs = vi.mocked(mailQueue.add).mock.calls.map(([, job]) => job);
+    // makeOffer's received email + declineOffer's declined email — one resolved job.
+    expect(jobs.filter(isResolved)).toHaveLength(1);
+    expect(jobs.find(isResolved)).toMatchObject({
+      outcome: "declined",
+      to: buyer2Email,
+      amount: 465_000,
+      roomId: roomO!.id,
+    });
   });
 });
