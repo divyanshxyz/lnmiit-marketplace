@@ -8,6 +8,25 @@ import { App } from "./App";
 import { EMPTY_LISTING_FIELDS, useListingDraft } from "./stores/listingDraft";
 import { useSession } from "./stores/session";
 
+// Socket seam stub (05-06): the bridge lives at the App root, so every App
+// render would otherwise dial a real socket.io handshake from jsdom (XHR to
+// localhost) and its connect_error recovery would consult the stubbed fetch —
+// flipping test sessions anonymous mid-assertion. These App tests assert chrome
+// and routing, not the socket, so the module is mocked inert at the seam (the
+// room suite drives the REAL bridge through a socket.io-client transport mock
+// instead — ChatRoomPage.test.tsx).
+vi.mock("./lib/socket", () => ({
+  socket: {
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn(),
+  },
+  initSocketBridge: vi.fn(() => () => {}),
+  useSocketConnected: vi.fn(() => true),
+}));
+
 // Render smoke (SC3 client side) + the 02-05 Task 3 chrome behavior: server-render
 // the loading splash, and prove the header's "Log out" (AUTH-03: from any page, no
 // confirmation) calls the logout endpoint and lands anonymous on the request screen.
@@ -60,7 +79,14 @@ afterEach(() => {
 
 describe("App", () => {
   it("renders the boot splash and resolves @lnm/shared imports", () => {
-    const html = renderToString(<App />);
+    // The socket bridge (05-06) reads the QueryClient at the root, so the
+    // splash render now carries a provider — the assertion is unchanged
+    // (the splash covers everything; nothing else mounts).
+    const html = renderToString(
+      <QueryClientProvider client={new QueryClient()}>
+        <App />
+      </QueryClientProvider>,
+    );
     expect(html).toContain('data-slot="skeleton"');
   });
 

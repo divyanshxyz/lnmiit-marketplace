@@ -6,9 +6,17 @@ import {
   roomCreatedResponseSchema,
   type ChatRoomDetail,
   type ChatRoomSummary,
+  type Message,
   type MessagesPage,
 } from "@lnm/shared";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  type InfiniteData,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useSession } from "../stores/session";
@@ -189,7 +197,10 @@ export function usePostMessage(roomId: string) {
         body: JSON.stringify({ body }),
       });
       if (!res.ok) {
-        throw new Error(
+        // The status rides the error so the composer can branch the 429
+        // rate-limit alert from other failures (E6's two failure mounts).
+        throw new ChatApiError(
+          res.status,
           parseApiError(res.status, await res.text())?.message ??
             NETWORK_ERROR_COPY,
         );
@@ -197,4 +208,147 @@ export function usePostMessage(roomId: string) {
       return messageSchema.parse(await res.json());
     },
   });
+}
+
+// --- Cache helpers shared by the socket bridge and the composer (05-06) ----------
+// The bridge (lib/socket.ts) appends validated fan-out rows and writes presence;
+// the send lifecycle owns the optimistic outgoing slice. All writes go through
+// these helpers so the cache shapes stay in ONE place. Identity segment rides the
+// keys like every other chat query (04-review M-02 scoping).
+
+/** The identity-scoped messages cache key (the useChatMessages shape). */
+type MessagesKey = ["chats", "messages", string | null, string];
+
+/** One optimistic send pending its REST ack: rendered opacity-60 with no
+ * timestamp while "sending"; full-opacity with the destructive retry ring and
+ * "Not sent. Tap to retry." once "failed" (E6). */
+export interface OutgoingMessage {
+  tempId: string;
+  body: string;
+  status: "sending" | "failed";
+}
+
+type OutgoingKey = ["chats", "outgoing", string | null, string];
+
+/** The advisory presence map the bridge writes per room (["chats","presence",roomId]
+ * -> Record<userId, online>) — D-14 truth, rendered in-room only, no business
+ * decision consumes it client-side. */
+export type RoomPresence = Record<string, boolean>;
+
+type PresenceKey = ["chats", "presence", string];
+
+function messagesKey(roomId: string): MessagesKey {
+  return ["chats", "messages", useSession.getState().user?.id ?? null, roomId];
+}
+
+function outgoingKey(roomId: string): OutgoingKey {
+  return ["chats", "outgoing", useSession.getState().user?.id ?? null, roomId];
+}
+
+/**
+ * The validated fan-in (CHAT-02, T-05-15): append ONE schema-validated server
+ * message into the room's messages cache. Dedupes by server id across every
+ * page — the sender's REST ack and the socket echo carry the same row and
+ * exactly one append survives, whichever arrives first. A new row lands at the
+ * head of page 0 (the newest page, newest-first within) so the flattened
+ * newest-last render reads it last. A cache-less room (history still loading)
+ * gets a seeded single-page structure that the in-flight queryFn replaces.
+ */
+export function appendMessageToCache(
+  queryClient: QueryClient,
+  message: Message,
+): void {
+  const key = messagesKey(message.roomId);
+  queryClient.setQueryData<InfiniteData<MessagesPage>>(key, (prev) => {
+    if (!prev) {
+      return {
+        pages: [{ messages: [message], nextCursor: null }],
+        pageParams: [null],
+      };
+    }
+    const [newest, ...older] = prev.pages;
+    if (!newest) return prev;
+    if (
+      prev.pages.some((page) => page.messages.some((m) => m.id === message.id))
+    ) {
+      return prev; // dedupe by server id — ack vs echo, one row survives
+    }
+    return {
+      ...prev,
+      pages: [{ ...newest, messages: [message, ...newest.messages] }, ...older],
+    };
+  });
+  // Echo-before-ack: the sender's own echo can beat the HTTP response round
+  // trip. Drop the matching optimistic twin (any status — a persisted echo
+  // supersedes the entry) so the bubble never doubles for a frame.
+  const myId = useSession.getState().user?.id ?? null;
+  if (message.kind === "TEXT" && message.senderId === myId) {
+    const oKey = outgoingKey(message.roomId);
+    const outgoing = queryClient.getQueryData<OutgoingMessage[]>(oKey) ?? [];
+    const index = outgoing.findIndex((entry) => entry.body === message.body);
+    if (index >= 0) {
+      queryClient.setQueryData<OutgoingMessage[]>(
+        oKey satisfies QueryKey,
+        outgoing.filter((_, i) => i !== index),
+      );
+    }
+  }
+}
+
+/** Bridge write for presence:update (schema-validated upstream): advisory map upsert. */
+export function setRoomPresence(
+  queryClient: QueryClient,
+  roomId: string,
+  userId: string,
+  online: boolean,
+): void {
+  const key: PresenceKey = ["chats", "presence", roomId];
+  queryClient.setQueryData<RoomPresence>(key satisfies QueryKey, (prev) => ({
+    ...prev,
+    [userId]: online,
+  }));
+}
+
+/** Composer write: a new optimistic entry joins the outgoing slice (E6). */
+export function pushOutgoingMessage(
+  queryClient: QueryClient,
+  roomId: string,
+  entry: OutgoingMessage,
+): void {
+  const key = outgoingKey(roomId);
+  const prev = queryClient.getQueryData<OutgoingMessage[]>(key) ?? [];
+  queryClient.setQueryData<OutgoingMessage[]>(key satisfies QueryKey, [
+    ...prev,
+    entry,
+  ]);
+}
+
+/** Composer ack: the REST ack (or a superseding echo) retires the temp entry. */
+export function removeOutgoingMessage(
+  queryClient: QueryClient,
+  roomId: string,
+  tempId: string,
+): void {
+  const key = outgoingKey(roomId);
+  const prev = queryClient.getQueryData<OutgoingMessage[]>(key) ?? [];
+  queryClient.setQueryData<OutgoingMessage[]>(
+    key satisfies QueryKey,
+    prev.filter((entry) => entry.tempId !== tempId),
+  );
+}
+
+/** Composer failure: the entry stays mounted, flagged for the retry ring (E6). */
+export function markOutgoingFailed(
+  queryClient: QueryClient,
+  roomId: string,
+  tempId: string,
+): void {
+  const key = outgoingKey(roomId);
+  const prev = queryClient.getQueryData<OutgoingMessage[]>(key) ?? [];
+  queryClient.setQueryData<OutgoingMessage[]>(
+    key satisfies QueryKey,
+    prev.map((entry) =>
+      entry.tempId === tempId ? { ...entry, status: "failed" } : entry,
+    ),
+  );
 }

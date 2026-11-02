@@ -25,6 +25,35 @@ function refreshSession(): Promise<boolean> {
   }).then((res) => res.ok);
 }
 
+/**
+ * The socket bridge's auth-recovery seam (05-06): the SAME single-flight refresh
+ * (shared inflight promise) the 401 replay path uses — never a second refresh
+ * implementation. Outcome is tri-state because a socket connect_error is not
+ * always an auth failure: "ok" re-arms the manual reconnect; "ended" means the
+ * server answered the refresh twice with failure — the store is flipped
+ * anonymous here (the SessionEndedError path, which also drives the socket
+ * disconnect); "offline" is a thrown fetch (network down) — the session is NOT
+ * declared ended and socket.io's own transport reconnection keeps trying.
+ */
+export async function refreshSessionRecovery(): Promise<
+  "ok" | "ended" | "offline"
+> {
+  try {
+    inflightRefresh ??= refreshSession().finally(() => {
+      inflightRefresh = null;
+    });
+    const ok = await inflightRefresh;
+    // One race-retry after a failed refresh — the two-tab race resolves for the
+    // replay because the shared jar now holds the winner's cookie.
+    const recovered = ok ? true : await refreshSession();
+    if (recovered) return "ok";
+    useSession.getState().setAnonymous();
+    return "ended";
+  } catch {
+    return "offline";
+  }
+}
+
 export async function apiFetch(
   input: RequestInfo | URL,
   init?: RequestInit,

@@ -1,4 +1,5 @@
 import { healthResponseSchema, type HealthResponse } from "@lnm/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Heart, MessageCircle, Plus, Tags } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Route, Routes, useNavigate } from "react-router-dom";
@@ -13,6 +14,7 @@ import { ChatRoomPage } from "./chats/ChatRoomPage";
 import { ChatsHubPage } from "./chats/ChatsHubPage";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
+import { initSocketBridge } from "./lib/socket";
 import { FavoritesPage } from "./listings/FavoritesPage";
 import { FeedPage } from "./listings/FeedPage";
 import { ListingDetailPage } from "./listings/ListingDetailPage";
@@ -276,8 +278,16 @@ function HealthCard() {
 // (/listings/new, /listings/:slug/edit — 03-08; /my-listings — 03-06) keep the
 // (UX-only) RequireAuth guard — the server re-checks everything.
 export function App() {
+  const queryClient = useQueryClient();
   useSessionBootstrap();
   const status = useSession((s) => s.status);
+
+  // Socket bridge (05-06): the phase's single socket entry point, mounted ONCE
+  // at the root so every chat surface shares the live fan-out + presence
+  // connection (Phase 6 takedown notifications reuse the same emitter/server
+  // layer server-side). Session-driven lifecycle inside: authenticated ->
+  // connect, anonymous -> disconnect. The effect returns the bridge cleanup.
+  useEffect(() => initSocketBridge(queryClient), [queryClient]);
 
   // Boot gate: the splash covers EVERYTHING until the initial /me resolves —
   // never the logged-out UI, never a flash (UI-SPEC E1).
