@@ -64,6 +64,27 @@ const perUserRelist = new Ratelimit({
 const RELIST_CAP_MESSAGE =
   "You've reached today's relist limit. Try again tomorrow."; // UI-SPEC 429 copy — the D-03 relist gate
 
+// --- Phase 5 (05-01, CHAT-02/T-05-02): per-user chat message cap. Same REST seam as
+// every window above (~1 command per send call, no probes) — a fixed 5-minute window
+// keyed on userId bounds room spam (Research A3), env-tunable per the cap-tunables
+// precedent. The SERVICE calls limitChatMessage before the write (the call-site rule).
+const CHAT_MSG_CAP_MESSAGE =
+  "You're sending messages too quickly. Try again in a moment."; // UI-SPEC message-429 copy
+
+const perUserChatMessage = new Ratelimit({
+  redis: redisRest,
+  limiter: Ratelimit.fixedWindow(env.CHAT_MSG_CAP, "5 m"),
+  prefix: "rl:chat:msg",
+});
+
+/** Throws 429 RATE_LIMITED when the per-user chat message cap is exhausted (T-05-02). */
+export async function limitChatMessage(userId: string): Promise<void> {
+  const { success } = await perUserChatMessage.limit(userId);
+  if (!success) {
+    throw new AppError(429, "RATE_LIMITED", CHAT_MSG_CAP_MESSAGE);
+  }
+}
+
 /** Throws 429 RATE_LIMITED when the per-user daily posting cap is exhausted (D-07). */
 export async function limitListingCreate(userId: string): Promise<void> {
   const { success } = await perUserListingCreate.limit(userId);

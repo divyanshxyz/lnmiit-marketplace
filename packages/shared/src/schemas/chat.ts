@@ -235,7 +235,10 @@ export interface ClientToServerEvents {
 /** Server→client fan-out. `message:new` carries the message union; `chat:refresh` only invalidates. */
 export interface ServerToClientEvents {
   "message:new": (payload: Message) => void;
-  "chat:refresh": (payload: { roomId: string; reason: ChatRefreshReason }) => void;
+  "chat:refresh": (payload: {
+    roomId: string;
+    reason: ChatRefreshReason;
+  }) => void;
   "presence:update": (payload: {
     roomId: string;
     userId: string;

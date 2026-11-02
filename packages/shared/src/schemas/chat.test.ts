@@ -31,7 +31,11 @@ describe("offerAmountSchema — integer paise bounds (edge probe CHAT-03)", () =
 });
 
 describe("messageSchema — the kind-discriminated union", () => {
-  const base = { id: "m1", roomId: "r1", createdAt: "2026-11-02T00:00:00.000Z" };
+  const base = {
+    id: "m1",
+    roomId: "r1",
+    createdAt: "2026-11-02T00:00:00.000Z",
+  };
   const offer = {
     id: "o1",
     roomId: "r1",
@@ -145,12 +149,16 @@ describe("chatCursorSchema — the history keyset token", () => {
   it("rejects garbage tokens — never silently page 1", () => {
     expect(() => chatCursorSchema.parse("garbage")).toThrow();
     expect(() =>
-      chatCursorSchema.parse(Buffer.from(JSON.stringify({ nope: 1 })).toString("base64url")),
+      chatCursorSchema.parse(
+        Buffer.from(JSON.stringify({ nope: 1 })).toString("base64url"),
+      ),
     ).toThrow();
     // A shape-valid token with a non-timestamp boundary fails at the contract (WR-02 idiom).
     expect(() =>
       chatCursorSchema.parse(
-        Buffer.from(JSON.stringify({ c: "not-a-date", id: "x" })).toString("base64url"),
+        Buffer.from(JSON.stringify({ c: "not-a-date", id: "x" })).toString(
+          "base64url",
+        ),
       ),
     ).toThrow();
   });

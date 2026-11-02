@@ -55,8 +55,9 @@ const TRANSITIONS: Record<ListingStatus, ListingStatus[]> = {
   ARCHIVED: ["SOLD"],
 };
 
-/** The one conflict message shape — always names the listing's CURRENT status. */
-function conflictMessage(status: string): string {
+/** The one conflict message shape — always names the listing's CURRENT status. Exported
+ * so Phase 5's chat/offer gates (D-04) speak the identical 409 copy (05-01). */
+export function conflictMessage(status: string): string {
   return `That didn't go through — the listing is currently ${status.toLowerCase()}.`;
 }
 
