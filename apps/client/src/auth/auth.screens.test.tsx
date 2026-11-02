@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import {
   beforeAll,
   afterEach,
@@ -11,7 +11,7 @@ import {
   vi,
 } from "vitest";
 import { ProfileScreen } from "./ProfileScreen";
-import { RequireAuth } from "./RequireAuth";
+import { isSafeReturnPath, RequireAuth } from "./RequireAuth";
 import { RequestOtpScreen } from "./RequestOtpScreen";
 import { VerifyOtpScreen } from "./VerifyOtpScreen";
 import { apiFetch } from "../lib/apiFetch";
@@ -352,5 +352,168 @@ describe("session-ended recovery (E7)", () => {
     expect(
       screen.getByText("You have been signed out on all devices."),
     ).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 05-04 S9: the from-carry return path (D-15 email deep-link payoff). RequireAuth's
+// anonymous branch carries the requested path to /auth; the auth screens' success
+// handlers return there after sign-in — but only for VALIDATED same-origin paths
+// (T-05-10 open-redirect gate). Every existing flow leaves from unset and keeps
+// today's targets byte-identically.
+// ---------------------------------------------------------------------------
+
+/** Renders the carried router state as text so a redirect's payload is assertable. */
+function FromProbe({ fallback }: { fallback?: string }) {
+  const location = useLocation();
+  const from = (location.state as { from?: unknown } | null)?.from;
+  return (
+    <div>from={from === undefined ? (fallback ?? "none") : String(from)}</div>
+  );
+}
+
+describe("isSafeReturnPath (S9/T-05-10 open-redirect gate)", () => {
+  it("accepts same-origin absolute paths only", () => {
+    expect(isSafeReturnPath("/chats/room-1")).toBe(true);
+    expect(isSafeReturnPath("/")).toBe(true);
+    expect(isSafeReturnPath("/favorites?x=1")).toBe(true);
+    // Protocol-relative (//"host") — an off-origin redirect in disguise.
+    expect(isSafeReturnPath("//evil.com")).toBe(false);
+    // Absolute URLs never pass — never an off-origin bounce after sign-in.
+    expect(isSafeReturnPath("https://evil.com/x")).toBe(false);
+    expect(isSafeReturnPath("HTTP://evil.com")).toBe(false);
+    // A bare relative segment is not a root-anchored path.
+    expect(isSafeReturnPath("chats/room-1")).toBe(false);
+    // Non-strings fail closed.
+    expect(isSafeReturnPath(42)).toBe(false);
+    expect(isSafeReturnPath(null)).toBe(false);
+    expect(isSafeReturnPath(undefined)).toBe(false);
+    expect(isSafeReturnPath({ path: "/" })).toBe(false);
+  });
+});
+
+describe("RequireAuth from-carry (S9)", () => {
+  it("anonymous branch navigates to /auth carrying the requested path in state.from", () => {
+    useSession.setState({ status: "anonymous", user: null });
+    render(
+      <MemoryRouter initialEntries={["/chats/room-1"]}>
+        <Routes>
+          <Route
+            path="/chats/:roomId"
+            element={
+              <RequireAuth>
+                <div>room</div>
+              </RequireAuth>
+            }
+          />
+          <Route path="/auth" element={<FromProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("from=/chats/room-1")).toBeTruthy();
+  });
+
+  it("needs-profile branch carries NO from (unchanged — the complete-profile flow keeps today's targets)", () => {
+    useSession.setState({ status: "needs-profile", user: null });
+    render(
+      <MemoryRouter initialEntries={["/chats/room-1"]}>
+        <Routes>
+          <Route
+            path="/chats/:roomId"
+            element={
+              <RequireAuth>
+                <div>room</div>
+              </RequireAuth>
+            }
+          />
+          <Route path="/auth/profile" element={<FromProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("from=none")).toBeTruthy();
+  });
+});
+
+describe("VerifyOtpScreen S9 return path", () => {
+  const AUTHED_PAYLOAD = {
+    user: {
+      id: "u1",
+      email: "student@lnmiit.ac.in",
+      displayName: "Test Student",
+      hostel: "BH1",
+      batch: 2023,
+    },
+    profileComplete: true,
+  };
+
+  function renderVerify(state: Record<string, unknown>) {
+    return render(
+      <MemoryRouter initialEntries={[{ pathname: "/auth/verify", state }]}>
+        <Routes>
+          <Route path="/auth/verify" element={<VerifyOtpScreen />} />
+          <Route path="/chats/room-1" element={<div>room-probe</div>} />
+          <Route path="/auth/profile" element={<div>profile-probe</div>} />
+          <Route path="/" element={<div>home-probe</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  async function submitOtp(payload: unknown) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(payload)),
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify & continue" }));
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+  }
+
+  it("returns to the validated state.from path after an authenticated verify", async () => {
+    renderVerify({
+      email: "student@lnmiit.ac.in",
+      from: "/chats/room-1",
+    });
+    await submitOtp(AUTHED_PAYLOAD);
+    expect(await screen.findByText("room-probe")).toBeTruthy();
+  });
+
+  it("falls back to / when from is an absolute URL (T-05-10 — never an off-origin bounce)", async () => {
+    renderVerify({
+      email: "student@lnmiit.ac.in",
+      from: "https://evil.com/grab",
+    });
+    await submitOtp(AUTHED_PAYLOAD);
+    expect(await screen.findByText("home-probe")).toBeTruthy();
+  });
+
+  it("falls back to / when from is protocol-relative (T-05-10)", async () => {
+    renderVerify({
+      email: "student@lnmiit.ac.in",
+      from: "//evil.com/grab",
+    });
+    await submitOtp(AUTHED_PAYLOAD);
+    expect(await screen.findByText("home-probe")).toBeTruthy();
+  });
+
+  it("keeps the needs-profile target /auth/profile byte-identically (from ignored on that branch)", async () => {
+    renderVerify({
+      email: "student@lnmiit.ac.in",
+      from: "/chats/room-1",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(SESSION_PAYLOAD)),
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify & continue" }));
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("needs-profile"),
+    );
+    expect(await screen.findByText("profile-probe")).toBeTruthy();
   });
 });

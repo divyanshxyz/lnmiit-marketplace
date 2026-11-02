@@ -1,5 +1,5 @@
 import { healthResponseSchema, type HealthResponse } from "@lnm/shared";
-import { BadgeCheck, Heart, Plus, Tags } from "lucide-react";
+import { BadgeCheck, Heart, MessageCircle, Plus, Tags } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Route, Routes, useNavigate } from "react-router-dom";
 import { CompleteProfileScreen } from "./auth/CompleteProfileScreen";
@@ -9,6 +9,8 @@ import { RequireAuth, Splash } from "./auth/RequireAuth";
 import { VerifyOtpScreen } from "./auth/VerifyOtpScreen";
 import { Badge } from "./badge";
 import { Button } from "./button";
+import { ChatRoomPage } from "./chats/ChatRoomPage";
+import { ChatsHubPage } from "./chats/ChatsHubPage";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
 import { FavoritesPage } from "./listings/FavoritesPage";
@@ -53,10 +55,13 @@ function useSessionBootstrap() {
 // emerald "Sell" CTA (Plus icon -> /listings/new, 03-08) before the Phase 2
 // cluster (display name truncated max-w-40 with full value in title, Verified
 // badge, ghost "Log out"). Sell/Sign in always visible; targets stay >= 32px.
-// S1 collapse rules (04-06 G-04-2, §S1 line 99): the display-name button hides
-// below sm (its span is the sole content) and the Verified badge below md; the
-// sub-sm width budget (cluster gap-2, max-sm:px-2 on the member buttons, brand
-// min-w-0 truncate) lands the fully collapsed cluster at 353.3px <= 360px.
+// S1 collapse rules (04-06 G-04-2, §S1 line 99; extended 05-04 D-11): the
+// display-name button hides below sm (its span is the sole content) and the
+// Verified badge below md; the sub-sm width budget (cluster gap-2, max-sm:px-2
+// on the member buttons, brand min-w-0 truncate) absorbed the four-button
+// cluster at 353.3px <= 360px — the fifth button (Chats) rides the same
+// squeeze with the brand truncate as the designated absorber (re-proven by
+// App.test.tsx's collapse-contract test).
 function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const status = useSession((s) => s.status);
@@ -86,13 +91,33 @@ function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2 sm:gap-3">
           {status === "authenticated" ? (
             <>
+              {/* S1 member nav group (05-04, D-11): Chats leads the group —
+                  /chats is the phase's most time-critical surface (offer-received
+                  emails deep-link here), and the locked 04-05 invariants hold:
+                  Saved -> My listings follow, both BEFORE the Sell CTA. The
+                  Chats button copies the Saved/My-listings ghost pattern
+                  verbatim (max-sm:px-2 squeeze, hidden-below-sm label span,
+                  aria-label carrying the visible label per WCAG 2.5.3, >= 32px
+                  target); the fifth button's ~40px sub-sm cost is absorbed by
+                  the brand's min-w-0 truncate (the D-11 width-budget lever),
+                  re-proven by the extended collapse-contract test in
+                  App.test.tsx. Member-only — anonymous sessions render none of
+                  these links (all three hubs are auth-gated — no dead click). */}
+              <Button
+                variant="ghost"
+                type="button"
+                className="max-sm:px-2"
+                aria-label="Chats"
+                onClick={() => navigate("/chats")}
+              >
+                <MessageCircle aria-hidden="true" />
+                <span className="hidden sm:inline">Chats</span>
+              </Button>
               {/* S1 nav pair (04-05): Saved -> /favorites, My listings ->
-                  /my-listings — the shell's first links to both hubs, ordered
-                  BEFORE the Sell CTA. Ghost Buttons navigating client-side;
-                  below sm the labels collapse to icon-only with the aria-label
-                  carrying the visible label (WCAG 2.5.3) and the default size
-                  keeping the >= 32px target. Anonymous sessions render neither
-                  link (both pages are auth-gated — no dead click). */}
+                  /my-listings — ordered before the Sell CTA. Ghost Buttons
+                  navigating client-side; below sm the labels collapse to
+                  icon-only with the aria-label carrying the visible label
+                  (WCAG 2.5.3) and the default size keeping the >= 32px target. */}
               <Button
                 variant="ghost"
                 type="button"
@@ -335,6 +360,32 @@ export function App() {
           <RequireAuth>
             <AppShell>
               <FavoritesPage />
+            </AppShell>
+          </RequireAuth>
+        }
+      />
+      {/* Chats hub + room (S7/S8, 05-04 D-10/D-12): RequireAuth is the UX-only
+          guard (the server re-checks identity AND room membership on
+          /api/chats). /chats/:roomId is the D-15 email deep-link target — the
+          S9 from-carry returns a logged-out visitor here after sign-in. The
+          socket bridge (05-06) mounts at this App level alongside these routes
+          so both chat surfaces share the live fan-out + presence connection. */}
+      <Route
+        path="/chats"
+        element={
+          <RequireAuth>
+            <AppShell>
+              <ChatsHubPage />
+            </AppShell>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/chats/:roomId"
+        element={
+          <RequireAuth>
+            <AppShell>
+              <ChatRoomPage />
             </AppShell>
           </RequireAuth>
         }

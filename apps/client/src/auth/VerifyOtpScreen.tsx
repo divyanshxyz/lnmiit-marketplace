@@ -22,6 +22,7 @@ import { Separator } from "@/separator";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useSession } from "../stores/session";
+import { isSafeReturnPath } from "./RequireAuth";
 
 // Copywriting Contract rows (binding).
 const WRONG_OTP_COPY =
@@ -36,6 +37,9 @@ const RESEND_SECONDS = 60;
 interface RouterState {
   email?: string;
   message?: string;
+  /** S9 (05-04): the RequireAuth-carried return path — honored only after the
+   * isSafeReturnPath validation (T-05-10); every existing flow leaves it unset. */
+  from?: unknown;
 }
 
 function formatCountdown(seconds: number): string {
@@ -99,7 +103,12 @@ export function VerifyOtpScreen() {
       }
       useSession.getState().setSession(await res.json());
       const status = useSession.getState().status;
-      navigate(status === "authenticated" ? "/" : "/auth/profile", {
+      // S9 (05-04, D-15 payoff): an authenticated verify returns to the
+      // deep-linked path when RequireAuth carried one (validated same-origin
+      // only — T-05-10); the needs-profile target and every from-less flow
+      // keep today's hardcoded targets byte-identically.
+      const from = isSafeReturnPath(state.from) ? state.from : null;
+      navigate(status === "authenticated" ? (from ?? "/") : "/auth/profile", {
         replace: true,
       });
     } catch {

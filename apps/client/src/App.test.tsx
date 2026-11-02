@@ -291,30 +291,49 @@ describe("App", () => {
     ).toBeTruthy();
   });
 
-  // 04-06 G-04-2 regression guard: the S1 shell collapse contract (04-UI-SPEC
-  // §S1 line 99) — the display-name ghost button collapses below sm (its span is
-  // the sole content, so the whole button hides — no empty 32px tap target), the
-  // Verified badge below md, and the sub-sm width budget lands (cluster gap-2,
-  // max-sm:px-2 squeeze on the four member buttons, brand min-w-0 truncate
-  // safety valve). jsdom performs no layout — the class list IS the contract;
-  // the 360px pixel truth is re-measured by /gsd:verify-work resuming UAT test 2
-  // with the debug probe harness.
+  // 04-06 G-04-2 regression guard, extended 05-04 (D-11): the S1 shell collapse
+  // contract (04-UI-SPEC §S1 line 99) — the display-name ghost button collapses
+  // below sm (its span is the sole content, so the whole button hides — no empty
+  // 32px tap target), the Verified badge below md, and the sub-sm width budget
+  // lands (cluster gap-2, max-sm:px-2 squeeze on the FIVE member buttons, brand
+  // min-w-0 truncate absorber). The fifth button (Chats) adds ~40px below sm on
+  // top of 04-06's measured 353.3px — the brand's min-w-0 truncate is the
+  // DESIGNATED absorber (it may compress to "LNMIIT…"), and this extension is
+  // the 360px re-proof per D-11: tested up front, not discovered later. jsdom
+  // performs no layout — the class list IS the contract; the 360px pixel truth
+  // is re-measured by /gsd:verify-work resuming UAT test 2 with the debug probe
+  // harness.
   it("member shell collapse contract: identity hidden below sm, Verified hidden below md, sub-sm budget classes present", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
       if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      if (path === "/api/chats") return jsonRes({ rooms: [] });
       if (path === "/api/listings") {
         return jsonRes({ items: [], nextCursor: null });
       }
       return jsonRes({}, 404);
     });
     vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
     renderApp(["/"]);
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
     const header = screen.getByRole("banner");
+    // S1 member nav order (05-04, D-11): Chats leads the group — Chats ->
+    // Saved -> My listings -> the existing cluster (Sell first). The locked
+    // 04-05 invariants hold (all nav links precede Sell; Saved before My
+    // listings).
+    const names = Array.from(header.querySelectorAll("button")).map(
+      (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
+    );
+    expect(names.indexOf("Chats")).toBeGreaterThan(-1);
+    expect(names.indexOf("Chats")).toBeLessThan(names.indexOf("Saved items"));
+    expect(names.indexOf("Saved items")).toBeLessThan(
+      names.indexOf("My listings"),
+    );
+    expect(names.indexOf("My listings")).toBeLessThan(names.indexOf("Sell"));
     // S1 rule 1: identity button hidden below sm, restored inline-flex at >=sm.
     const identity = screen.getByRole("button", {
       name: "Edit profile: Test Student",
@@ -335,18 +354,35 @@ describe("App", () => {
     const cluster = header.lastElementChild as HTMLElement;
     expect(cluster.className).toContain("gap-2");
     expect(cluster.className).toContain("sm:gap-3");
-    // ...and the four member buttons carry the padding-only squeeze below sm
-    // (h-8 targets and shrink-0 ride button.tsx's own contract — not asserted here).
-    for (const name of ["Saved items", "My listings", "Sell", "Log out"]) {
+    // ...and the FIVE member buttons carry the padding-only squeeze below sm
+    // (h-8 targets and shrink-0 ride button.tsx's own contract — not asserted
+    // here; max-sm:px-2 is already applied to the new Chats button per D-11).
+    for (const name of [
+      "Chats",
+      "Saved items",
+      "My listings",
+      "Sell",
+      "Log out",
+    ]) {
       expect(screen.getByRole("button", { name }).className).toContain(
         "max-sm:px-2",
       );
     }
-    // Brand safety valve: under squeeze the brand ellipsizes instead of
-    // wrapping to two lines or overflowing (the 320px survival mechanism).
+    // Brand absorber (the D-11 width-budget designated lever): under the
+    // five-button squeeze the brand ellipsizes instead of wrapping to two
+    // lines or overflowing — min-w-0 truncate on the brand element.
     const brand = header.firstElementChild as HTMLElement;
     expect(brand.className).toContain("min-w-0");
     expect(brand.className).toContain("truncate");
+    // Chats anatomy (D-11, the Saved/My-listings pattern verbatim): MessageCircle
+    // icon, hidden-below-sm label span, and client-side navigation to /chats.
+    const chats = screen.getByRole("button", { name: "Chats" });
+    expect(chats.querySelector("svg.lucide-message-circle")).not.toBeNull();
+    const chatsLabel = chats.querySelector("span");
+    expect(chatsLabel?.className).toContain("hidden");
+    expect(chatsLabel?.className).toContain("sm:inline");
+    await user.click(chats);
+    expect(await screen.findByRole("heading", { name: "Chats" })).toBeTruthy();
   });
 
   // 04-05 E9: anonymous sessions render the visitor cluster WITHOUT either new
@@ -384,5 +420,68 @@ describe("App", () => {
     ).toBeTruthy();
     expect(screen.queryByText("No favorites yet")).toBeNull();
     expect(screen.queryByText("Saved items")).toBeNull();
+  });
+
+  // 05-04 D-12/S1: /chats sits behind the UX-only RequireAuth guard (the server
+  // re-checks identity AND room membership on /api/chats) — anonymous visits
+  // land on the auth redirect (no hub flash; no dead anonymous click since the
+  // shell renders no Chats button for visitors), and a member mounts the hub.
+  it("anonymous /chats lands on the auth redirect with no hub flash", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/chats"]);
+    expect(
+      await screen.findByText("Sign in to LNMIIT Marketplace"),
+    ).toBeTruthy();
+    expect(screen.queryByText("No chats yet")).toBeNull();
+  });
+
+  it("authenticated /chats mounts the hub inside the shell", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      if (path === "/api/chats") return jsonRes({ rooms: [] });
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/chats"]);
+    // No redirect — the hub surface mounts for the member.
+    expect(await screen.findByRole("heading", { name: "Chats" })).toBeTruthy();
+  });
+
+  // 05-04 D-12/S9: /chats/:roomId is the D-15 email deep-link target — an
+  // anonymous visitor redirects to /auth CARRYING the room path in state.from
+  // (the S9 return path asserted behaviorally in auth.screens.test.tsx).
+  it("anonymous /chats/:roomId lands on the auth redirect (the deep-link guard)", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/chats/room-1"]);
+    expect(
+      await screen.findByText("Sign in to LNMIIT Marketplace"),
+    ).toBeTruthy();
+  });
+
+  it("authenticated /chats/:roomId mounts the guarded room route", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/chats/room-1"]);
+    // No redirect to /auth — the room route passes the guard for a member
+    // (the placeholder body renders nothing yet; 05-06 fills it).
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    expect(screen.queryByText("Sign in to LNMIIT Marketplace")).toBeNull();
   });
 });

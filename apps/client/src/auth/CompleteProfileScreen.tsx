@@ -9,7 +9,7 @@ import {
   type FieldErrors,
   type UseFormRegister,
 } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 import {
@@ -36,6 +36,7 @@ import {
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useSession } from "../stores/session";
+import { isSafeReturnPath } from "./RequireAuth";
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
@@ -145,6 +146,10 @@ export function ProfileFormFields({
 // batch Select rendering the shared contract's cohort range — CTA "Save & continue".
 export function CompleteProfileScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // S9 (05-04): the return path RequireAuth may have carried into the auth
+  // flow — honored only after the same-origin validation (T-05-10).
+  const state = (location.state ?? {}) as { from?: unknown };
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -181,7 +186,12 @@ export function CompleteProfileScreen() {
         return;
       }
       useSession.getState().setSession(await res.json());
-      navigate("/", { replace: true });
+      // S9 (05-04): return to the validated same-origin from when present;
+      // every existing flow (no surface sets from) keeps today's "/" target
+      // byte-identically.
+      navigate(isSafeReturnPath(state.from) ? state.from : "/", {
+        replace: true,
+      });
     } catch {
       setFormError(NETWORK_ERROR_COPY);
     }
