@@ -197,6 +197,11 @@ export const listingDetailSchema = listingCardSchema.extend({
   isOwner: z.boolean(),
   updatedAt: z.string(), // ISO timestamp
   moreFromSeller: z.array(listingCardSchema),
+  // Phase 5 (Research A5, consumed by the 05-04 Chat CTA's S3 visibility rule): the
+  // viewer's EXISTING chat-room id for this listing (server-derived — the viewer is the
+  // BUYER of the room), else null. ADDITIVE: only the detail payload carries it —
+  // feed/search/mine projections stay untouched (D-05 zero feed churn).
+  viewerRoomId: z.string().nullable(),
 });
 
 /**

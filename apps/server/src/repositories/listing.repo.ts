@@ -382,6 +382,9 @@ export async function getListingBySlug(
     isOwner: listing.sellerId === viewerId,
     updatedAt: listing.updatedAt.toISOString(),
     moreFromSeller: moreRows.map((row) => toCard(row)),
+    // Phase 5 A5 field — the real viewer-room lookup (chatRepo.findViewerRoomForListing)
+    // wires in 05-01 Task 3; null keeps the additive contract satisfied until then.
+    viewerRoomId: null,
   };
 }
 

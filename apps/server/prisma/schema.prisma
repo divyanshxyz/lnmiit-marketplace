@@ -67,6 +67,9 @@ model User {
   refreshTokens RefreshToken[] // one per device session (D-03: family per device)
   otpCodes      OtpCode[] // issued login/signup codes for this email
   favorites     Favorite[] // FAV-01 saved listings (04-01)
+  chatRoomsAsBuyer  ChatRoom[] @relation("ChatBuyer") // rooms this user opened as the buyer (CHAT-01, 05-01)
+  chatRoomsAsSeller ChatRoom[] @relation("ChatSeller") // rooms opened on this user's listings (CHAT-01, 05-01)
+  chatMessages      Message[] // chat messages this user sent (system notes are sender-less, D-03)
 }
 
 model Listing {
@@ -95,6 +98,7 @@ model Listing {
   search      Unsupported("tsvector")?
   images      ListingImage[]
   favorites   Favorite[]
+  chatRooms   ChatRoom[] // bargaining rooms on this listing — one per interested buyer (CHAT-01, 05-01)
 
   @@index([status, createdAt(sort: Desc)]) // default feed: status filter + keyset order
   @@index([sellerId, createdAt(sort: Desc)]) // "more from this seller"
@@ -152,4 +156,66 @@ model OtpCode {
   createdAt  DateTime  @default(now()) // also powers the 60s resend cooldown (zero Redis cost)
 
   @@index([email, createdAt(sort: Desc)]) // latest-code lookup + cooldown check
+}
+
+// CHAT-01/02/03 (05-01): the bargaining data plane. One 1-on-1 room per (listing,
+// buyer) pair — multiple buyers each get their own room with the seller on the same
+// listing (D-04: rooms stay usable at EVERY listing status; only NEW rooms are gated
+// on AVAILABLE). Rooms are permanent in v1 — no deletion/TTL; the @@unique pair is the
+// create-or-return backstop (P2002 → re-read). D-07's one-live-offer enforcement rides
+// the RAW partial unique index in the 05-01 migration (Prisma cannot express the WHERE
+// predicate — the Phase 1 slug-index precedent); the enum VALUE SETS are owned by
+// @lnm/shared (chat.ts) and duplicated here for storage only.
+model ChatRoom {
+  id             String   @id @default(cuid())
+  listingId      String
+  listing        Listing  @relation(fields: [listingId], references: [id])
+  buyerId        String
+  buyer          User     @relation("ChatBuyer", fields: [buyerId], references: [id])
+  sellerId       String
+  seller         User     @relation("ChatSeller", fields: [sellerId], references: [id])
+  lastActivityAt DateTime @default(now()) // D-10 hub ordering — stamped on EVERY event (message/offer/system note; Pitfall 10), never trusted to updatedAt
+  // D-13 first-then-quiet suppression state (CHAT-05, 05-05): per-participant nullable
+  // columns — lastSeenAt is the re-arm signal (stamped by POST /:roomId/seen),
+  // notifiedAt the "already emailed this quiet stretch" stamp. DB columns, not memory:
+  // the state must survive restarts or a deploy silently re-arms suppressed rooms
+  // (duplicate emails — Research A2).
+  buyerLastSeenAt  DateTime?
+  sellerLastSeenAt DateTime?
+  buyerNotifiedAt  DateTime?
+  sellerNotifiedAt DateTime?
+  createdAt      DateTime @default(now())
+  messages       Message[]
+  offers         Offer[]
+
+  @@unique([listingId, buyerId]) // create-or-return backstop — the second POST /api/chats returns the SAME room
+  @@index([buyerId, lastActivityAt(sort: Desc)]) // D-10 hub read, buyer side
+  @@index([sellerId, lastActivityAt(sort: Desc)]) // D-10 hub read, seller side
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId  String? // NULL = system note (D-03) — sender-less, rendered distinctly from user messages
+  sender    User?    @relation(fields: [senderId], references: [id])
+  kind      String   @default("TEXT") // TEXT | OFFER | SYSTEM — @lnm/shared messageKindEnum owns the value set (duplicated for storage)
+  body      String? // TEXT content (cap 2000 per UI-SPEC); the system note text for SYSTEM; NULL for OFFER (the card IS the content)
+  offerId   String? // set when kind = OFFER — the structured card rides the message flow (05-02); plain column, no FK: offer rows are status-transitioned, never deleted
+  createdAt DateTime @default(now()) // history keyset key — newest-first pages on (createdAt, id)
+
+  @@index([roomId, createdAt(sort: Desc), id(sort: Desc)]) // CHAT-02 history keyset
+}
+
+model Offer {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  listingId String // denormalized for the D-02 auto-decline query (acceptance declines every OTHER PENDING offer on the listing in one UPDATE)
+  authorId  String // buyer OR seller — counters are author-sent (D-05); integrity rides the room's participant FKs
+  amount    Int // integer paise — the Listing.price precedent ("integer paise — never float"); bounded by @lnm/shared offerAmountSchema
+  status    String   @default("PENDING") // PENDING|ACCEPTED|DECLINED|COUNTERED|SUPERSEDED — @lnm/shared offerStatusEnum owns the value set (duplicated for storage)
+  createdAt DateTime @default(now())
+
+  @@index([listingId, status]) // the D-02 auto-decline query + the listing-status offer reads
 }
