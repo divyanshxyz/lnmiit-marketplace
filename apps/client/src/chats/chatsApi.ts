@@ -309,6 +309,25 @@ export function setRoomPresence(
   }));
 }
 
+/**
+ * The room header's presence read (CHAT-04, D-14): the counterpart's live-socket
+ * truth from the bridge-written map. Pure cache reader — enabled:false never
+ * fetches; the room header's dot/label renders the boolean (default OFFLINE
+ * while the map is absent). Advisory UI only — no business decision consumes it.
+ */
+export function useRoomPresence(
+  roomId: string,
+  counterpartId: string,
+): boolean {
+  const query = useQuery({
+    queryKey: ["chats", "presence", roomId] satisfies PresenceKey,
+    queryFn: () => ({}) as RoomPresence, // never runs (enabled: false)
+    enabled: false,
+    select: (map: RoomPresence) => map[counterpartId] ?? false,
+  });
+  return query.data ?? false;
+}
+
 /** Composer write: a new optimistic entry joins the outgoing slice (E6). */
 export function pushOutgoingMessage(
   queryClient: QueryClient,
