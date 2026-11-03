@@ -732,14 +732,29 @@ describe("ListingDetailPage — Chat CTA visibility (S3 amendment, 05-04)", () =
     expect(await screen.findByText("room-probe")).toBeTruthy();
   });
 
-  it("renders for an authenticated non-owner on a RESERVED listing they already hold a room on (D-04's UI consequence)", async () => {
-    mountForChat(
+  it("renders for an authenticated non-owner on a RESERVED listing they already hold a room on, and the tap round-trips: POST carries the listing id → lands in the returned room (D-04's UI consequence, gap 2/CR-01 closure)", async () => {
+    const { fetchMock } = mountForChat(
       { ...DETAIL, status: "RESERVED", viewerRoomId: "room-9" },
       "authenticated",
     );
     expect(await screen.findByRole("button", { name: "Chat" })).toBeTruthy();
-    // ...and the tap returns into the EXISTING room (start-or-return).
+    // ...and the tap start-or-returns into the EXISTING room — the full
+    // RESERVED-branch round trip (D-09/S3 amendment, 05-04 truth 10): the POST
+    // body carries the listing's DB id (DETAIL.id — the input the server's
+    // existing-room lookup keys on, the 05-01 additive wire decision)...
     await userEvent.click(screen.getByRole("button", { name: "Chat" }));
+    await waitFor(() => {
+      const chatPost = fetchMock.mock.calls.find(
+        ([input, init]) =>
+          String(input) === "/api/chats" && init?.method === "POST",
+      );
+      expect(chatPost).toBeTruthy();
+      expect(JSON.parse(String(chatPost![1]?.body))).toEqual({
+        listingId: "listing-hero-1",
+      });
+    });
+    // ...and navigation landed on the room probe — the tap used the
+    // POST-returned room id (/chats/:roomId), never a page-level 409 alert.
     expect(await screen.findByText("room-probe")).toBeTruthy();
   });
 
