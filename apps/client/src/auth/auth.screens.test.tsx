@@ -10,6 +10,8 @@ import {
   it,
   vi,
 } from "vitest";
+import { batchLabel } from "../lib/batchLabel";
+import { CompleteProfileScreen } from "./CompleteProfileScreen";
 import { ProfileScreen } from "./ProfileScreen";
 import { RequireAuth } from "./RequireAuth";
 import { isSafeReturnPath } from "../lib/returnPath";
@@ -516,5 +518,155 @@ describe("VerifyOtpScreen S9 return path", () => {
       expect(useSession.getState().status).toBe("needs-profile"),
     );
     expect(await screen.findByText("profile-probe")).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 05-09: the REAL auth chain carries from — WR-01/gap-3 closure. The 05-04 S9
+// suites above inject router state directly into VerifyOtpScreen (fixture-only
+// reliance); the production chain dropped `from` at both hops and those passing
+// tests never saw it. These cases render the production screens IN SEQUENCE
+// through mocked fetch — request → verify → (needs-profile) → profile
+// completion → the deep-linked room — so a regression at either hop fails here.
+// ---------------------------------------------------------------------------
+
+/** The profileComplete-true session the PUT /api/users/me stub answers with. */
+const PROFILED_PAYLOAD = {
+  user: {
+    id: "u1",
+    email: "student@lnmiit.ac.in",
+    displayName: "Deep Link Recipient",
+    hostel: "BH1",
+    batch: 2023,
+  },
+  profileComplete: true,
+};
+
+/**
+ * The chain harness: the production screens on their real routes, reached from
+ * /auth carrying `from` in router state exactly as RequireAuth delivers it
+ * (RequireAuth anonymous branch → /auth). Probes at /chats/room-1 and / make
+ * the landing target assertable.
+ */
+function renderChain(initialState: Record<string, unknown>) {
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: "/auth", state: initialState }]}>
+      <Routes>
+        <Route path="/auth" element={<RequestOtpScreen />} />
+        <Route path="/auth/verify" element={<VerifyOtpScreen />} />
+        <Route path="/auth/profile" element={<CompleteProfileScreen />} />
+        <Route path="/chats/room-1" element={<div>room-probe</div>} />
+        <Route path="/" element={<div>home-probe</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** One fetch stub routed by path+method across the whole chain. */
+function stubChainFetch(verifyPayload: unknown) {
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path === "/api/auth/request-otp" && method === "POST") {
+        return jsonRes({ message: "Code sent to your inbox." });
+      }
+      if (path === "/api/auth/verify-otp" && method === "POST") {
+        return jsonRes(verifyPayload);
+      }
+      if (path === "/api/users/me" && method === "PUT") {
+        return jsonRes(PROFILED_PAYLOAD);
+      }
+      return jsonRes({}, 404);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+/** Drives the request screen through the REAL verify hop. */
+async function requestCodeAndReachVerify(user: ReturnType<
+  typeof userEvent.setup
+>) {
+  await user.type(
+    screen.getByLabelText("Campus email"),
+    "student@lnmiit.ac.in",
+  );
+  await user.click(screen.getByRole("button", { name: "Send code" }));
+  // The verify screen rendered through the real navigation (no shortcut mount):
+  // its heading is up BEFORE the OTP step is driven.
+  expect(await screen.findByText("Verify your email")).toBeTruthy();
+}
+
+/** Fills the profile completion form through the base-ui Selects and saves. */
+async function completeProfile(user: ReturnType<typeof userEvent.setup>) {
+  expect(await screen.findByText("Set up your profile")).toBeTruthy();
+  await user.type(
+    screen.getByLabelText("Display name"),
+    "Deep Link Recipient",
+  );
+  const triggers = () =>
+    document.querySelectorAll<HTMLElement>('[data-slot="select-trigger"]');
+  await user.click(triggers()[0]!); // hostel
+  await user.click(await screen.findByRole("option", { name: "BH1" }));
+  await user.click(triggers()[1]!); // batch
+  await user.click(
+    await screen.findByRole("option", { name: batchLabel(2023) }),
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Save & continue" }),
+  );
+}
+
+describe("the real auth chain carries from — WR-01/gap-3 closure", () => {
+  it("needs-profile chain: request → verify → profile completion lands in the deep-linked room", async () => {
+    useSession.setState({ status: "anonymous", user: null });
+    const fetchMock = stubChainFetch(SESSION_PAYLOAD);
+    renderChain({ from: "/chats/room-1" });
+    const user = userEvent.setup();
+
+    await requestCodeAndReachVerify(user);
+    await user.type(screen.getByRole("textbox"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify & continue" }));
+    await completeProfile(user);
+
+    // `from` survived BOTH hops through the real rendered screens.
+    expect(await screen.findByText("room-probe")).toBeTruthy();
+    // The profile save was the last session-changing call.
+    expect(
+      String(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0]),
+    ).toBe("/api/users/me");
+    expect(useSession.getState().status).toBe("authenticated");
+  });
+
+  it("authenticated chain: verify short-circuits to the room without the profile screen ever mounting", async () => {
+    useSession.setState({ status: "anonymous", user: null });
+    stubChainFetch(PROFILED_PAYLOAD);
+    renderChain({ from: "/chats/room-1" });
+    const user = userEvent.setup();
+
+    await requestCodeAndReachVerify(user);
+    await user.type(screen.getByRole("textbox"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify & continue" }));
+
+    expect(await screen.findByText("room-probe")).toBeTruthy();
+    expect(screen.queryByText("Set up your profile")).toBeNull();
+  });
+
+  it("unsafe-from chain: the forwarded absolute URL is rejected at the consumer — lands on home, never off-origin (T-05-10)", async () => {
+    useSession.setState({ status: "anonymous", user: null });
+    stubChainFetch(SESSION_PAYLOAD);
+    renderChain({ from: "https://evil.com/grab" });
+    const user = userEvent.setup();
+
+    await requestCodeAndReachVerify(user);
+    await user.type(screen.getByRole("textbox"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify & continue" }));
+    await completeProfile(user);
+
+    // The junk is forwarded opaquely but rejected by isSafeReturnPath at the
+    // consuming handler — the fallback target holds, never an off-origin bounce.
+    expect(await screen.findByText("home-probe")).toBeTruthy();
+    expect(screen.queryByText("room-probe")).toBeNull();
   });
 });
