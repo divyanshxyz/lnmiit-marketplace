@@ -585,9 +585,9 @@ function stubChainFetch(verifyPayload: unknown) {
 }
 
 /** Drives the request screen through the REAL verify hop. */
-async function requestCodeAndReachVerify(user: ReturnType<
-  typeof userEvent.setup
->) {
+async function requestCodeAndReachVerify(
+  user: ReturnType<typeof userEvent.setup>,
+) {
   await user.type(
     screen.getByLabelText("Campus email"),
     "student@lnmiit.ac.in",
@@ -601,10 +601,7 @@ async function requestCodeAndReachVerify(user: ReturnType<
 /** Fills the profile completion form through the base-ui Selects and saves. */
 async function completeProfile(user: ReturnType<typeof userEvent.setup>) {
   expect(await screen.findByText("Set up your profile")).toBeTruthy();
-  await user.type(
-    screen.getByLabelText("Display name"),
-    "Deep Link Recipient",
-  );
+  await user.type(screen.getByLabelText("Display name"), "Deep Link Recipient");
   const triggers = () =>
     document.querySelectorAll<HTMLElement>('[data-slot="select-trigger"]');
   await user.click(triggers()[0]!); // hostel
@@ -613,9 +610,7 @@ async function completeProfile(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     await screen.findByRole("option", { name: batchLabel(2023) }),
   );
-  await user.click(
-    screen.getByRole("button", { name: "Save & continue" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Save & continue" }));
 }
 
 describe("the real auth chain carries from — WR-01/gap-3 closure", () => {
