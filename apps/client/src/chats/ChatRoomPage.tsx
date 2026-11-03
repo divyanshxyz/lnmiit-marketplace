@@ -18,10 +18,13 @@ import {
   ChatApiError,
   markOutgoingFailed,
   markOutgoingSending,
+  OFFER_CONFLICT_FALLBACK,
   pushOutgoingMessage,
   removeOutgoingMessage,
+  useAcceptOffer,
   useChatMessages,
   useChatRoom,
+  useDeclineOffer,
   useMakeOffer,
   useMarkSeen,
   useOutgoingMessages,
@@ -29,8 +32,13 @@ import {
   useRoomPresence,
   type OutgoingMessage,
 } from "./chatsApi";
+import { AcceptConfirmDialog } from "./AcceptConfirmDialog";
 import { OfferAmountDialog, type OfferDialogTitle } from "./OfferAmountDialog";
-import { OfferCard, type OfferSurface } from "./OfferCard";
+import {
+  OfferCard,
+  type OfferSurface,
+  type PendingOfferAction,
+} from "./OfferCard";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { socket, useSocketConnected } from "../lib/socket";
@@ -68,6 +76,22 @@ function findLiveOffer(
   for (const page of data?.pages ?? []) {
     for (const message of page.messages) {
       if (message.kind === "OFFER" && message.offer.status === "PENDING") {
+        return message;
+      }
+    }
+  }
+  return null;
+}
+
+/** The OFFER message carrying a given offer id — the accept confirm needs the
+ * offer's amount for its title (the card callbacks pass ids only). */
+function findOfferMessage(
+  data: ReturnType<typeof useChatMessages>["data"],
+  offerId: string,
+): Extract<Message, { kind: "OFFER" }> | null {
+  for (const page of data?.pages ?? []) {
+    for (const message of page.messages) {
+      if (message.kind === "OFFER" && message.offer.id === offerId) {
         return message;
       }
     }
@@ -817,29 +841,92 @@ export function ChatRoomPage() {
     );
   }
 
-  // The room-wide offer surface (CHAT-03, 05-07): offerPending composes the
-  // wired offer mutations (Task 3 adds accept/decline) so EVERY offer action
-  // across the room disables while any runs. Task 3 swaps the accept/decline
-  // bodies for the confirm-dialog / direct-mutation wiring.
+  // The resolution wiring (CHAT-03, 05-07 Task 3): accept opens the phase's
+  // ONLY confirmation dialog (E9); decline runs directly (recoverable); the
+  // resolution alert (server message verbatim, fallback constant) mounts in
+  // the room-level slot per E7 — the card stays mounted and the SAME
+  // invalidation in the hooks re-renders server truth (409 self-correction).
+  const acceptOffer = useAcceptOffer(roomId);
+  const declineOffer = useDeclineOffer(roomId);
+  const [pendingAccept, setPendingAccept] = useState<Extract<
+    Message,
+    { kind: "OFFER" }
+  > | null>(null);
+  const [offerAlert, setOfferAlert] = useState<string | null>(null);
+
+  function offerErrorMessage(error: unknown): string {
+    return error instanceof ChatApiError
+      ? error.message
+      : OFFER_CONFLICT_FALLBACK;
+  }
+
+  function handleAccept(offerId: string): void {
+    const offerMessage = findOfferMessage(messages.data, offerId);
+    if (!offerMessage) return;
+    setOfferAlert(null);
+    setPendingAccept(offerMessage);
+  }
+
+  function confirmAccept(): void {
+    if (!pendingAccept) return;
+    acceptOffer.mutate(
+      { offerId: pendingAccept.offer.id },
+      {
+        // E7: a failed accept mounts the server message (verbatim, fallback
+        // constant) in the room-level slot — the card stays mounted and the
+        // hook's shared invalidation re-renders current truth.
+        onError: (error) => setOfferAlert(offerErrorMessage(error)),
+        // The dialog closes on ANY resolution (E9); the success re-render
+        // comes from the hooks' invalidation.
+        onSettled: () => setPendingAccept(null),
+      },
+    );
+  }
+
+  function handleDecline(offerId: string): void {
+    setOfferAlert(null);
+    declineOffer.mutate(
+      { offerId },
+      {
+        onError: (error) => setOfferAlert(offerErrorMessage(error)),
+      },
+    );
+  }
+
+  // The room-wide offer surface (CHAT-03, 05-07): offerPending composes ALL
+  // THREE offer mutations so every offer action across the room disables
+  // while any runs (double-accept impossible); pendingAction marks the
+  // in-flight resolution button with its busy label.
+  const offerPending =
+    makeOffer.isPending || acceptOffer.isPending || declineOffer.isPending;
+  const pendingAction: PendingOfferAction | null =
+    acceptOffer.isPending && acceptOffer.variables
+      ? { offerId: acceptOffer.variables.offerId, action: "accept" }
+      : declineOffer.isPending && declineOffer.variables
+        ? { offerId: declineOffer.variables.offerId, action: "decline" }
+        : null;
   const offers: OfferSurface = {
     listingStatus: room.data?.listing.status ?? null,
-    offerPending: makeOffer.isPending,
-    pendingAction: null,
-    onAccept: (_offerId) => {},
-    onDecline: (_offerId) => {},
+    offerPending,
+    pendingAction,
+    onAccept: handleAccept,
+    onDecline: handleDecline,
     onCounter: (_offerId) => openOfferDialog("Counter offer"),
   };
 
   // D-09 affordance: outline sm beside the composer, label adaptive per the
   // live offer's author, HIDDEN when the listing status ≠ AVAILABLE (D-04 —
   // both parties) and while any offer mutation is pending (E8).
-  const liveOffer = useMemo(() => findLiveOffer(messages.data), [messages.data]);
+  const liveOffer = useMemo(
+    () => findLiveOffer(messages.data),
+    [messages.data],
+  );
   const offerLabel =
     liveOffer && liveOffer.senderId !== myId
       ? "Counter offer"
       : "Make an offer";
   const offerAffordance =
-    room.data?.listing.status === "AVAILABLE" && !makeOffer.isPending ? (
+    room.data?.listing.status === "AVAILABLE" && !offerPending ? (
       <Button
         type="button"
         variant="outline"
@@ -871,6 +958,16 @@ export function ChatRoomPage() {
             onRetry={retryMessage}
             offers={offers}
           />
+          {/* E7 room-level slot: a failed accept/decline mounts the server
+              message (fallback constant) here — the card stays mounted and
+              the hooks' shared invalidation re-renders server truth. */}
+          {offerAlert && (
+            <div className="px-4 pb-2">
+              <Alert variant="destructive">
+                <AlertDescription>{offerAlert}</AlertDescription>
+              </Alert>
+            </div>
+          )}
           <Composer
             alert={composerAlert}
             onSend={sendMessage}
@@ -885,6 +982,17 @@ export function ChatRoomPage() {
             busy={makeOffer.isPending}
             error={dialogError}
             onSubmit={submitOffer}
+          />
+          <AcceptConfirmDialog
+            open={pendingAccept !== null}
+            onOpenChange={(next) => {
+              if (!next) setPendingAccept(null);
+            }}
+            amount={pendingAccept?.offer.amount ?? 0}
+            listingTitle={room.data?.listing.title ?? ""}
+            buyerName={counterpartName}
+            busy={acceptOffer.isPending}
+            onConfirm={confirmAccept}
           />
         </>
       )}

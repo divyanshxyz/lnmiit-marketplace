@@ -267,6 +267,96 @@ export function useMakeOffer(roomId: string) {
   });
 }
 
+/**
+ * The surfaces an offer RESOLUTION touches beyond the room (D-01/D-02): the
+ * hub preview, the listing detail + feed, and every saved surface —
+ * acceptance flips the listing to RESERVED everywhere, and each party's UI
+ * re-renders that from REST, never from a payload.
+ */
+function invalidateOfferSurroundings(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ["chats", "rooms"] });
+  void queryClient.invalidateQueries({ queryKey: ["listing"] });
+  void queryClient.invalidateQueries({ queryKey: ["listings"] });
+  void queryClient.invalidateQueries({ queryKey: ["my-listings"] });
+  void queryClient.invalidateQueries({ queryKey: ["favorites"] });
+}
+
+// Copywriting Contract row (binding): the accept/decline alert's fallback when
+// no verbatim server message parses out of the response.
+export const OFFER_CONFLICT_FALLBACK =
+  "That didn't go through — the offer or listing just changed.";
+
+async function resolveOffer(
+  roomId: string,
+  offerId: string,
+  action: "accept" | "decline",
+): Promise<void> {
+  const res = await apiFetch(
+    `/api/chats/${roomId}/offers/${offerId}/${action}`,
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    // Verbatim server message when the body speaks the shared contract;
+    // the fallback copy when it doesn't (parseApiError's UNKNOWN marker is
+    // its "not the shared shape" answer — the alert never shows that
+    // generic synthesis for a resolution failure).
+    const parsed = parseApiError(res.status, await res.text());
+    throw new ChatApiError(
+      res.status,
+      parsed && parsed.code !== "UNKNOWN"
+        ? parsed.message
+        : OFFER_CONFLICT_FALLBACK,
+    );
+  }
+}
+
+/**
+ * The D-01 accept write: POST .../offers/:offerId/accept — the server's ONE
+ * atomic transaction (AVAILABLE→RESERVED + auto-decline of every other
+ * pending offer + the D-03 system notes). Server-truth only: NO optimistic
+ * offer/status write. Success AND error run the SAME invalidation so the
+ * chip, strip badge, and actions re-render current truth (T-04-07/T-05-18 —
+ * the 409 loser self-corrects; the UI never guesses the outcome).
+ */
+export function useAcceptOffer(roomId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ offerId }: { offerId: string }) =>
+      resolveOffer(roomId, offerId, "accept"),
+    onSuccess: () => {
+      invalidateRoomQueries(queryClient);
+      invalidateOfferSurroundings(queryClient);
+    },
+    onError: () => {
+      // 409 self-correction: a failed resolution STILL invalidates — the
+      // room re-renders whatever the server says is true now.
+      invalidateRoomQueries(queryClient);
+      invalidateOfferSurroundings(queryClient);
+    },
+  });
+}
+
+/**
+ * The decline write: POST .../offers/:offerId/decline — recoverable (the
+ * buyer can re-offer), so no confirmation client-side. Same server-truth
+ * invalidation posture as accept, success and error alike.
+ */
+export function useDeclineOffer(roomId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ offerId }: { offerId: string }) =>
+      resolveOffer(roomId, offerId, "decline"),
+    onSuccess: () => {
+      invalidateRoomQueries(queryClient);
+      invalidateOfferSurroundings(queryClient);
+    },
+    onError: () => {
+      invalidateRoomQueries(queryClient);
+      invalidateOfferSurroundings(queryClient);
+    },
+  });
+}
+
 // --- Cache helpers shared by the socket bridge and the composer (05-06) ----------
 // The bridge (lib/socket.ts) appends validated fan-out rows and writes presence;
 // the send lifecycle owns the optimistic outgoing slice. All writes go through

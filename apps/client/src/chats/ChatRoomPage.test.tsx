@@ -118,14 +118,19 @@ function deferred() {
   return { promise, release };
 }
 
-type RouteHandler = () => Response | Promise<Response>;
+type RouteHandler = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Response | Promise<Response>;
 
-/** Fetch mock keyed "METHOD /path" (full URL incl. query); unrouted -> 404. */
+/** Fetch mock keyed "METHOD /path" (full URL incl. query); unrouted -> 404.
+ * Handlers receive the fetch (input, init) — POST-body assertions read
+ * init.body directly. */
 function makeFetch(handlers: Record<string, RouteHandler>) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const key = `${(init?.method ?? "GET").toUpperCase()} ${String(input)}`;
     const handler = handlers[key];
-    if (handler) return handler();
+    if (handler) return handler(input, init);
     return jsonRes({ error: { code: "NOT_FOUND", message: "unrouted" } }, 404);
   });
 }
@@ -716,6 +721,439 @@ describe("ChatRoomPage — live fan-in through the bridge (CHAT-02)", () => {
             (init as RequestInit | undefined)?.method === "POST",
         ),
       ).toBe(true);
+    });
+  });
+});
+
+// --- Offers UI (CHAT-03, 05-07 Task 3) ------------------------------------------
+
+/** An OFFER-message fixture: viewer "u1" is the recipient when the counterpart
+ * ("user-2") authors it; the seller's counter flow flips the roles. */
+function offerMsg({
+  id = "m-offer-1",
+  senderId = "user-2",
+  status = "PENDING",
+  amount = 120000,
+  offerId = "offer-1",
+}: {
+  id?: string;
+  senderId?: string;
+  status?: "PENDING" | "ACCEPTED" | "DECLINED" | "COUNTERED" | "SUPERSEDED";
+  amount?: number;
+  offerId?: string;
+} = {}): Message {
+  const now = new Date(Date.now() - 60_000).toISOString();
+  return {
+    id,
+    roomId: "room-1",
+    createdAt: now,
+    kind: "OFFER",
+    senderId,
+    body: null,
+    offer: {
+      id: offerId,
+      roomId: "room-1",
+      authorId: senderId,
+      amount,
+      status,
+      createdAt: now,
+    },
+  } as Message;
+}
+
+const RESERVED_ROOM_DETAIL = {
+  ...ROOM_DETAIL,
+  listing: { ...ROOM_DETAIL.listing, status: "RESERVED" },
+};
+
+function offerRoomHandlers(
+  messages: RouteHandler,
+  room: RouteHandler = () => jsonRes(ROOM_DETAIL),
+): Record<string, RouteHandler> {
+  return {
+    "GET /api/chats/room-1": room,
+    "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+    "GET /api/chats/room-1/messages": messages,
+  };
+}
+
+describe("ChatRoomPage — Make-an-Offer affordance (D-09/D-04/E8)", () => {
+  it("labels the affordance adaptively: 'Make an offer' with no live offer or an OWN live offer, 'Counter offer' while the other party's live offer is pending", async () => {
+    const first = mount(offerRoomHandlers(() => jsonRes(page([]))));
+    expect(
+      await screen.findByRole("button", { name: "Make an offer" }),
+    ).toBeTruthy();
+    first.unmount();
+
+    mount(
+      offerRoomHandlers(() => jsonRes(page([offerMsg({ senderId: "u1" })]))),
+    );
+    // The viewer's own pending offer: a new number supersedes it (D-07) —
+    // the label stays the plain Make-an-offer language.
+    expect(
+      await screen.findByRole("button", { name: "Make an offer" }),
+    ).toBeTruthy();
+    cleanup();
+    vi.clearAllMocks();
+    fakeSocket.receive("disconnect");
+
+    mount(offerRoomHandlers(() => jsonRes(page([offerMsg()]))));
+    // The other party's live offer: the same dialog opens under D-05's
+    // "Counter offer" language.
+    expect(
+      await screen.findByRole("button", { name: "Counter offer" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make an offer" })).toBeNull();
+  });
+
+  it("hides the affordance AND the card actions when the listing is not AVAILABLE (D-04 — both parties)", async () => {
+    mount(
+      offerRoomHandlers(
+        () => jsonRes(page([offerMsg()])),
+        () => jsonRes(RESERVED_ROOM_DETAIL),
+      ),
+    );
+    expect(await screen.findByText("Riya Seller offered")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /offer/i })).toBeNull();
+    // The stale pending offer's card degrades to the chip-only read.
+    expect(screen.getByText("Pending")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Counter" })).toBeNull();
+  });
+
+  it("hides the affordance while an offer mutation is pending and flips every action into the gated state (E8/E9)", async () => {
+    const acceptPost = deferred();
+    let messageCalls = 0;
+    mount({
+      ...offerRoomHandlers(() => {
+        messageCalls += 1;
+        return jsonRes(
+          page([
+            offerMsg({ status: messageCalls === 1 ? "PENDING" : "ACCEPTED" }),
+          ]),
+        );
+      }),
+      "POST /api/chats/room-1/offers/offer-1/accept": () => acceptPost.promise,
+    });
+    const user = userEvent.setup();
+    // The live offer belongs to the other party — the affordance reads
+    // "Counter offer" while it is pending.
+    expect(
+      await screen.findByRole("button", { name: "Counter offer" }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Accept offer" }),
+    );
+    // While the accept POST runs: the affordance is GONE and BOTH busy
+    // "Accepting…" buttons (the dialog's confirm AND the card's gated action
+    // behind it) are disabled — double-accept impossible.
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Counter offer" }),
+      ).toBeNull();
+    });
+    // (The card sits behind the dialog's aria-hidden backdrop, so the busy
+    // labels are matched by text, not role.)
+    const busyLabels = screen.getAllByText("Accepting…");
+    expect(busyLabels.length).toBe(2);
+    for (const label of busyLabels) {
+      expect(
+        (label.closest("button") as HTMLButtonElement | null)?.disabled,
+      ).toBe(true);
+    }
+    acceptPost.release(jsonRes({ ok: true }));
+    // Resolution: dialog closes, the invalidated refetch re-renders server truth.
+    expect(await screen.findByText("Accepted")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Accepting…" })).toBeNull();
+  });
+});
+
+describe("ChatRoomPage — offer amount dialog (E8)", () => {
+  function greenOfferPost(
+    log: Array<{ body: string }>,
+  ): Record<string, RouteHandler> {
+    return {
+      ...offerRoomHandlers(() => jsonRes(page([]))),
+      "POST /api/chats/room-1/offers": (_input, init) => {
+        log.push({ body: String(init?.body ?? "") });
+        return jsonRes(offerMsg({ senderId: "u1" }), 201);
+      },
+    };
+  }
+
+  it("opens empty, rejects an empty or sub-₹1 submit inline (dialog stays open), then posts integer paise and closes on success", async () => {
+    const posts: Array<{ body: string }> = [];
+    mount(greenOfferPost(posts));
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Make an offer" }),
+    );
+    const input = screen.getByLabelText("Your offer") as HTMLInputElement;
+    expect(input.value).toBe("");
+    // Empty submit: the inline 14px destructive validation, no dead submit.
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    expect(
+      await screen.findByText("Enter an amount of at least ₹1."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send offer" })).toBeTruthy();
+    // Sub-₹1: the same inline rejection.
+    await user.type(input, "0.5");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    expect(screen.getByText("Enter an amount of at least ₹1.")).toBeTruthy();
+    // Valid amount: rupees → integer paise on the wire.
+    await user.clear(input);
+    await user.type(input, "1200");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ amount: 120000 });
+    // Success closes the dialog.
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Your offer")).toBeNull();
+    });
+  });
+
+  it("shows the busy 'Sending…' submit while the POST runs, then a 429 INSIDE the dialog with the amount preserved", async () => {
+    const offerPost = deferred();
+    mount({
+      ...offerRoomHandlers(() => jsonRes(page([]))),
+      "POST /api/chats/room-1/offers": () => offerPost.promise,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Make an offer" }),
+    );
+    await user.type(screen.getByLabelText("Your offer"), "1200");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    const busy = (await screen.findByRole("button", {
+      name: "Sending…",
+    })) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    offerPost.release(
+      jsonRes({ error: { code: "RATE_LIMITED", message: "slow down" } }, 429),
+    );
+    // The 429 mounts the fixed offer copy inside the dialog; the dialog stays
+    // open and the entered amount is preserved.
+    expect(
+      await screen.findByText(
+        "You're sending offers too quickly. Try again in a moment.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Your offer")).not.toBeNull();
+    expect(
+      (screen.getByLabelText("Your offer") as HTMLInputElement).value,
+    ).toBe("1200");
+    expect(screen.getByRole("button", { name: "Keep typing" })).toBeTruthy();
+  });
+
+  it("mounts the standard network copy inside the dialog for a thrown fetch", async () => {
+    mount({
+      ...offerRoomHandlers(() => jsonRes(page([]))),
+      "POST /api/chats/room-1/offers": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Make an offer" }),
+    );
+    await user.type(screen.getByLabelText("Your offer"), "900");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    expect(
+      await screen.findByText(
+        "Can't reach the marketplace. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Your offer")).not.toBeNull();
+  });
+});
+
+describe("ChatRoomPage — accept confirm (E9, the phase's only confirmation)", () => {
+  it("opens with the verbatim copy and takes NO action on 'Not yet'", async () => {
+    const acceptCalls = vi.fn();
+    mount({
+      ...offerRoomHandlers(() => jsonRes(page([offerMsg({ amount: 150000 })]))),
+      "POST /api/chats/room-1/offers/offer-1/accept": () => {
+        acceptCalls();
+        return jsonRes({ ok: true });
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    expect(await screen.findByText("Accept ₹1,500 offer?")).toBeTruthy();
+    // The body interpolates {title} (two-line clamp) and {name} (truncate)
+    // inside their spans; the connecting sentence is the description's own
+    // direct text (getByText reads direct text nodes — the regexes match it).
+    expect(screen.getByText(/will be marked reserved for/)).toBeTruthy();
+    expect(
+      screen.getByText(/Other pending offers will be declined\./),
+    ).toBeTruthy();
+    expect(screen.getByText("“Hero Sprint pro cycle”")).toBeTruthy();
+    const titleSpan = screen.getByText(
+      "“Hero Sprint pro cycle”",
+    ) as HTMLElement;
+    expect(titleSpan.className).toContain("line-clamp-2");
+    // {name} renders in the dialog too (the header carries the same name).
+    expect(screen.getAllByText("Riya Seller").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("button", { name: "Not yet" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Not yet" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Accept ₹1,500 offer?")).toBeNull();
+    });
+    expect(acceptCalls).not.toHaveBeenCalled();
+  });
+
+  it("on a 409 accept: the server message lands verbatim in the room alert, the dialog closes, and the invalidated refetch re-renders the chip — never an optimistic flip", async () => {
+    let messageCalls = 0;
+    mount({
+      ...offerRoomHandlers(() => {
+        messageCalls += 1;
+        return jsonRes(
+          page([
+            offerMsg({ status: messageCalls === 1 ? "PENDING" : "DECLINED" }),
+          ]),
+        );
+      }),
+      "POST /api/chats/room-1/offers/offer-1/accept": () =>
+        jsonRes(
+          {
+            error: {
+              code: "CONFLICT",
+              message:
+                "That didn't go through — the listing is currently reserved.",
+            },
+          },
+          409,
+        ),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Accept offer" }),
+    );
+    // Verbatim server message in the room-level alert (E7).
+    expect(
+      await screen.findByText(
+        "That didn't go through — the listing is currently reserved.",
+      ),
+    ).toBeTruthy();
+    // The dialog closed on the failed resolution (E9).
+    expect(screen.queryByText("Accept ₹1,200 offer?")).toBeNull();
+    // The SAME-error invalidation refetched the messages cache; the chip now
+    // renders the SERVER's truth (the only two states this card ever showed
+    // are the two fixture states — no client-side flip exists).
+    expect(await screen.findByText("Declined")).toBeTruthy();
+    expect(messageCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("renders the fallback copy when the 409 body is not the shared shape, and still self-corrects", async () => {
+    let messageCalls = 0;
+    mount({
+      ...offerRoomHandlers(() => {
+        messageCalls += 1;
+        return jsonRes(
+          page([
+            offerMsg({ status: messageCalls === 1 ? "PENDING" : "DECLINED" }),
+          ]),
+        );
+      }),
+      "POST /api/chats/room-1/offers/offer-1/accept": () =>
+        new Response("<html>gateway</html>", {
+          status: 502,
+          headers: { "Content-Type": "text/html" },
+        }),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Accept offer" }),
+    );
+    expect(
+      await screen.findByText(
+        "That didn't go through — the offer or listing just changed.",
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText("Declined")).toBeTruthy();
+  });
+});
+
+describe("ChatRoomPage — decline + counter (no confirmation, server-truth re-render)", () => {
+  it("declines directly with NO confirmation dialog and flips the chip via the invalidated refetch", async () => {
+    let messageCalls = 0;
+    let declineCalled = 0;
+    mount({
+      ...offerRoomHandlers(() => {
+        messageCalls += 1;
+        return jsonRes(
+          page([
+            offerMsg({ status: messageCalls === 1 ? "PENDING" : "DECLINED" }),
+          ]),
+        );
+      }),
+      "POST /api/chats/room-1/offers/offer-1/decline": () => {
+        declineCalled += 1;
+        return jsonRes({ ok: true });
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Decline" }));
+    // Recoverable move — the POST fires immediately, no confirm step.
+    await waitFor(() => expect(declineCalled).toBe(1));
+    expect(await screen.findByText("Declined")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Not yet" })).toBeNull();
+  });
+
+  it("mounts the room-level alert on a declined-offer conflict (server message verbatim) with the card still mounted", async () => {
+    mount({
+      ...offerRoomHandlers(() => jsonRes(page([offerMsg()]))),
+      "POST /api/chats/room-1/offers/offer-1/decline": () =>
+        jsonRes(
+          {
+            error: {
+              code: "CONFLICT",
+              message:
+                "That didn't go through — the listing is currently reserved.",
+            },
+          },
+          409,
+        ),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Decline" }));
+    expect(
+      await screen.findByText(
+        "That didn't go through — the listing is currently reserved.",
+      ),
+    ).toBeTruthy();
+    // The card stays mounted (E7) with its live chip + actions.
+    expect(screen.getByText("Riya Seller offered")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
+  });
+
+  it("routes a card's Counter tap through the SAME amount dialog under the 'Counter offer' title", async () => {
+    const posts: Array<{ body: string }> = [];
+    mount({
+      ...offerRoomHandlers(() => jsonRes(page([offerMsg()]))),
+      "POST /api/chats/room-1/offers": (_input, init) => {
+        posts.push({ body: String(init?.body ?? "") });
+        return jsonRes(
+          offerMsg({ id: "m-offer-2", offerId: "offer-2", senderId: "u1" }),
+          201,
+        );
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Counter" }));
+    // The dialog title is the D-05 counter language.
+    expect(
+      await screen.findByRole("heading", { name: "Counter offer" }),
+    ).toBeTruthy();
+    await user.type(screen.getByLabelText("Your offer"), "1100");
+    await user.click(screen.getByRole("button", { name: "Send offer" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ amount: 110000 });
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Your offer")).toBeNull();
     });
   });
 });
