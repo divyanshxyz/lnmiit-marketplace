@@ -25,6 +25,13 @@ import { online, addSocket, removeSocket } from "./presence";
 // (chatRepo.listRoomIdsForUser). A freshly joined room additionally gets a current-
 // presence snapshot for BOTH participants on the joining socket alone, so the room
 // header dot (05-06) shows the truth immediately.
+//
+// CR-02 containment (05-10): every async socket path is self-contained — the gateway
+// may log, never crash. Socket.io discards an async listener's returned promise and
+// `void` does not catch, so a transient Neon/Prisma rejection would otherwise escape
+// into Node 22's default unhandled-rejection exit and take the whole single process
+// (REST + workers + sockets) down. The chat:join wrapper and broadcastPresence's
+// try/catch keep every rejection local.
 
 type AuthedIo = Server<
   ClientToServerEvents,
@@ -36,19 +43,28 @@ type AuthedIo = Server<
 /**
  * Fan a presence transition out to every room the user participates in. Room-scoped
  * booleans only — no socketId in the payload, no per-socket noise.
+ *
+ * CR-02 containment: presence is advisory — the listRoomIdsForUser DB read and the
+ * emit loop are wrapped so a transient Neon/Prisma failure logs and swallows instead
+ * of rejecting. The `void broadcastPresence(...)` call sites on connect/disconnect
+ * then cannot produce unhandled rejections.
  */
 async function broadcastPresence(
   io: AuthedIo,
   userId: string,
   onlineNow: boolean,
 ): Promise<void> {
-  const rooms = await chatRepo.listRoomIdsForUser(userId);
-  for (const { id } of rooms) {
-    io.to(`chat:${id}`).emit("presence:update", {
-      roomId: id,
-      userId,
-      online: onlineNow,
-    });
+  try {
+    const rooms = await chatRepo.listRoomIdsForUser(userId);
+    for (const { id } of rooms) {
+      io.to(`chat:${id}`).emit("presence:update", {
+        roomId: id,
+        userId,
+        online: onlineNow,
+      });
+    }
+  } catch (err) {
+    console.error("presence broadcast failed (advisory — swallowed)", err);
   }
 }
 
@@ -65,31 +81,42 @@ export function registerHandlers(io: AuthedIo): void {
       void broadcastPresence(io, userId, true);
     }
 
-    socket.on("chat:join", async ({ roomId }) => {
-      // The membership door (the two-doors rule: the socket join mirrors every REST
-      // read's check). A non-participant's join is IGNORED — never joins the room,
-      // never errors, never leaks the room's existence.
-      if (!(await chatRepo.isParticipant(userId, roomId))) {
-        return;
-      }
-      socket.join(`chat:${roomId}`);
+    socket.on("chat:join", ({ roomId }) => {
+      // The registration is SYNCHRONOUS: Socket.io's dispatch discards an async
+      // listener's returned promise (CR-02), so the async body runs inside an
+      // immediately-invoked wrapper whose .catch owns every rejection in the chain.
+      void (async () => {
+        // The membership door (the two-doors rule: the socket join mirrors every REST
+        // read's check). A non-participant's join is IGNORED — never joins the room,
+        // never errors, never leaks the room's existence. A REJECTED isParticipant
+        // fails CLOSED exactly like a false one: the catch below returns without
+        // joining, erroring to the client, or leaking existence.
+        if (!(await chatRepo.isParticipant(userId, roomId))) {
+          return;
+        }
+        socket.join(`chat:${roomId}`);
 
-      // The join snapshot: current presence for BOTH participants, emitted to THIS
-      // socket only — a freshly opened room shows the truth immediately without
-      // waiting for the next transition (Pitfall 9's stale-dot fix on the read side).
-      const room = await chatRepo.findRoomById(roomId);
-      if (!room) {
-        return; // vanished between the check and the read — nothing to snapshot
-      }
-      socket.emit("presence:update", {
-        roomId,
-        userId: room.buyerId,
-        online: online(room.buyerId),
-      });
-      socket.emit("presence:update", {
-        roomId,
-        userId: room.sellerId,
-        online: online(room.sellerId),
+        // The join snapshot: current presence for BOTH participants, emitted to THIS
+        // socket only — a freshly opened room shows the truth immediately without
+        // waiting for the next transition (Pitfall 9's stale-dot fix on the read side).
+        const room = await chatRepo.findRoomById(roomId);
+        if (!room) {
+          return; // vanished between the check and the read — nothing to snapshot
+        }
+        socket.emit("presence:update", {
+          roomId,
+          userId: room.buyerId,
+          online: online(room.buyerId),
+        });
+        socket.emit("presence:update", {
+          roomId,
+          userId: room.sellerId,
+          online: online(room.sellerId),
+        });
+      })().catch((err) => {
+        // Join is advisory on failure (CR-02): log and return WITHOUT joining —
+        // fail-closed, identical surface to the non-participant case.
+        console.error("chat:join failed — join not granted (fail-closed)", err);
       });
     });
 
