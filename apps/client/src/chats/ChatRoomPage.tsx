@@ -1,41 +1,84 @@
 import {
+  OFFER_STATE_LABELS,
   STATUS_LABELS,
   type ChatRoomDetail,
   type ListingStatus,
+  type Message,
+  type OfferStatus,
 } from "@lnm/shared";
-import { ArrowLeft, ImagePlus } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ImagePlus, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
+import { Input } from "@/input";
 import { Skeleton } from "@/skeleton";
 import {
+  appendMessageToCache,
   ChatApiError,
+  markOutgoingFailed,
+  markOutgoingSending,
+  pushOutgoingMessage,
+  removeOutgoingMessage,
+  useChatMessages,
   useChatRoom,
   useMarkSeen,
+  useOutgoingMessages,
+  usePostMessage,
   useRoomPresence,
+  type OutgoingMessage,
 } from "./chatsApi";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
-import { useSocketConnected } from "../lib/socket";
+import { socket, useSocketConnected } from "../lib/socket";
+import { timeAgo as timeAgoLabel } from "../lib/timeAgo";
+import { useSession } from "../stores/session";
 
 // Chat room (S8, D-12, 05-06): the full-page /chats/:roomId surface — a
 // full-height column under the shell: pinned header (back / listing summary
-// strip / counterpart presence) -> connection banner (informational) -> body
-// (message list + composer, 05-06 Task 3). REST-first: the header reads
-// useChatRoom, the D-13 re-arm fires markSeen once per room open, and the
-// socket layer only adds live fan-out + presence on top. States per the E4
-// matrix: skeleton header WITHOUT presence (presence appears with fetched
-// data), error Alert + Try again with the back button always functional, and
-// the 404 gone state with no partial room render (404 parity — missing room,
-// foreign room, tombstoned listing all answer NOT_FOUND).
+// strip / counterpart presence) -> connection banner (informational) -> message
+// list (the scroll container) -> composer bar (pinned). REST-first: history
+// loads over the keyset REST query, sends are optimistic-over-REST (the socket
+// echo dedupes by server id), and the socket layer adds live fan-out + presence
+// only. States per the E5/E6 matrix: history empty/loading/error/populated
+// with consecutive-sender grouping and centered system notes; the composer's
+// optimistic -> firm -> failed-ring-retry lifecycle with the 429 alert slot.
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
 const GONE_COPY = "This chat is no longer available.";
 const BANNER_COPY = "Connection lost — reconnecting…";
+const EMPTY_ROOM_COPY = "No messages yet — start the conversation below.";
+const NOT_SENT_COPY = "Not sent. Tap to retry.";
+const MESSAGE_RATE_LIMIT_COPY =
+  "You're sending messages too quickly. Try again in a moment.";
+
+// Optimistic temp ids are client-only (the REST ack replaces them by pairing
+// through the outgoing slice — the server never sees them).
+let tempSeq = 0;
+function nextTempId(): string {
+  tempSeq += 1;
+  return `temp-${Date.now().toString(36)}-${tempSeq}`;
+}
+
+/** Initials for the 32px avatar circle — first letters of the first two words
+ * (the seller-card pattern); the generic "Student" fallback collapses to "S". */
+function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const first = words[0]?.charAt(0) ?? "";
+  const last =
+    words.length > 1 ? (words[words.length - 1]?.charAt(0) ?? "") : "";
+  return `${first}${last}`.toUpperCase();
+}
+
+/** The full timestamp riding every timeAgo's title attribute. */
+function fullTimestamp(iso: string): string {
+  return new Date(iso).toLocaleString();
+}
 
 // The S3.1 status Badge mapping (verbatim from the detail facts block and the
 // hub rows — AVAILABLE secondary, RESERVED outline, SOLD the stamp fill,
@@ -59,6 +102,27 @@ function StatusBadge({ status }: { status: ListingStatus }) {
     );
   }
   return <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>;
+}
+
+// Offer state chip (S8 offer-card row): PENDING outline, ACCEPTED the
+// SOLD-stamp fill ("committed" — never emerald, never red), the replaced
+// states muted outline. Labels from the shared map.
+function OfferStateChip({ status }: { status: OfferStatus }) {
+  if (status === "ACCEPTED") {
+    return (
+      <Badge className="bg-foreground text-background border-transparent">
+        {OFFER_STATE_LABELS[status]}
+      </Badge>
+    );
+  }
+  if (status === "PENDING") {
+    return <Badge variant="outline">{OFFER_STATE_LABELS[status]}</Badge>;
+  }
+  return (
+    <Badge variant="outline" className="text-muted-foreground">
+      {OFFER_STATE_LABELS[status]}
+    </Badge>
+  );
 }
 
 // The pinned header (S8): ghost ArrowLeft back -> /chats, the listing summary
@@ -228,9 +292,420 @@ function GoneState() {
   );
 }
 
+// --- Message list (S8, E5) ------------------------------------------------------
+
+// One render row: a schema-validated server message or an optimistic send.
+type ChatRow =
+  | { type: "server"; message: Message }
+  | { type: "optimistic"; entry: OutgoingMessage };
+
+function rowKey(row: ChatRow): string {
+  return row.type === "server"
+    ? `s-${row.message.id}`
+    : `o-${row.entry.tempId}`;
+}
+
+function rowSenderId(row: ChatRow, myId: string | null): string | null {
+  return row.type === "server" ? row.message.senderId : myId;
+}
+
+interface MessageGroup {
+  key: string;
+  /** null = system note (renders centered between runs). */
+  senderId: string | null;
+  rows: ChatRow[]; // oldest -> newest within the run
+  systemBody: string | null;
+}
+
+/** Consecutive same-sender rows group into one run (one timestamp under the
+ * last timestamped bubble); SYSTEM notes break runs and render sender-less. */
+function buildGroups(rows: ChatRow[], myId: string | null): MessageGroup[] {
+  const groups: MessageGroup[] = [];
+  for (const row of rows) {
+    if (row.type === "server" && row.message.kind === "SYSTEM") {
+      groups.push({
+        key: `sys-${row.message.id}`,
+        senderId: null,
+        rows: [row],
+        systemBody: row.message.body,
+      });
+      continue;
+    }
+    const senderId = rowSenderId(row, myId);
+    const last = groups[groups.length - 1];
+    if (last && last.senderId === senderId) {
+      last.rows.push(row);
+    } else {
+      groups.push({
+        key: `run-${rowKey(row)}`,
+        senderId,
+        rows: [row],
+        systemBody: null,
+      });
+    }
+  }
+  return groups;
+}
+
+// E5 loading: 5-6 bubble-shaped skeletons alternating alignment — never a
+// spinner-only page, never a flash of the empty state.
+function ListSkeleton() {
+  return (
+    <div className="flex flex-col gap-2" aria-hidden="true">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div
+          key={index}
+          className={`flex ${index % 2 === 0 ? "justify-start" : "justify-end"}`}
+        >
+          <Skeleton className="h-10 w-2/3 max-w-[75%] rounded-xl" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// The offer-card slot (CHAT-03/D-05): the bubble-styled block aligned to its
+// author's side (the group flow aligns it) with framing line, amount, and
+// state chip — 05-07 fills the action row interior without structural change.
+function OfferCardSlot({
+  message,
+  myId,
+  counterpartName,
+}: {
+  message: Extract<Message, { kind: "OFFER" }>;
+  myId: string | null;
+  counterpartName: string;
+}) {
+  const mine = message.senderId === myId;
+  return (
+    <div className="bg-card ring-border max-w-[75%] rounded-xl px-3 py-2 ring-1">
+      <p className="text-muted-foreground text-sm">
+        {mine ? "You offered" : `${counterpartName} offered`}
+      </p>
+      <p className="font-heading text-xl leading-[1.2] font-semibold">
+        {formatPrice(message.offer.amount)}
+      </p>
+      <div className="mt-1">
+        <OfferStateChip status={message.offer.status} />
+      </div>
+      {/* 05-07 mounts the action row (recipient of a PENDING offer) or the
+          author's waiting line here — the interior below the chip is the
+          reserved slot; this block's placement proves the alignment. */}
+    </div>
+  );
+}
+
+// One bubble (E5/E6): own right-filled neutral, counterpart left-outlined,
+// both wrapping (whitespace-pre-wrap, never truncate — the 2000-char shared
+// cap bounds the worst case). Optimistic sends render dimmed without a
+// timestamp until the REST ack firms them; failed sends carry the destructive
+// retry ring and the tap-to-retry line.
+function Bubble({
+  row,
+  myId,
+  counterpartName,
+  onRetry,
+}: {
+  row: ChatRow;
+  myId: string | null;
+  counterpartName: string;
+  onRetry: (entry: OutgoingMessage) => void;
+}) {
+  if (row.type === "optimistic") {
+    const { entry } = row;
+    const failed = entry.status === "failed";
+    const bubbleClass = `max-w-full rounded-xl px-3 py-2 text-left text-base whitespace-pre-wrap bg-secondary text-secondary-foreground ${
+      failed ? "ring-destructive ring-1" : "opacity-60"
+    }`;
+    return (
+      <div className="flex max-w-[75%] flex-col items-end gap-0.5">
+        {failed ? (
+          <button
+            type="button"
+            className={`cursor-pointer ${bubbleClass}`}
+            onClick={() => onRetry(entry)}
+          >
+            {entry.body}
+          </button>
+        ) : (
+          <div className={bubbleClass}>{entry.body}</div>
+        )}
+        {failed && (
+          <span className="text-destructive text-sm">{NOT_SENT_COPY}</span>
+        )}
+      </div>
+    );
+  }
+  const message = row.message;
+  if (message.kind === "OFFER") {
+    return (
+      <OfferCardSlot
+        message={message}
+        myId={myId}
+        counterpartName={counterpartName}
+      />
+    );
+  }
+  const mine = message.senderId === myId;
+  return (
+    <div
+      className={`max-w-[75%] rounded-xl px-3 py-2 text-base whitespace-pre-wrap ${
+        mine
+          ? "bg-secondary text-secondary-foreground"
+          : "bg-card ring-border text-foreground ring-1"
+      }`}
+    >
+      {message.body}
+    </div>
+  );
+}
+
+// One group: system notes render centered between runs (E10 — sender-less, no
+// bubble, 14px muted, 8px vertical margins); counterpart runs lead with the
+// 32px initials avatar; the run's ONE timeAgo renders under the last bubble
+// when that bubble is server truth (optimistic tails defer the timestamp).
+function MessageGroupView({
+  group,
+  myId,
+  counterpartName,
+  onRetry,
+}: {
+  group: MessageGroup;
+  myId: string | null;
+  counterpartName: string;
+  onRetry: (entry: OutgoingMessage) => void;
+}) {
+  if (group.systemBody !== null) {
+    return (
+      <p className="text-muted-foreground my-2 text-center text-sm">
+        {group.systemBody}
+      </p>
+    );
+  }
+  const mine = group.senderId === myId;
+  const lastRow = group.rows[group.rows.length - 1];
+  const lastServer =
+    lastRow?.type === "server" && lastRow.message.kind !== "SYSTEM"
+      ? lastRow.message
+      : null;
+  return (
+    <div
+      className={`flex flex-col gap-1 ${mine ? "items-end" : "items-start"}`}
+    >
+      {!mine && (
+        <div
+          aria-hidden="true"
+          className="bg-secondary text-secondary-foreground flex size-8 flex-none items-center justify-center rounded-full text-sm font-semibold"
+        >
+          {initialsOf(counterpartName)}
+        </div>
+      )}
+      {group.rows.map((row) => (
+        <Bubble
+          key={rowKey(row)}
+          row={row}
+          myId={myId}
+          counterpartName={counterpartName}
+          onRetry={onRetry}
+        />
+      ))}
+      {lastServer && (
+        <span
+          className="text-muted-foreground text-sm"
+          title={fullTimestamp(lastServer.createdAt)}
+        >
+          {timeAgoLabel(lastServer.createdAt)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// E5 populated + empty + error + loading, over the keyset history: pages fetch
+// newest-first and grow OLDER via fetchNextPage ("Load earlier messages"); the
+// flatten reverses both levels so the DOM reads oldest -> newest. Auto-scroll
+// follows the bottom on open and on new tails while the user is already near
+// the bottom — reading older history is never yanked.
+function MessageList({
+  messages,
+  outgoing,
+  myId,
+  counterpartName,
+  onRetry,
+}: {
+  messages: ReturnType<typeof useChatMessages>;
+  outgoing: OutgoingMessage[];
+  myId: string | null;
+  counterpartName: string;
+  onRetry: (entry: OutgoingMessage) => void;
+}) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const nearBottomRef = useRef(true);
+
+  const rows = useMemo<ChatRow[]>(() => {
+    // Pages fetch newest-first and grow OLDER; reverse both levels so the DOM
+    // reads oldest -> newest, then append the optimistic sends (they render
+    // after the history, as the newest tails).
+    const serverRows: ChatRow[] = (messages.data?.pages ?? [])
+      .slice()
+      .reverse()
+      .flatMap((page) => page.messages.slice().reverse())
+      .map((message) => ({ type: "server", message }) as ChatRow);
+    return [
+      ...serverRows,
+      ...outgoing.map((entry) => ({ type: "optimistic", entry }) as ChatRow),
+    ];
+  }, [messages.data, outgoing]);
+
+  const tailKey = rows.length > 0 ? rowKey(rows[rows.length - 1]) : "";
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (nearBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [tailKey]);
+
+  return (
+    // The list IS the scroll container (E5 overflow) — long histories and
+    // wrapped long messages never clip.
+    <div
+      ref={listRef}
+      onScroll={() => {
+        const el = listRef.current;
+        if (!el) return;
+        nearBottomRef.current =
+          el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+      }}
+      className="flex-1 overflow-y-auto px-4 py-3"
+    >
+      <div className="mx-auto flex max-w-2xl flex-col gap-2">
+        {messages.isPending ? (
+          <ListSkeleton />
+        ) : messages.isError ? (
+          // E5 error: destructive Alert + Try again re-firing the history
+          // query (the fixed binding network copy — the query-failure
+          // convention); a socket reconnect ALSO invalidates this key via the
+          // bridge so fan-out resumes against server truth.
+          <Alert variant="destructive">
+            <AlertDescription className="flex items-center justify-between gap-3">
+              <span>{NETWORK_ERROR_COPY}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => void messages.refetch()}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : rows.length === 0 ? (
+          // E5 empty: a fresh room is usable the moment it exists (D-04) —
+          // the documented line above the composer; the offer affordance
+          // (05-07) stays available.
+          <p className="text-muted-foreground my-2 text-center text-sm">
+            {EMPTY_ROOM_COPY}
+          </p>
+        ) : (
+          <>
+            {messages.hasNextPage && (
+              // Load earlier (E5 loading): centered outline sm button at the
+              // list top; busy "Loading…" + disabled while the older page
+              // fetches; exhausted history renders nothing.
+              <div className="flex justify-center pb-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={messages.isFetchingNextPage}
+                  onClick={() => void messages.fetchNextPage()}
+                >
+                  {messages.isFetchingNextPage
+                    ? "Loading…"
+                    : "Load earlier messages"}
+                </Button>
+              </div>
+            )}
+            {buildGroups(rows, myId).map((group) => (
+              <MessageGroupView
+                key={group.key}
+                group={group}
+                myId={myId}
+                counterpartName={counterpartName}
+                onRetry={onRetry}
+              />
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// timeAgoLabel renders the run's single timestamp via the shared ladder.
+
+// --- Composer bar (S8, E6) ------------------------------------------------------
+
+// One row: the Make-an-Offer affordance slot (05-07 mounts the real button) ·
+// the flex-1 single-line Input · the default icon send Button. Enter submits
+// via implicit form submit; the destructive message-429 alert mounts in the
+// single slot directly above the composer row. The input clears immediately on
+// submit — rapid sends are independent REST calls (the input never blocks).
+function Composer({
+  alert,
+  onSend,
+}: {
+  alert: string | null;
+  onSend: (body: string) => void;
+}) {
+  const [input, setInput] = useState("");
+  return (
+    <div className="border-border border-t px-4 py-3">
+      {alert && (
+        <Alert variant="destructive" className="mb-2">
+          <AlertDescription>{alert}</AlertDescription>
+        </Alert>
+      )}
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const body = input;
+          setInput(""); // the input clears immediately on submit (E6)
+          onSend(body);
+        }}
+      >
+        {/* 05-07 mounts the Make-an-Offer affordance in this flex-none slot. */}
+        <div className="flex-none" aria-hidden="true" />
+        <Input
+          aria-label="Message"
+          placeholder="Message…"
+          value={input}
+          maxLength={2000}
+          onChange={(event) => setInput(event.target.value)}
+          className="flex-1"
+        />
+        <Button
+          type="submit"
+          size="icon"
+          aria-label="Send message"
+          disabled={!input.trim()}
+        >
+          <Send aria-hidden="true" />
+        </Button>
+      </form>
+    </div>
+  );
+}
+
 export function ChatRoomPage() {
   const params = useParams();
   const roomId = params.roomId ?? "";
+  const queryClient = useQueryClient();
+  const myId = useSession((s) => s.user?.id ?? null);
 
   // D-13 re-arm (CHAT-05): markSeen stamps the caller's lastSeenAt once per
   // room open, re-arming the offline-email suppression (05-05 consumes it).
@@ -245,13 +720,75 @@ export function ChatRoomPage() {
     markSeen.mutate();
   }, [roomId, markSeen]);
 
+  // Live fan-out wiring (CHAT-02): the membership join is the ONLY
+  // client->server business event. (Re-)emit on connect and on room change —
+  // a reconnect is a NEW connection, so the active room must re-join before
+  // the server's presence snapshot and message fan-out reach this client.
+  const connected = useSocketConnected();
+  useEffect(() => {
+    if (!connected) return;
+    socket.emit("chat:join", { roomId });
+  }, [roomId, connected]);
+
   const room = useChatRoom(roomId);
-  // 404 parity selects the gone state; every other failure is retryable.
-  const gone = room.error instanceof ChatApiError && room.error.status === 404;
+  const messages = useChatMessages(roomId);
+
+  // 404 parity selects the gone state from either door (room detail or
+  // history); every other failure is retryable.
+  const gone =
+    (room.error instanceof ChatApiError && room.error.status === 404) ||
+    (messages.error instanceof ChatApiError && messages.error.status === 404);
+
+  // The REST-first send lifecycle (E6): optimistic entry -> mutateAsync ->
+  // the ack firms it (append dedupes the echo by server id; the optimistic
+  // twin retires) -> failure flags the entry for the retry ring. 429 mounts
+  // the rate-limit alert; a thrown fetch (network down) mounts the standard
+  // network copy — other server failures leave the feedback on the bubble.
+  const [composerAlert, setComposerAlert] = useState<string | null>(null);
+  const postMessage = usePostMessage(roomId);
+
+  function runSend(body: string, tempId: string): void {
+    postMessage.mutate(body, {
+      onSuccess: (server) => {
+        appendMessageToCache(queryClient, server);
+        removeOutgoingMessage(queryClient, roomId, tempId);
+      },
+      onError: (error) => {
+        markOutgoingFailed(queryClient, roomId, tempId);
+        if (error instanceof ChatApiError && error.status === 429) {
+          setComposerAlert(MESSAGE_RATE_LIMIT_COPY);
+        } else if (!(error instanceof ChatApiError)) {
+          setComposerAlert(NETWORK_ERROR_COPY);
+        }
+      },
+    });
+  }
+
+  function sendMessage(body: string): void {
+    const trimmed = body.trim();
+    if (!trimmed) return;
+    setComposerAlert(null);
+    const tempId = nextTempId();
+    pushOutgoingMessage(queryClient, roomId, {
+      tempId,
+      body: trimmed,
+      status: "sending",
+    });
+    runSend(trimmed, tempId);
+  }
+
+  function retryMessage(entry: OutgoingMessage): void {
+    setComposerAlert(null);
+    markOutgoingSending(queryClient, roomId, entry.tempId);
+    runSend(entry.body, entry.tempId);
+  }
+
+  const counterpartName = room.data?.counterpart.displayName ?? "Student";
+  const outgoing = useOutgoingMessages(roomId);
 
   return (
     // Full-height column under the h-14 shell: header pinned -> banner ->
-    // body (the message list becomes the scroll container in Task 3).
+    // list (the scroll container) -> composer bar pinned.
     <main className="flex h-[calc(100vh-3.5rem)] flex-col">
       <RoomHeader room={room.data ?? null} pending={room.isPending} />
       <ConnectionBanner />
@@ -259,11 +796,17 @@ export function ChatRoomPage() {
         <GoneState />
       ) : room.isError ? (
         <RoomError onRetry={() => void room.refetch()} />
-      ) : room.isPending ? (
-        // Task 3 fills the body: bubble-shaped list skeletons + composer.
-        <div className="flex-1" />
       ) : (
-        <div className="flex-1" />
+        <>
+          <MessageList
+            messages={messages}
+            outgoing={outgoing}
+            myId={myId}
+            counterpartName={counterpartName}
+            onRetry={retryMessage}
+          />
+          <Composer alert={composerAlert} onSend={sendMessage} />
+        </>
       )}
     </main>
   );

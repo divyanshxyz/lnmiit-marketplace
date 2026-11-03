@@ -371,3 +371,35 @@ export function markOutgoingFailed(
     ),
   );
 }
+
+/** Retry tap: the entry returns to the dimmed sending state while the POST
+ * re-runs (E6 — tap retries the POST). */
+export function markOutgoingSending(
+  queryClient: QueryClient,
+  roomId: string,
+  tempId: string,
+): void {
+  const key = outgoingKey(roomId);
+  const prev = queryClient.getQueryData<OutgoingMessage[]>(key) ?? [];
+  queryClient.setQueryData<OutgoingMessage[]>(
+    key satisfies QueryKey,
+    prev.map((entry) =>
+      entry.tempId === tempId ? { ...entry, status: "sending" } : entry,
+    ),
+  );
+}
+
+/**
+ * The composer's optimistic-send slice read (E6): pure cache reader mirroring
+ * the outgoing key shape — enabled:false never fetches; re-renders ride the
+ * cache updates from push/remove/mark helpers and the bridge's echo prune.
+ */
+export function useOutgoingMessages(roomId: string): OutgoingMessage[] {
+  const userId = useSession((s) => s.user?.id ?? null);
+  const query = useQuery({
+    queryKey: ["chats", "outgoing", userId, roomId] satisfies OutgoingKey,
+    queryFn: () => [] as OutgoingMessage[], // never runs (enabled: false)
+    enabled: false,
+  });
+  return query.data ?? [];
+}
