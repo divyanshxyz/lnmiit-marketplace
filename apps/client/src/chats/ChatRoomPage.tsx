@@ -1,10 +1,8 @@
 import {
-  OFFER_STATE_LABELS,
   STATUS_LABELS,
   type ChatRoomDetail,
   type ListingStatus,
   type Message,
-  type OfferStatus,
 } from "@lnm/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ImagePlus, Send } from "lucide-react";
@@ -30,6 +28,7 @@ import {
   useRoomPresence,
   type OutgoingMessage,
 } from "./chatsApi";
+import { OfferCard, type OfferSurface } from "./OfferCard";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { socket, useSocketConnected } from "../lib/socket";
@@ -102,27 +101,6 @@ function StatusBadge({ status }: { status: ListingStatus }) {
     );
   }
   return <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>;
-}
-
-// Offer state chip (S8 offer-card row): PENDING outline, ACCEPTED the
-// SOLD-stamp fill ("committed" — never emerald, never red), the replaced
-// states muted outline. Labels from the shared map.
-function OfferStateChip({ status }: { status: OfferStatus }) {
-  if (status === "ACCEPTED") {
-    return (
-      <Badge className="bg-foreground text-background border-transparent">
-        {OFFER_STATE_LABELS[status]}
-      </Badge>
-    );
-  }
-  if (status === "PENDING") {
-    return <Badge variant="outline">{OFFER_STATE_LABELS[status]}</Badge>;
-  }
-  return (
-    <Badge variant="outline" className="text-muted-foreground">
-      {OFFER_STATE_LABELS[status]}
-    </Badge>
-  );
 }
 
 // The pinned header (S8): ghost ArrowLeft back -> /chats, the listing summary
@@ -364,36 +342,10 @@ function ListSkeleton() {
   );
 }
 
-// The offer-card slot (CHAT-03/D-05): the bubble-styled block aligned to its
-// author's side (the group flow aligns it) with framing line, amount, and
-// state chip — 05-07 fills the action row interior without structural change.
-function OfferCardSlot({
-  message,
-  myId,
-  counterpartName,
-}: {
-  message: Extract<Message, { kind: "OFFER" }>;
-  myId: string | null;
-  counterpartName: string;
-}) {
-  const mine = message.senderId === myId;
-  return (
-    <div className="bg-card ring-border max-w-[75%] rounded-xl px-3 py-2 ring-1">
-      <p className="text-muted-foreground text-sm">
-        {mine ? "You offered" : `${counterpartName} offered`}
-      </p>
-      <p className="font-heading text-xl leading-[1.2] font-semibold">
-        {formatPrice(message.offer.amount)}
-      </p>
-      <div className="mt-1">
-        <OfferStateChip status={message.offer.status} />
-      </div>
-      {/* 05-07 mounts the action row (recipient of a PENDING offer) or the
-          author's waiting line here — the interior below the chip is the
-          reserved slot; this block's placement proves the alignment. */}
-    </div>
-  );
-}
+// The offer-card slot (CHAT-03/D-05) is OfferCard (05-07): the bubble-styled
+// block aligned to its author's side (the group flow aligns it) with the full
+// state matrix — the interior 05-06 reserved is filled without structural
+// change to the list.
 
 // One bubble (E5/E6): own right-filled neutral, counterpart left-outlined,
 // both wrapping (whitespace-pre-wrap, never truncate — the 2000-char shared
@@ -405,11 +357,13 @@ function Bubble({
   myId,
   counterpartName,
   onRetry,
+  offers,
 }: {
   row: ChatRow;
   myId: string | null;
   counterpartName: string;
   onRetry: (entry: OutgoingMessage) => void;
+  offers: OfferSurface;
 }) {
   if (row.type === "optimistic") {
     const { entry } = row;
@@ -439,10 +393,16 @@ function Bubble({
   const message = row.message;
   if (message.kind === "OFFER") {
     return (
-      <OfferCardSlot
+      <OfferCard
         message={message}
-        myId={myId}
+        myUserId={myId}
         counterpartName={counterpartName}
+        listingStatus={offers.listingStatus}
+        offerPending={offers.offerPending}
+        pendingAction={offers.pendingAction}
+        onAccept={offers.onAccept}
+        onDecline={offers.onDecline}
+        onCounter={offers.onCounter}
       />
     );
   }
@@ -469,11 +429,13 @@ function MessageGroupView({
   myId,
   counterpartName,
   onRetry,
+  offers,
 }: {
   group: MessageGroup;
   myId: string | null;
   counterpartName: string;
   onRetry: (entry: OutgoingMessage) => void;
+  offers: OfferSurface;
 }) {
   if (group.systemBody !== null) {
     return (
@@ -507,6 +469,7 @@ function MessageGroupView({
           myId={myId}
           counterpartName={counterpartName}
           onRetry={onRetry}
+          offers={offers}
         />
       ))}
       {lastServer && (
@@ -532,12 +495,14 @@ function MessageList({
   myId,
   counterpartName,
   onRetry,
+  offers,
 }: {
   messages: ReturnType<typeof useChatMessages>;
   outgoing: OutgoingMessage[];
   myId: string | null;
   counterpartName: string;
   onRetry: (entry: OutgoingMessage) => void;
+  offers: OfferSurface;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
@@ -636,6 +601,7 @@ function MessageList({
                 myId={myId}
                 counterpartName={counterpartName}
                 onRetry={onRetry}
+                offers={offers}
               />
             ))}
           </>
@@ -786,6 +752,19 @@ export function ChatRoomPage() {
   const counterpartName = room.data?.counterpart.displayName ?? "Student";
   const outgoing = useOutgoingMessages(roomId);
 
+  // The room-wide offer surface (CHAT-03, 05-07): Task 1 threads the
+  // callbacks with inert bodies so the list wiring is proven; Task 3 swaps
+  // the bodies for the accept-confirm / decline / counter mutations and
+  // composes offerPending from all three mutations' isPending.
+  const offers: OfferSurface = {
+    listingStatus: room.data?.listing.status ?? null,
+    offerPending: false,
+    pendingAction: null,
+    onAccept: (_offerId) => {},
+    onDecline: (_offerId) => {},
+    onCounter: (_offerId) => {},
+  };
+
   return (
     // Full-height column under the h-14 shell: header pinned -> banner ->
     // list (the scroll container) -> composer bar pinned.
@@ -804,6 +783,7 @@ export function ChatRoomPage() {
             myId={myId}
             counterpartName={counterpartName}
             onRetry={retryMessage}
+            offers={offers}
           />
           <Composer alert={composerAlert} onSend={sendMessage} />
         </>
