@@ -11,7 +11,10 @@ import { prisma } from "../lib/prisma";
 // `listing.deletedAt IS NULL` server-side — a room whose listing is tombstoned is
 // unreachable everywhere (the service 404s it on direct reads with the same parity
 // message). lastActivityAt is stamped by the service on EVERY event (message/offer/
-// system note — Pitfall 10); this file only writes what it is told.
+// system note — Pitfall 10); this file only writes what it is told. The D-13
+// suppression is claimNotification's conditional CAS (05-11, WR-03): the first-then-
+// quiet compare-and-swap whose win GATES the offline teaser enqueue — the claim
+// replaced the old read-then-write pair outright.
 
 /** D-10 hub cap (planner resolution, RESEARCH Open Question 1): full fetch, capped at 200 rooms. */
 const HUB_ROOM_CAP = 200;
@@ -247,8 +250,9 @@ export function stampLastActivity(
 /**
  * D-13 re-arm (CHAT-05 groundwork): stamp the CALLER's lastSeenAt column — the
  * buyer/seller column choice rides the room's own ids, so a forged roomId can never
- * write another participant's suppression state. The notifiedAt columns themselves
- * are 05-05's first-then-quiet concern.
+ * write another participant's suppression state. The notifiedAt columns are
+ * claimNotification's CAS concern (05-11): a visit strictly after the last stamp is
+ * exactly what re-arms the compare-and-swap.
  */
 export async function stampSeen(roomId: string, userId: string) {
   const room = await prisma.chatRoom.findUnique({
@@ -266,44 +270,38 @@ export async function stampSeen(roomId: string, userId: string) {
 }
 
 /**
- * The D-13 suppression read (05-05): the role's { notifiedAt, lastSeenAt } pair — the
- * first-then-quiet state machine's inputs. Suppression is QUIET iff notifiedAt is set
- * AND un-seen (lastSeenAt null or <= notifiedAt); the service owns that comparison.
- * Null room → null (the caller aborts silently).
+ * D-13 suppression CAS (05-11, WR-03): ONE parameterized conditional UPDATE that claims
+ * the role's notification right — the WHERE encodes exactly the old first-then-quiet
+ * rule, so the claim WINS (affected count 1) iff the role's notifiedAt IS NULL (never
+ * emailed), OR their lastSeenAt IS NOT NULL AND strictly greater than their notifiedAt
+ * (markSeen re-armed). A count of 0 means the suppression holds: already emailed since
+ * their last visit, or a concurrent caller just won the row (the winner emails, the
+ * loser returns silently — exactly one teaser per away-visit under concurrency; D-13's
+ * Gmail budget is enforced atomically, not by incidental ordering). Prisma's updateMany
+ * WHERE cannot compare two columns, so this is a tagged-template $executeRaw with bind
+ * parameters for roomId/when and Prisma.raw ONLY for the two role-derived column
+ * identifiers (role is the literal union "buyer" | "seller" — never user input; the
+ * identifier switch mirrors stampSeen's column choice). Returns the affected-row count.
  */
-export async function readSuppression(
-  roomId: string,
-  role: "buyer" | "seller",
-) {
-  const room = await prisma.chatRoom.findUnique({
-    where: { id: roomId },
-    select:
-      role === "buyer"
-        ? { buyerNotifiedAt: true, buyerLastSeenAt: true }
-        : { sellerNotifiedAt: true, sellerLastSeenAt: true },
-  });
-  if (!room) return null;
-  return role === "buyer"
-    ? { notifiedAt: room.buyerNotifiedAt, lastSeenAt: room.buyerLastSeenAt }
-    : { notifiedAt: room.sellerNotifiedAt, lastSeenAt: room.sellerLastSeenAt };
-}
-
-/**
- * D-13 stamp (05-05): record that the recipient was JUST emailed — stamped in the same
- * step as the enqueue (check → enqueue → stamp) so further events stay quiet until
- * their next markSeen re-arms. Role-keyed like stampSeen: the role rides the room's own
- * ids, so a forged roomId can never write another participant's column.
- */
-export async function stampNotified(
+export async function claimNotification(
   roomId: string,
   role: "buyer" | "seller",
   when: Date,
-) {
-  return prisma.chatRoom.update({
-    where: { id: roomId },
-    data:
-      role === "buyer" ? { buyerNotifiedAt: when } : { sellerNotifiedAt: when },
-  });
+): Promise<number> {
+  const notifiedCol = role === "buyer" ? "buyerNotifiedAt" : "sellerNotifiedAt";
+  const seenCol = role === "buyer" ? "buyerLastSeenAt" : "sellerLastSeenAt";
+  return prisma.$executeRaw`
+    UPDATE "ChatRoom"
+    SET ${Prisma.raw(`"${notifiedCol}"`)} = ${when}
+    WHERE "id" = ${roomId}
+      AND (
+        ${Prisma.raw(`"${notifiedCol}"`)} IS NULL
+        OR (
+          ${Prisma.raw(`"${seenCol}"`)} IS NOT NULL
+          AND ${Prisma.raw(`"${seenCol}"`)} > ${Prisma.raw(`"${notifiedCol}"`)}
+        )
+      )
+  `;
 }
 
 /**

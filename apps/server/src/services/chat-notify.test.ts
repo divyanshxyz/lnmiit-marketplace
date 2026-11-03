@@ -11,6 +11,7 @@ import { chatMessageJobSchema } from "../workers/mail.types";
 import { mailQueue } from "../workers/queues";
 import { prisma } from "../lib/prisma";
 import * as presence from "../sockets/presence";
+import * as chatRepo from "../repositories/chat.repo";
 import * as chatService from "./chat.service";
 
 // The offline-notify suite (CHAT-05, D-13/D-14/D-15, 05-05) — the first-then-quiet
@@ -210,5 +211,120 @@ describe("D-13/D-14 — the first-then-quiet state machine (postMessage hook)", 
     expect(mailQueue.add).toHaveBeenCalledTimes(1);
     const [, payload] = vi.mocked(mailQueue.add).mock.calls[0]!;
     expect(payload).toMatchObject({ to: buyerEmail, senderName: "Student" });
+  });
+});
+
+// WR-03 (05-11 gap closure): the suppression must be a conditional compare-and-swap
+// that GATES the enqueue — not a read-then-write sequence. The repo-level cases pin the
+// CAS's WHERE shape sequentially (quiet holds, markSeen re-arms); the service-level
+// race case drives TWO simultaneous maybeNotifyOffline calls through Promise.allSettled
+// on the REAL Neon dev branch (the offer-accept.db.test.ts idiom): the second UPDATE
+// blocks on the row lock and re-evaluates the WHERE against the committed row, so
+// exactly one caller wins the right to email.
+describe("WR-03 — the suppression CAS gates the enqueue (05-11)", () => {
+  let listingCas: { id: string }; // sequential CAS semantics
+  let roomCas: { id: string };
+  let listingRace: { id: string }; // the concurrency proof
+  let roomRace: { id: string };
+
+  beforeAll(async () => {
+    const [casListing, raceListing] = await Promise.all([
+      prisma.listing.create({
+        data: {
+          sellerId: sellerId!,
+          slug: `notify-cas-${suffix}`,
+          title: "Notify CAS listing",
+          description: `Created by chat-notify.test.ts (cas)`,
+          category: "MISC",
+          price: 300_000,
+          condition: "GOOD",
+          hostel: "GH",
+        },
+        select: { id: true },
+      }),
+      prisma.listing.create({
+        data: {
+          sellerId: sellerId!,
+          slug: `notify-race-${suffix}`,
+          title: "Notify race listing",
+          description: `Created by chat-notify.test.ts (race)`,
+          category: "MISC",
+          price: 300_000,
+          condition: "GOOD",
+          hostel: "GH",
+        },
+        select: { id: true },
+      }),
+    ]);
+    listingCas = casListing;
+    listingRace = raceListing;
+    roomCas = await prisma.chatRoom.create({
+      data: {
+        listingId: listingCas!.id,
+        buyerId: buyerId!,
+        sellerId: sellerId!,
+      },
+      select: { id: true },
+    });
+    roomRace = await prisma.chatRoom.create({
+      data: {
+        listingId: listingRace!.id,
+        buyerId: buyerId!,
+        sellerId: sellerId!,
+      },
+      select: { id: true },
+    });
+  });
+
+  it("CAS semantics (sequential): a quiet room's first claim wins (1) and an immediate second claim returns 0 — quiet holds", async () => {
+    const first = await chatRepo.claimNotification(
+      roomCas!.id,
+      "seller",
+      new Date(),
+    );
+    expect(first).toBe(1);
+    const second = await chatRepo.claimNotification(
+      roomCas!.id,
+      "seller",
+      new Date(),
+    );
+    expect(second).toBe(0);
+  });
+
+  it("markSeen re-arms the CAS — the next claim wins again after a visit (the D-13 re-arm survives the CAS)", async () => {
+    // The visit must land strictly AFTER the claim's stamp (the > comparison; the
+    // sleep keeps the two DB stamps out of one millisecond — the 05-05 idiom).
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await chatService.markSeen(sellerId!, roomCas!.id);
+    const again = await chatRepo.claimNotification(
+      roomCas!.id,
+      "seller",
+      new Date(),
+    );
+    expect(again).toBe(1);
+  });
+
+  it("two concurrent away-events enqueue EXACTLY one teaser and stamp the seller's notifiedAt once (the WR-03 race, real Neon)", async () => {
+    const job = {
+      kind: "chat-message" as const,
+      senderName: `Race sender ${suffix}`,
+      listingTitle: "Notify race listing",
+      roomId: roomRace!.id,
+    };
+    const results = await Promise.allSettled([
+      chatService.maybeNotifyOffline(roomRace!.id, sellerId!, job),
+      chatService.maybeNotifyOffline(roomRace!.id, sellerId!, job),
+    ]);
+    // Both callers resolve — losing the race is a silent no-op, never an error.
+    for (const result of results) {
+      expect(result.status).toBe("fulfilled");
+    }
+    // THE WR-03 invariant: exactly one winner — one teaser job, one stamp.
+    expect(mailQueue.add).toHaveBeenCalledTimes(1);
+    const room = await prisma.chatRoom.findUnique({
+      where: { id: roomRace!.id },
+      select: { sellerNotifiedAt: true },
+    });
+    expect(room!.sellerNotifiedAt).not.toBeNull();
   });
 });

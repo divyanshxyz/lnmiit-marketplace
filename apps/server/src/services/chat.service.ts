@@ -192,15 +192,25 @@ export async function postMessage(
 }
 
 /**
- * CHAT-05 (D-13/D-14/D-15, 05-05): the offline email rule — the FIRST event that lands
- * while the recipient is away emails once, further events in the room stay quiet until
- * their next visit (markSeen re-arms). The order below is load-bearing:
+ * CHAT-05 (D-13/D-14/D-15, 05-05; CAS hardening 05-11/WR-03): the offline email rule —
+ * the FIRST event that lands while the recipient is away emails once, further events in
+ * the room stay quiet until their next visit (markSeen re-arms). The order below is
+ * load-bearing:
  *   1. resolve the recipient's User row — the envelope address is ALWAYS the DB email
  *      (T-05-14); an absent row aborts silently, never a guessable address;
- *   2. the D-14 offline check — ONE presence-Map lookup, zero Redis commands;
- *   3. the per-participant suppression read (05-01's ChatRoom columns — survives
- *      restarts) — quiet iff a notification is outstanding and un-seen;
- *   4. enqueue through the EXISTING mail queue + stamp notifiedAt in the same step.
+ *   2. the D-14 offline check — ONE presence-Map lookup, zero Redis commands (the
+ *      check stays AHEAD of the CAS: an online recipient is never claimed nor stamped);
+ *   3. the per-participant suppression CAS (05-11's chatRepo.claimNotification — the
+ *      conditional UPDATE whose WHERE encodes exactly the old quiet rule: notifiedAt
+ *      IS NULL OR lastSeenAt > notifiedAt). A count of 0 means the suppression holds —
+ *      already emailed since their last visit, or a concurrent caller just won the row
+ *      (WR-03: two concurrent away-events yield exactly ONE teaser, the winner emails);
+ *   4. enqueue through the EXISTING mail queue ONLY after a won claim — the claim
+ *      GATES the send, so D-13's exactly-1-email invariant is atomic at the DB layer,
+ *      not a read-then-write window.
+ * Accepted trade (the claim precedes the enqueue): an enqueue failure after a won
+ * claim holds suppression until the recipient's next visit — a lost teaser, never a
+ * duplicate.
  * The helper runs strictly AFTER the emitting service's transaction by construction —
  * every call site is post-commit (the enqueue-never-inside-a-tx rule, WORK-01).
  */
@@ -220,17 +230,9 @@ export async function maybeNotifyOffline(
   const isBuyer = room.buyerId === recipientId;
   if (!isBuyer && room.sellerId !== recipientId) return;
   const role = isBuyer ? "buyer" : "seller";
-  const suppression = await chatRepo.readSuppression(roomId, role);
-  if (!suppression) return;
-  const { notifiedAt, lastSeenAt } = suppression;
-  if (
-    notifiedAt !== null &&
-    (lastSeenAt === null || lastSeenAt <= notifiedAt)
-  ) {
-    return; // already emailed since their last visit — stay quiet (D-13)
-  }
+  const claimed = await chatRepo.claimNotification(roomId, role, new Date());
+  if (claimed === 0) return; // quiet holds, or a concurrent caller just won (WR-03)
   await mailQueue.add("chat", { ...job, to: user.email });
-  await chatRepo.stampNotified(roomId, role, new Date());
 }
 
 /**
