@@ -12,7 +12,7 @@ import { prisma } from "../lib/prisma";
 import * as chatRepo from "../repositories/chat.repo";
 import { emitToRoom } from "../sockets/emitter";
 import { conflictMessage } from "./listing.service";
-import { maybeNotifyOffline } from "./chat.service";
+import { notifyOfflineSafe } from "./chat.service";
 
 // Offer service (CHAT-03, 05-02): the structured-offer engine over the 05-01 chat data
 // plane. IDENTITY + 404 PARITY (T-05-01): every call is keyed on the route's req.user.id
@@ -48,6 +48,10 @@ import { maybeNotifyOffline } from "./chat.service";
 // conditional WHEREs. AFTER-COMMIT EMIT RULE (Pitfall 5): the interactive transaction
 // is strictly awaited with zero network calls inside; emitToRoom fans out strictly
 // AFTER commit (a no-op while io is unwired).
+// WR-02 (05-11): the notify path is error-contained — every post-commit notify call
+// site rides chat.service's notifyOfflineSafe wrapper, so committed sends/accepts/
+// declines never 500 on a Redis/mail outage (the optional email degrades to a log
+// line; the wire outcome of a committed write is never influenced by the notify).
 
 const NOT_FOUND_MESSAGE = "Chat room not found.";
 const RACE_CONFLICT_MESSAGE =
@@ -190,7 +194,7 @@ export async function makeOffer(
       ? room.buyer.displayName
       : room.seller.displayName) ?? "Student";
   if (created.counteredAuthorId !== null) {
-    await maybeNotifyOffline(roomId, created.counteredAuthorId, {
+    await notifyOfflineSafe(roomId, created.counteredAuthorId, {
       kind: "chat-offer-resolved",
       outcome: "countered",
       senderName,
@@ -200,7 +204,7 @@ export async function makeOffer(
     });
   } else {
     const recipientId = room.buyerId === userId ? room.sellerId : room.buyerId;
-    await maybeNotifyOffline(roomId, recipientId, {
+    await notifyOfflineSafe(roomId, recipientId, {
       kind: "chat-offer",
       senderName,
       amount: created.offer.amount,
@@ -397,7 +401,7 @@ export async function acceptOffer(
     select: { displayName: true },
   });
   const accepterName = accepter?.displayName ?? "Student";
-  await maybeNotifyOffline(roomId, resolved.offerAuthorId, {
+  await notifyOfflineSafe(roomId, resolved.offerAuthorId, {
     kind: "chat-offer-resolved",
     outcome: "accepted",
     senderName: accepterName,
@@ -407,7 +411,7 @@ export async function acceptOffer(
   });
   for (const declined of resolved.autoDeclined) {
     if (declined.authorId === userId) continue;
-    await maybeNotifyOffline(declined.roomId, declined.authorId, {
+    await notifyOfflineSafe(declined.roomId, declined.authorId, {
       kind: "chat-offer-resolved",
       outcome: "declined",
       senderName: accepterName,
@@ -464,7 +468,7 @@ export async function declineOffer(
     where: { id: userId },
     select: { displayName: true },
   });
-  await maybeNotifyOffline(roomId, offer.authorId, {
+  await notifyOfflineSafe(roomId, offer.authorId, {
     kind: "chat-offer-resolved",
     outcome: "declined",
     senderName: decliner?.displayName ?? "Student",

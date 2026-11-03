@@ -176,19 +176,42 @@ export async function postMessage(
   // CHAT-05 hook (D-13, 05-05): the recipient's first-away email — strictly AFTER the
   // transaction and the emit (the enqueue-never-inside-a-transaction rule). The
   // sender's teaser identity is the display name with the generic "Student" fallback
-  // (the 03-06 precedent) — never the raw email prefix (D-15).
+  // (the 03-06 precedent) — never the raw email prefix (D-15). The notify rides the
+  // WR-02 error boundary: the message is committed, so a notify failure degrades to a
+  // log line and the wire never reports a failed send (no duplicate retry ring).
   const recipientId = room.buyerId === userId ? room.sellerId : room.buyerId;
   const senderName =
     (room.buyerId === userId
       ? room.buyer.displayName
       : room.seller.displayName) ?? "Student";
-  await maybeNotifyOffline(roomId, recipientId, {
+  await notifyOfflineSafe(roomId, recipientId, {
     kind: "chat-message",
     senderName,
     listingTitle: room.listing.title,
     roomId,
   });
   return payload;
+}
+
+/**
+ * WR-02 (05-11): the SHARED error boundary around the post-commit notify path — the
+ * teaser email is best-effort, while the message/offer write is already committed and
+ * the notify outcome must NEVER influence the REST response (a Redis/mail outage
+ * degrades to a log line; the composer's retry ring cannot duplicate a persisted
+ * message and an accepted offer never reports "That didn't go through"). Every
+ * post-commit call site (postMessage + the five offer sites) rides this wrapper.
+ */
+export async function notifyOfflineSafe(
+  roomId: string,
+  recipientId: string,
+  job: ChatNotifyJob,
+): Promise<void> {
+  try {
+    await maybeNotifyOffline(roomId, recipientId, job);
+  } catch (err) {
+    // Best-effort notify failed after a committed write — swallow + log, never rethrow.
+    console.error("best-effort offline notify failed", err);
+  }
 }
 
 /**

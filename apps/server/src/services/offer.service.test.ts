@@ -44,11 +44,13 @@ const sellerEmail = `offer-svc-seller-${suffix}@lnmiit.ac.in`;
 const buyer1Email = `offer-svc-buyer1-${suffix}@lnmiit.ac.in`;
 const buyer2Email = `offer-svc-buyer2-${suffix}@lnmiit.ac.in`;
 const buyer3Email = `offer-svc-buyer3-${suffix}@lnmiit.ac.in`;
+const buyer4Email = `offer-svc-buyer4-${suffix}@lnmiit.ac.in`;
 const spammerEmail = `offer-svc-spammer-${suffix}@lnmiit.ac.in`;
 let sellerId: string;
 let buyer1Id: string;
 let buyer2Id: string;
 let buyer3Id: string;
+let buyer4Id: string;
 let spammerId: string;
 
 interface ListingRow {
@@ -147,12 +149,15 @@ beforeAll(async () => {
       ["buyer1", buyer1Email],
       ["buyer2", buyer2Email],
       ["buyer3", buyer3Email],
+      ["buyer4", buyer4Email],
       ["spammer", spammerEmail],
     ].map(async ([, email]) =>
       prisma.user.create({ data: { email }, select: { id: true } }),
     ),
   );
-  [sellerId, buyer1Id, buyer2Id, buyer3Id, spammerId] = users.map((u) => u.id);
+  [sellerId, buyer1Id, buyer2Id, buyer3Id, buyer4Id, spammerId] = users.map(
+    (u) => u.id,
+  );
   listingA = await createListing("a");
   listingB = await createListing("b", { negotiable: false });
   listingC = await createListing("c");
@@ -197,9 +202,14 @@ afterAll(async () => {
     await prisma.chatRoom.deleteMany({ where: { listing: { sellerId } } });
     await prisma.listing.deleteMany({ where: { sellerId } });
   }
-  const userIds = [sellerId, buyer1Id, buyer2Id, buyer3Id, spammerId].filter(
-    (id) => typeof id === "string",
-  );
+  const userIds = [
+    sellerId,
+    buyer1Id,
+    buyer2Id,
+    buyer3Id,
+    buyer4Id,
+    spammerId,
+  ].filter((id) => typeof id === "string");
   if (userIds.length > 0) {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   }
@@ -601,5 +611,46 @@ describe("D-16 — offer-event offline notifications (05-05)", () => {
       amount: 465_000,
       roomId: roomO!.id,
     });
+  });
+});
+
+// WR-02 (05-11 gap closure): the offer path's post-commit notify is BEST-EFFORT — a
+// Redis/mail outage must never fail a committed offer (the retry ring cannot duplicate
+// a persisted offer, the wire never reports a lost accept). Fresh buyer4 + fresh room
+// with clean suppression columns AND a clean real rate-limit window (buyer1 has spent
+// the 10-offer cap by this point in the file) so the notify path actually RUNS and
+// reaches the rejecting queue.
+describe("WR-02 — a mail outage can never fail a committed offer (05-11)", () => {
+  let listingP: ListingRow;
+  let roomP: RoomRow; // buyer4 — the containment case
+
+  beforeAll(async () => {
+    listingP = await createListing("p");
+    roomP = await createRoom(listingP!.id, buyer4Id!);
+  });
+
+  beforeEach(() => {
+    presence.resetForTests();
+    vi.mocked(mailQueue.add).mockClear();
+  });
+
+  it("mailQueue.add rejects once → makeOffer still RESOLVES with an offerMessageSchema-valid payload and the OFFER row persists", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(mailQueue.add).mockRejectedValueOnce(new Error("redis down"));
+    const payload = await offerService
+      .makeOffer(buyer4Id!, roomP!.id, 445_000)
+      .then((p) => offerMessageSchema.parse(p));
+    errorSpy.mockRestore();
+    expect(payload.kind).toBe("OFFER");
+    if (payload.kind === "OFFER") {
+      expect(payload.offer.amount).toBe(445_000);
+      expect(payload.offer.status).toBe("PENDING");
+    }
+    const stored = await prisma.message.findFirst({
+      where: { roomId: roomP!.id, kind: "OFFER" },
+      select: { offerId: true },
+    });
+    expect(stored).not.toBeNull();
+    expect(await liveOfferCount(roomP!.id)).toBe(1);
   });
 });

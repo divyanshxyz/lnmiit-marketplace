@@ -328,3 +328,37 @@ describe("WR-03 — the suppression CAS gates the enqueue (05-11)", () => {
     expect(room!.sellerNotifiedAt).not.toBeNull();
   });
 });
+
+// WR-02 (05-11 gap closure): the post-commit notify path is BEST-EFFORT — a Redis/mail
+// outage must degrade to a log line, never fail a committed write. The rejection rides
+// the SAME producer-seam stub the whole suite uses (mockRejectedValueOnce self-restores
+// to the default resolved behavior); the suppression CAS keeps its won claim (a failed
+// enqueue after a win holds quiet until the next visit — the accepted trade), and the
+// committed message must come back to the wire as success with its row persisted.
+describe("WR-02 — a mail outage can never fail a committed write (05-11)", () => {
+  beforeEach(() => {
+    presence.resetForTests();
+    vi.mocked(mailQueue.add).mockClear();
+  });
+
+  it("mailQueue.add rejects once → postMessage still RESOLVES and the message row is persisted (no throw reaches the route)", async () => {
+    // Re-arm the roomMain seller (quiet since the state-machine cases) so the notify
+    // path actually RUNS — the CAS must win before the rejecting queue is reached.
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await chatService.markSeen(sellerId!, roomMain!.id);
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(mailQueue.add).mockRejectedValueOnce(new Error("redis down"));
+    await expect(
+      chatService.postMessage(buyerId!, roomMain!.id, "notify outage ping"),
+    ).resolves.toBeDefined();
+    errorSpy.mockRestore();
+
+    const stored = await prisma.message.findFirst({
+      where: { roomId: roomMain!.id, body: "notify outage ping" },
+      select: { id: true, kind: true },
+    });
+    expect(stored).not.toBeNull();
+    expect(stored!.kind).toBe("TEXT");
+  });
+});
