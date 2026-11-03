@@ -62,3 +62,12 @@ async function shutdown(): Promise<void> {
 
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+
+// Tree-wide backstop behind the sockets gateway's own containment (CR-02, 05-10):
+// installing a handler replaces Node 22's default unhandled-rejection throw, so any
+// future uncontained rejection anywhere in this composition root degrades to a log
+// line instead of a process exit — log, never exit; the shutdown contract above is
+// untouched.
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection contained:", reason);
+});
