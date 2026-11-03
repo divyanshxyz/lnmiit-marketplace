@@ -99,7 +99,9 @@ function AmountForm({
         </Alert>
       )}
       <div className="flex justify-end gap-2">
-        <Dialog.Close render={<Button type="button" variant="ghost" disabled={busy} />}>
+        <Dialog.Close
+          render={<Button type="button" variant="ghost" disabled={busy} />}
+        >
           Keep typing
         </Dialog.Close>
         <Button type="submit" disabled={busy}>

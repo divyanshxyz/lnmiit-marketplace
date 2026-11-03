@@ -123,7 +123,9 @@ export function OfferCard({
             disabled={offerPending}
             onClick={() => onAccept(offer.id)}
           >
-            {accepting && <Loader2 aria-hidden="true" className="animate-spin" />}
+            {accepting && (
+              <Loader2 aria-hidden="true" className="animate-spin" />
+            )}
             {accepting ? "Accepting…" : "Accept"}
           </Button>
           <Button
@@ -133,7 +135,9 @@ export function OfferCard({
             disabled={offerPending}
             onClick={() => onDecline(offer.id)}
           >
-            {declining && <Loader2 aria-hidden="true" className="animate-spin" />}
+            {declining && (
+              <Loader2 aria-hidden="true" className="animate-spin" />
+            )}
             {declining ? "Declining…" : "Decline"}
           </Button>
           <Button
