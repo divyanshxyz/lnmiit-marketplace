@@ -34,6 +34,9 @@ import { conflictMessage } from "./listing.service";
 // WHERE/create keys — the @@unique([listingId, buyerId]) pair serializes create-or-
 // return (P2002 → re-read), and a room that opens inside a race window with a
 // just-reserved listing is an EXISTING room the moment it exists (harmless by D-04).
+// CR-01 (05-08 gap closure): the existing-room lookup precedes this gate — existing
+// rooms are returnable at every listing status, so the gate only shapes NEW-room
+// creation.
 //
 // REST-FIRST PERSISTENCE (roadmap criterion 1): postMessage persists + stamps the
 // room's lastActivityAt in ONE $transaction (two statements, zero external calls
@@ -50,8 +53,11 @@ const CHAT_HISTORY_PAGE_SIZE = 30;
  * CHAT-01/D-10: create-or-return the buyer's ONE room per (listing, buyer). Seller
  * callers answer 409 CONFLICT (no self-chat); a non-AVAILABLE listing answers 409
  * CONFLICT whose message names the CURRENT status (D-04 — the same message shape as
- * every other status gate). A concurrent double-create collapses on the @@unique
- * backstop: P2002 → re-read by (listingId, buyerId) → the winner's room id.
+ * every other status gate). CR-01 (05-08): the existing-room lookup runs BEFORE the
+ * D-04 status gate — an existing room returns its id at every listing status; only a
+ * roomless buyer on a non-AVAILABLE listing hits the 409. A concurrent double-create
+ * collapses on the @@unique backstop: P2002 → re-read by (listingId, buyerId) → the
+ * winner's room id.
  */
 export async function createOrReturnRoom(
   userId: string,
@@ -67,12 +73,15 @@ export async function createOrReturnRoom(
   if (listing.sellerId === userId) {
     throw new AppError(409, "CONFLICT", "You can't chat on your own listing.");
   }
-  if (listing.status !== "AVAILABLE") {
-    throw new AppError(409, "CONFLICT", conflictMessage(listing.status));
-  }
+  // CR-01 (05-08 gap closure): the EXISTING-room lookup precedes the D-04 status
+  // gate — existing rooms are always returnable at every listing status (D-04);
+  // the 409 below is reachable only by a buyer WITHOUT a room on the listing.
   const existing = await chatRepo.findRoomByListingAndBuyer(listingId, userId);
   if (existing) {
     return { id: existing.id };
+  }
+  if (listing.status !== "AVAILABLE") {
+    throw new AppError(409, "CONFLICT", conflictMessage(listing.status));
   }
   try {
     const room = await chatRepo.createRoom({

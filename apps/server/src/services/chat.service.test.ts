@@ -148,6 +148,71 @@ describe("CHAT-01 — create-or-return room", () => {
   });
 });
 
+// CR-01 regression suite (05-08 gap closure): the existing-room lookup must resolve
+// BEFORE the D-04 status gate — a buyer whose room already exists on a listing that
+// later went RESERVED/SOLD re-enters the SAME room from POST /api/chats (200), while
+// the roomless-buyer 409 above keeps pinning the NEW-room gate. Fresh listing via the
+// createListing helper (availListing/secondListing are status-pinned by later
+// describes); buyer3 is the file's roomless-outsider fixture, so the describe
+// restores that state in afterAll for the D-10 hub-empty assertion downstream.
+describe("CHAT-01 CR-01 — existing-room re-entry at every listing status (D-04)", () => {
+  let cr01Listing: { id: string };
+  let cr01Room: { id: string };
+
+  beforeAll(async () => {
+    cr01Listing = await createListing("cr01");
+    cr01Room = await chatService.createOrReturnRoom(buyer3Id!, cr01Listing!.id);
+  });
+
+  afterAll(async () => {
+    // Restore buyer3's roomless-outsider fixture state (the listing itself rides
+    // the file's seller-scoped delete — rooms before listings, FK RESTRICT).
+    if (cr01Listing?.id) {
+      await prisma.chatRoom.deleteMany({
+        where: { listingId: cr01Listing.id },
+      });
+    }
+  });
+
+  it("returns the SAME room id for a buyer whose room already exists on a now-RESERVED listing", async () => {
+    const flipped = await prisma.listing.updateMany({
+      where: { id: cr01Listing!.id, status: "AVAILABLE" },
+      data: { status: "RESERVED" },
+    });
+    expect(flipped.count).toBe(1);
+    // D-04: existing rooms are ALWAYS returnable — 200 semantics, no AppError.
+    const reEntered = await chatService.createOrReturnRoom(
+      buyer3Id!,
+      cr01Listing!.id,
+    );
+    expect(reEntered.id).toBe(cr01Room!.id);
+    expect(
+      await prisma.chatRoom.count({
+        where: { listingId: cr01Listing!.id, buyerId: buyer3Id! },
+      }),
+    ).toBe(1);
+  });
+
+  it("returns the SAME room id again after the listing flips to SOLD, and the pair still holds exactly one room", async () => {
+    const flipped = await prisma.listing.updateMany({
+      where: { id: cr01Listing!.id, status: "RESERVED" },
+      data: { status: "SOLD" },
+    });
+    expect(flipped.count).toBe(1);
+    const reEntered = await chatService.createOrReturnRoom(
+      buyer3Id!,
+      cr01Listing!.id,
+    );
+    expect(reEntered.id).toBe(cr01Room!.id);
+    // Create-or-return, never duplicate: both re-calls collapsed onto one room.
+    expect(
+      await prisma.chatRoom.count({
+        where: { listingId: cr01Listing!.id, buyerId: buyer3Id! },
+      }),
+    ).toBe(1);
+  });
+});
+
 describe("CHAT-02 — postMessage (REST-first persist → emit seam)", () => {
   it("persists the message, stamps lastActivityAt in the same transaction, and returns a messageSchema-valid payload", async () => {
     // D-04 one step either side: flip the listing RESERVED AFTER the room exists —
