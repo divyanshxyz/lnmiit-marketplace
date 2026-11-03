@@ -42,6 +42,10 @@ interface RouterState {
   email?: string;
   sessionEnded?: boolean;
   signedOutEverywhere?: boolean;
+  /** WR-01 (05-09): the RequireAuth-carried return path (S9/D-15) — forwarded
+   * OPAQUELY to /auth/verify; the consuming handlers own the isSafeReturnPath
+   * validation (T-05-10). Never honored on this screen. */
+  from?: unknown;
 }
 
 // Copywriting Contract rows for the recovery paths (Task 3 behaviors).
@@ -82,8 +86,15 @@ export function RequestOtpScreen() {
         return;
       }
       const body = requestOtpResponseSchema.parse(await res.json());
+      // Hop 1 of the S9 chain (WR-01 closure, 05-09): `from` rides the verify
+      // hop so the deep-link return survives past this screen. Opaque
+      // passthrough — validation stays at the consumers (T-05-10 fail-closed).
       navigate("/auth/verify", {
-        state: { email: values.email, message: body.message },
+        state: {
+          email: values.email,
+          message: body.message,
+          from: routerState.from,
+        },
       });
     } catch {
       setFormError(NETWORK_ERROR_COPY);

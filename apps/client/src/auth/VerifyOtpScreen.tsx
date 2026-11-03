@@ -103,13 +103,19 @@ export function VerifyOtpScreen() {
       }
       useSession.getState().setSession(await res.json());
       const status = useSession.getState().status;
-      // S9 (05-04, D-15 payoff): an authenticated verify returns to the
-      // deep-linked path when RequireAuth carried one (validated same-origin
-      // only — T-05-10); the needs-profile target and every from-less flow
-      // keep today's hardcoded targets byte-identically.
+      // S9 (05-04, D-15 payoff) + WR-01 closure (05-09): the return path now
+      // survives BOTH hops of the real chain (request → verify → profile) —
+      // RequireAuth carries it, RequestOtpScreen forwards it here, and this
+      // screen forwards the validated value to /auth/profile on the
+      // needs-profile branch so CompleteProfileScreen's validated consumer
+      // receives it. Validation stays at every consuming handler (T-05-10
+      // fail-closed): absolute URLs, protocol-relative forms, and non-strings
+      // fall back to today's hardcoded targets byte-identically; every
+      // from-less flow still navigates with NO state.
       const from = isSafeReturnPath(state.from) ? state.from : null;
       navigate(status === "authenticated" ? (from ?? "/") : "/auth/profile", {
         replace: true,
+        state: from ? { from } : undefined,
       });
     } catch {
       setError(NETWORK_ERROR_COPY);
