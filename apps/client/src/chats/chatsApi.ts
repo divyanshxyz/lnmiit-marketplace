@@ -3,6 +3,7 @@ import {
   chatRoomsResponseSchema,
   messageSchema,
   messagesPageSchema,
+  offerMessageSchema,
   roomCreatedResponseSchema,
   type ChatRoomDetail,
   type ChatRoomSummary,
@@ -13,6 +14,7 @@ import {
   useInfiniteQuery,
   useMutation,
   useQuery,
+  useQueryClient,
   type InfiniteData,
   type QueryClient,
   type QueryKey,
@@ -206,6 +208,61 @@ export function usePostMessage(roomId: string) {
         );
       }
       return messageSchema.parse(await res.json());
+    },
+  });
+}
+
+// --- Offer mutations (CHAT-03 client half, 05-07) -------------------------------
+// Server-truth posture (T-05-18, the 04-04 no-optimistic-flip rule extended to
+// offers): offer resolution and listing status NEVER flip from this client —
+// every mutation is plain POST + invalidation, and the UI re-renders from the
+// refetched REST truth. A 409 loser self-corrects through the SAME
+// invalidation (the T-04-07 posture).
+
+/**
+ * The room's server-truth caches: detail + history. "Invalidate the room"
+ * means BOTH — the offer chips and action rows live in the messages cache
+ * while the strip/badge live in the room detail cache. The presence and
+ * outgoing slices are deliberately NOT touched (the presence query is an
+ * enabled:false cache reader whose queryFn would wipe the advisory map if a
+ * refetch ever ran).
+ */
+function invalidateRoomQueries(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ["chats", "room"] });
+  void queryClient.invalidateQueries({ queryKey: ["chats", "messages"] });
+}
+
+/**
+ * The D-07 make/counter write: POST /api/chats/:roomId/offers { amount } —
+ * the server supersedes the room's live offer (D-07) and returns the new
+ * OFFER message as the fan-out payload. NO optimistic write — on success the
+ * room + hub keys invalidate (the new card arrives via message:new too, and
+ * the refetch re-renders the superseded predecessor's chip from server truth
+ * even with the socket down).
+ */
+export function useMakeOffer(roomId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ amount }: { amount: number }) => {
+      const res = await apiFetch(`/api/chats/${roomId}/offers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      });
+      if (!res.ok) {
+        // The status rides the error so the dialog can branch the 429
+        // rate-limit copy from verbatim server failures (E8's slots).
+        throw new ChatApiError(
+          res.status,
+          parseApiError(res.status, await res.text())?.message ??
+            NETWORK_ERROR_COPY,
+        );
+      }
+      return offerMessageSchema.parse(await res.json());
+    },
+    onSuccess: () => {
+      invalidateRoomQueries(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ["chats", "rooms"] });
     },
   });
 }

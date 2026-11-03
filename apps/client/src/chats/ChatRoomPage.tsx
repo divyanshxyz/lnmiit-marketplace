@@ -6,7 +6,7 @@ import {
 } from "@lnm/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ImagePlus, Send } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
@@ -22,12 +22,14 @@ import {
   removeOutgoingMessage,
   useChatMessages,
   useChatRoom,
+  useMakeOffer,
   useMarkSeen,
   useOutgoingMessages,
   usePostMessage,
   useRoomPresence,
   type OutgoingMessage,
 } from "./chatsApi";
+import { OfferAmountDialog, type OfferDialogTitle } from "./OfferAmountDialog";
 import { OfferCard, type OfferSurface } from "./OfferCard";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
@@ -54,6 +56,24 @@ const EMPTY_ROOM_COPY = "No messages yet — start the conversation below.";
 const NOT_SENT_COPY = "Not sent. Tap to retry.";
 const MESSAGE_RATE_LIMIT_COPY =
   "You're sending messages too quickly. Try again in a moment.";
+const OFFER_RATE_LIMIT_COPY =
+  "You're sending offers too quickly. Try again in a moment.";
+
+/** The room's live offer (D-07 — at most one per room, DB-enforced): the
+ * OFFER message still PENDING, if any. Drives the affordance's adaptive
+ * label ("Counter offer" while the OTHER party's live offer is pending). */
+function findLiveOffer(
+  data: ReturnType<typeof useChatMessages>["data"],
+): Extract<Message, { kind: "OFFER" }> | null {
+  for (const page of data?.pages ?? []) {
+    for (const message of page.messages) {
+      if (message.kind === "OFFER" && message.offer.status === "PENDING") {
+        return message;
+      }
+    }
+  }
+  return null;
+}
 
 // Optimistic temp ids are client-only (the REST ack replaces them by pairing
 // through the outgoing slice — the server never sees them).
@@ -615,17 +635,20 @@ function MessageList({
 
 // --- Composer bar (S8, E6) ------------------------------------------------------
 
-// One row: the Make-an-Offer affordance slot (05-07 mounts the real button) ·
-// the flex-1 single-line Input · the default icon send Button. Enter submits
-// via implicit form submit; the destructive message-429 alert mounts in the
-// single slot directly above the composer row. The input clears immediately on
-// submit — rapid sends are independent REST calls (the input never blocks).
+// One row: the Make-an-Offer affordance (outline sm, adaptive label — D-09)
+// · the flex-1 single-line Input · the default icon send Button. Enter
+// submits via implicit form submit; the destructive message-429 alert mounts
+// in the single slot directly above the composer row. The input clears
+// immediately on submit — rapid sends are independent REST calls (the input
+// never blocks).
 function Composer({
   alert,
   onSend,
+  offerAffordance,
 }: {
   alert: string | null;
   onSend: (body: string) => void;
+  offerAffordance: ReactNode;
 }) {
   const [input, setInput] = useState("");
   return (
@@ -644,8 +667,10 @@ function Composer({
           onSend(body);
         }}
       >
-        {/* 05-07 mounts the Make-an-Offer affordance in this flex-none slot. */}
-        <div className="flex-none" aria-hidden="true" />
+        {/* The D-09 affordance slot: visible only while the listing is
+            AVAILABLE and no offer mutation is pending (E8 — a superseding
+            offer cannot race its predecessor's resolution). */}
+        {offerAffordance}
         <Input
           aria-label="Message"
           placeholder="Message…"
@@ -752,18 +777,79 @@ export function ChatRoomPage() {
   const counterpartName = room.data?.counterpart.displayName ?? "Student";
   const outgoing = useOutgoingMessages(roomId);
 
-  // The room-wide offer surface (CHAT-03, 05-07): Task 1 threads the
-  // callbacks with inert bodies so the list wiring is proven; Task 3 swaps
-  // the bodies for the accept-confirm / decline / counter mutations and
-  // composes offerPending from all three mutations' isPending.
+  // The make/counter offer flow (CHAT-03, 05-07 Task 2): one dialog for both
+  // entry points — the composer affordance and a card's Counter action — with
+  // the adaptive title. Errors mount INSIDE the dialog (E8): the dialog stays
+  // open and the amount is preserved; the caller closes on success only.
+  const makeOffer = useMakeOffer(roomId);
+  const [amountDialog, setAmountDialog] = useState<{
+    open: boolean;
+    title: OfferDialogTitle;
+  }>({ open: false, title: "Make an offer" });
+  const [dialogError, setDialogError] = useState<string | null>(null);
+
+  function openOfferDialog(title: OfferDialogTitle): void {
+    setDialogError(null);
+    setAmountDialog({ open: true, title });
+  }
+
+  function submitOffer(amountPaise: number): void {
+    setDialogError(null);
+    makeOffer.mutate(
+      { amount: amountPaise },
+      {
+        onSuccess: () => {
+          setAmountDialog((prev) => ({ ...prev, open: false }));
+        },
+        onError: (error) => {
+          // The dialog stays open, the amount preserved (E8): the 429 mounts
+          // its fixed copy, other server failures the verbatim message, a
+          // thrown fetch the standard network alert.
+          if (error instanceof ChatApiError && error.status === 429) {
+            setDialogError(OFFER_RATE_LIMIT_COPY);
+          } else if (error instanceof ChatApiError) {
+            setDialogError(error.message);
+          } else {
+            setDialogError(NETWORK_ERROR_COPY);
+          }
+        },
+      },
+    );
+  }
+
+  // The room-wide offer surface (CHAT-03, 05-07): offerPending composes the
+  // wired offer mutations (Task 3 adds accept/decline) so EVERY offer action
+  // across the room disables while any runs. Task 3 swaps the accept/decline
+  // bodies for the confirm-dialog / direct-mutation wiring.
   const offers: OfferSurface = {
     listingStatus: room.data?.listing.status ?? null,
-    offerPending: false,
+    offerPending: makeOffer.isPending,
     pendingAction: null,
     onAccept: (_offerId) => {},
     onDecline: (_offerId) => {},
-    onCounter: (_offerId) => {},
+    onCounter: (_offerId) => openOfferDialog("Counter offer"),
   };
+
+  // D-09 affordance: outline sm beside the composer, label adaptive per the
+  // live offer's author, HIDDEN when the listing status ≠ AVAILABLE (D-04 —
+  // both parties) and while any offer mutation is pending (E8).
+  const liveOffer = useMemo(() => findLiveOffer(messages.data), [messages.data]);
+  const offerLabel =
+    liveOffer && liveOffer.senderId !== myId
+      ? "Counter offer"
+      : "Make an offer";
+  const offerAffordance =
+    room.data?.listing.status === "AVAILABLE" && !makeOffer.isPending ? (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="flex-none"
+        onClick={() => openOfferDialog(offerLabel)}
+      >
+        {offerLabel}
+      </Button>
+    ) : null;
 
   return (
     // Full-height column under the h-14 shell: header pinned -> banner ->
@@ -785,7 +871,21 @@ export function ChatRoomPage() {
             onRetry={retryMessage}
             offers={offers}
           />
-          <Composer alert={composerAlert} onSend={sendMessage} />
+          <Composer
+            alert={composerAlert}
+            onSend={sendMessage}
+            offerAffordance={offerAffordance}
+          />
+          <OfferAmountDialog
+            open={amountDialog.open}
+            onOpenChange={(next) => {
+              if (!next) setAmountDialog((prev) => ({ ...prev, open: false }));
+            }}
+            title={amountDialog.title}
+            busy={makeOffer.isPending}
+            error={dialogError}
+            onSubmit={submitOffer}
+          />
         </>
       )}
     </main>
