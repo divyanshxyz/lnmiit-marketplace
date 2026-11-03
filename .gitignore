@@ -1,6 +1,10 @@
 # GSD planning artifacts — local-only by design (commit_docs: false)
 .planning/
 
+# Tooling and agent worktrees
+.claude/
+.zcode/
+
 # Local environment — never commit secrets
 .env
 
