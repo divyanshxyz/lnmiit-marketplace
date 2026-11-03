@@ -2,7 +2,6 @@ import { Prisma } from "../generated/prisma/client";
 import {
   SYSTEM_NOTE_RESERVED,
   offerMessageSchema,
-  systemMessageSchema,
   type Message,
   type OfferStatus,
 } from "@lnm/shared";
@@ -42,6 +41,13 @@ import { notifyOfflineSafe } from "./chat.service";
 // pending offer on the listing, and the sender-less system notes in every OTHER open
 // room. A lost listing race throws INSIDE the transaction → the whole unit rolls back
 // and the offer stays PENDING.
+// WR-04 (05-11): the per-room D-03 fan-out inside the transaction is BOUNDED — a
+// createMany (notes) + an updateMany (hub-clock stamps) over the other-room id list,
+// two statements at ANY room count, superseding the earlier per-room-create rationale
+// (the 2N+6 sequential round-trips of a per-room loop approach Prisma 7's 5s
+// interactive-tx timeout at N ≈ 50 rooms and a P2028 would roll back the whole
+// accept). The room fan-out lives POST-commit: one invalidate-only chat:refresh per
+// other room (per-note message:new payloads were an optimization the refresh covers).
 //
 // ADVISORY-READ RULE (transitionListing discipline): opening reads shape UX (labels,
 // error copy) and are NEVER the correctness check — every gate rides INSIDE the
@@ -225,11 +231,13 @@ export async function makeOffer(
  * sellerId, status AVAILABLE, deletedAt null } + statusChangedAt stamp — count 0
  * re-reads the CURRENT status into the 409 and the WHOLE transaction rolls back (the
  * offer stays PENDING), (4) every OTHER pending offer on the listing → DECLINED (D-02),
- * (5) a sender-less SYSTEM_NOTE_RESERVED message into every OTHER open room on the
- * listing + each room's lastActivityAt stamp (D-03 + Pitfall 10). Zero network calls
- * inside (Pitfall 5); AFTER commit the accepting room gets chat:refresh and each
- * touched room gets its message:new note payload plus chat:refresh. Returns the
- * route-level ack shape { ok: true }.
+ * (5) the D-03 note fan-out BOUNDED to two statements (WR-04, 05-11) — ONE
+ * createMany inserting the sender-less SYSTEM_NOTE_RESERVED rows into every OTHER open
+ * room + ONE updateMany stamping each room's lastActivityAt. Zero network calls inside
+ * (Pitfall 5); AFTER commit the accepting room gets chat:refresh exactly as before and
+ * every other room gets ONE invalidate-only chat:refresh (per-note message:new
+ * payloads were an optimization the refresh re-sync covers). Returns the route-level
+ * ack shape { ok: true }.
  */
 export async function acceptOffer(
   userId: string,
@@ -239,7 +247,7 @@ export async function acceptOffer(
   await requireRoomMember(userId, roomId);
 
   const resolved: {
-    notes: { id: string; roomId: string; createdAt: Date }[];
+    otherRoomIds: string[];
     autoDeclined: { roomId: string; authorId: string; amount: number }[];
     offerAuthorId: string;
     offerAmount: number;
@@ -333,35 +341,34 @@ export async function acceptOffer(
       },
       data: { status: "DECLINED" },
     });
-    // (5) D-03: a sender-less system note in every OTHER open room on the listing.
-    // Per-room create (not createMany) so each committed row's id rides its
-    // post-commit message:new payload.
+    // (5) D-03 bounded (WR-04, 05-11): TWO statements total over the already-read
+    // other-room id list — ONE createMany inserting the sender-less SYSTEM rows and
+    // ONE updateMany stamping every other room's hub clock. This deliberately
+    // supersedes the earlier per-room create choice (STATE Phase-05 decision: "each
+    // committed row's id rides its post-commit message:new payload"): per-note live
+    // payloads were an optimization the invalidate-only chat:refresh re-sync already
+    // covers, while the loop's 2N+6 sequential round-trips approach Prisma 7's 5s
+    // interactive-tx timeout at N ≈ 50 rooms — a P2028 would roll back the seller's
+    // whole accept. The fan-out lives POST-commit as one chat:refresh per other room.
     const otherRooms = await tx.chatRoom.findMany({
       where: { listingId: offer.listingId, id: { not: roomId } },
       select: { id: true },
     });
-    const notes: { id: string; roomId: string; createdAt: Date }[] = [];
-    for (const other of otherRooms) {
-      const note = await tx.message.create({
-        data: {
-          roomId: other.id,
-          senderId: null,
-          kind: "SYSTEM",
-          body: SYSTEM_NOTE_RESERVED,
-        },
-      });
-      await tx.chatRoom.update({
-        where: { id: other.id },
-        data: { lastActivityAt: new Date() },
-      });
-      notes.push({
-        id: note.id,
-        roomId: note.roomId,
-        createdAt: note.createdAt,
-      });
-    }
+    const otherRoomIds = otherRooms.map((other) => other.id);
+    await tx.message.createMany({
+      data: otherRoomIds.map((otherRoomId) => ({
+        roomId: otherRoomId,
+        senderId: null,
+        kind: "SYSTEM",
+        body: SYSTEM_NOTE_RESERVED,
+      })),
+    });
+    await tx.chatRoom.updateMany({
+      where: { id: { in: otherRoomIds } },
+      data: { lastActivityAt: new Date() },
+    });
     return {
-      notes,
+      otherRoomIds,
       autoDeclined,
       offerAuthorId: offer.authorId,
       offerAmount: offer.amount,
@@ -369,25 +376,16 @@ export async function acceptOffer(
     };
   });
 
-  // AFTER commit (Pitfall 5): the accepting room re-syncs; each touched room gets the
-  // committed note (validated through the shared union) plus a refresh invalidation.
+  // AFTER commit (Pitfall 5): the accepting room re-syncs exactly as before; each
+  // OTHER touched room re-syncs through ONE invalidate-only chat:refresh (WR-04) —
+  // its clients re-fetch history and pick up the committed SYSTEM_NOTE_RESERVED row.
   emitToRoom(`chat:${roomId}`, "chat:refresh", {
     roomId,
     reason: "offer-resolved",
   });
-  for (const note of resolved.notes) {
-    const notePayload = systemMessageSchema.parse({
-      id: note.id,
-      roomId: note.roomId,
-      createdAt: note.createdAt.toISOString(),
-      kind: "SYSTEM",
-      senderId: null,
-      body: SYSTEM_NOTE_RESERVED,
-      offer: null,
-    });
-    emitToRoom(`chat:${note.roomId}`, "message:new", notePayload);
-    emitToRoom(`chat:${note.roomId}`, "chat:refresh", {
-      roomId: note.roomId,
+  for (const otherRoomId of resolved.otherRoomIds) {
+    emitToRoom(`chat:${otherRoomId}`, "chat:refresh", {
+      roomId: otherRoomId,
       reason: "offer-resolved",
     });
   }
