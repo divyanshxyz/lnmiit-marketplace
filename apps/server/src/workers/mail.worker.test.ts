@@ -238,6 +238,104 @@ describe("processMailJob chat teaser templates (D-15/D-16 copy, 05-05)", () => {
   });
 });
 
+// Phase 6 moderation kinds (D-13, 06-02): envelope-only strictObject kinds with FIXED
+// worker copy — listingTitle is the only user-controlled string and renders escaped;
+// the ban notice structurally carries no user-controlled string at all.
+const takedownFixture = {
+  kind: "listing-takedown" as const,
+  to: "seller-mod@lnmiit.ac.in",
+  listingTitle: 'Bike <script>&"claim"</script>',
+};
+const banFixture = {
+  kind: "ban-notice" as const,
+  to: "banned-mod@lnmiit.ac.in",
+};
+
+describe("mail union — the moderation kinds parse (D-13, 06-02)", () => {
+  it("accepts the two moderation kinds with their envelope payloads", () => {
+    expect(mailJobSchema.safeParse(takedownFixture)).toMatchObject({
+      success: true,
+    });
+    expect(mailJobSchema.safeParse(banFixture)).toMatchObject({
+      success: true,
+    });
+  });
+
+  it("rejects ANY extra envelope key on either moderation kind (strictObject loud failure)", () => {
+    // Chat content / report detail / reporter identity / admin notes structurally
+    // cannot ride a moderation email — every extra key fails the schema loudly.
+    expect(
+      mailJobSchema.safeParse({ ...takedownFixture, body: "secret chat" })
+        .success,
+    ).toBe(false);
+    expect(
+      mailJobSchema.safeParse({ ...banFixture, note: "admin note" }).success,
+    ).toBe(false);
+    expect(
+      mailJobSchema.safeParse({ ...banFixture, reporterName: "Asha" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("processMailJob moderation templates (D-13 copy, 06-02)", () => {
+  /** Full-body recorder: captures subject/text/html per send. */
+  function recordingBodyMailer(
+    record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[],
+  ): Mailer {
+    return {
+      async send(msg) {
+        record.push({ ...msg });
+      },
+    };
+  }
+
+  it("renders the takedown teaser with the hostile listingTitle escaped in the html twin", async () => {
+    const record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[] = [];
+    await processMailJob(
+      { data: takedownFixture },
+      recordingBodyMailer(record),
+    );
+    const sent = record[0]!;
+    expect(sent.subject).toBe("Your listing was taken down");
+    // No raw markup survives into the html part (T-06-06 — the escapeHtml discipline).
+    expect(sent.html).not.toContain("<script>");
+    expect(sent.html).toContain(
+      "Your listing &quot;Bike &lt;script&gt;&amp;&quot;claim&quot;&lt;/script&gt;&quot; was removed by moderators.",
+    );
+    // The text part is plain text — no escaping there.
+    expect(sent.text).toContain(
+      'Your listing "Bike <script>&"claim"</script>" was removed by moderators.',
+    );
+  });
+
+  it("renders the ban notice as FIXED copy — no note/reporter content can interpolate", async () => {
+    const record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[] = [];
+    await processMailJob({ data: banFixture }, recordingBodyMailer(record));
+    const sent = record[0]!;
+    expect(sent.subject).toBe("Your account has been banned");
+    // Byte-exact fixed body: the envelope structurally carries no note, reporter, or
+    // admin data — the fixed copy is all that can ever render (SAFE-01).
+    expect(sent.html).toBe(
+      "<p>Your account has been banned from LNMIIT Marketplace. Bans happen when an account breaks the marketplace rules. If you think this was a mistake, contact the marketplace moderators.</p>",
+    );
+  });
+});
+
 // Env-gated real-Upstash integration (02-RESEARCH Validation Architecture): exactly one
 // file touches the real Upstash dev DB over TCP, proving enqueue -> process -> transport
 // -> auto-removal end-to-end. A skip means the REDIS_URL env wiring regressed (02-01).
