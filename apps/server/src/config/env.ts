@@ -35,6 +35,7 @@ export const envSchema = z.object({
   RELIST_DAILY_CAP: z.coerce.number().int().positive().default(3), // D-03: per-user 24h relist (ARCHIVED→AVAILABLE) cap (rl:listing:relist) — anti-bump, env-tunable per Research A4
   CHAT_MSG_CAP: z.coerce.number().int().positive().default(30), // per-user chat message cap (rl:chat:msg, fixed 5-min window) — Research A3, env-tunable
   OFFER_CAP: z.coerce.number().int().positive().default(10), // per-user offer cap (rl:chat:offer, fixed 1-hour window) — Research A3, env-tunable
+  REPORT_DAILY_CAP: z.coerce.number().int().positive().default(10), // D-08: per-user 24h report cap (rl:report) — the submission half of the two-layer abuse net, env-tunable per the cap-tunables precedent (Research A7)
   // Dry-run-first gate for the 04-03 maintenance sweeps (WORK-02/03). STRING-BACKED on
   // purpose — NOT z.coerce.boolean(), which is verified against the installed zod to
   // parse "false" as true (Boolean("false") is true) and would make the documented

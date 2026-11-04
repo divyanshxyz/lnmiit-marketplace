@@ -8,6 +8,7 @@ import { listingsRouter } from "./api/routes/listings.routes";
 import { uploadsRouter } from "./api/routes/uploads.routes";
 import { favoritesRouter } from "./api/routes/favorites.routes";
 import { chatsRouter } from "./api/routes/chats.routes";
+import { reportsRouter } from "./api/routes/reports.routes";
 import { errorHandler } from "./api/middleware/errorHandler";
 
 export function createApp() {
@@ -29,6 +30,9 @@ export function createApp() {
   // CHAT-01/02 (05-01): the member-only bargaining data plane — every route requireAuth,
   // REST-first persistence (sockets never persist; 05-03 wires the fan-out seam).
   app.use("/api/chats", chatsRouter);
+  // SAFE-01 (06-01): the member-only report submission plane — every route requireAuth
+  // (D-07 members-only reporting), abuse controls owned by the service + DB layers.
+  app.use("/api/reports", reportsRouter);
   // Phase 2: requireAuth middleware slots in here.
   // Registration order is the contract: errorHandler is LAST — Express forwards every
   // thrown/rejected error here. Anything registered after it in later phases is a bug.

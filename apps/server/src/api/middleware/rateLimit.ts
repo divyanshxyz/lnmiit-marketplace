@@ -90,6 +90,20 @@ const perUserOffer = new Ratelimit({
   prefix: "rl:chat:offer",
 });
 
+// --- Phase 6 (06-01, SAFE-01/T-06-01): per-user report cap. Same REST seam as every
+// window above (~1 command per report call, no probes) — a fixed 24-hour window keyed
+// on userId bounds queue flooding (D-08's submission layer), env-tunable per the
+// cap-tunables precedent. The SERVICE calls limitReport before the write (the
+// call-site rule) — never the route.
+const REPORT_CAP_MESSAGE =
+  "You're reporting too quickly. Try again in a moment."; // UI-SPEC report-429 copy — own message constant, never reuse another cap's copy
+
+const perUserReport = new Ratelimit({
+  redis: redisRest,
+  limiter: Ratelimit.fixedWindow(env.REPORT_DAILY_CAP, "24 h"),
+  prefix: "rl:report",
+});
+
 /** Throws 429 RATE_LIMITED when the per-user chat message cap is exhausted (T-05-02). */
 export async function limitChatMessage(userId: string): Promise<void> {
   const { success } = await perUserChatMessage.limit(userId);
@@ -103,6 +117,14 @@ export async function limitOffer(userId: string): Promise<void> {
   const { success } = await perUserOffer.limit(userId);
   if (!success) {
     throw new AppError(429, "RATE_LIMITED", OFFER_CAP_MESSAGE);
+  }
+}
+
+/** Throws 429 RATE_LIMITED when the per-user daily report cap is exhausted (T-06-01). */
+export async function limitReport(userId: string): Promise<void> {
+  const { success } = await perUserReport.limit(userId);
+  if (!success) {
+    throw new AppError(429, "RATE_LIMITED", REPORT_CAP_MESSAGE);
   }
 }
 
