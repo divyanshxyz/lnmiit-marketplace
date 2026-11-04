@@ -1,4 +1,4 @@
-import type { ReportInput } from "@lnm/shared";
+import type { AdminQueueRow, ReportInput } from "@lnm/shared";
 import * as reportRepo from "../repositories/report.repo";
 import { limitReport } from "../api/middleware/rateLimit";
 
@@ -46,4 +46,15 @@ export async function getOpenReportState(
   return {
     open: await reportRepo.hasOpenReport(reporterId, targetType, targetId),
   };
+}
+
+/**
+ * The admin queue read (SAFE-02, 06-02): pass-through to the repo's evidence-view
+ * projection — the route parses every row through the shared adminQueueRowSchema
+ * (z.array at the boundary is the runtime wire assertion). Reporter identity is
+ * admins-only and NEVER rendered on any member surface; this is the only service
+ * function that carries it.
+ */
+export async function listReportsForAdmin(): Promise<AdminQueueRow[]> {
+  return reportRepo.listReportsForAdmin();
 }

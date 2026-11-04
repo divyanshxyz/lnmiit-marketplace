@@ -9,6 +9,7 @@ import { uploadsRouter } from "./api/routes/uploads.routes";
 import { favoritesRouter } from "./api/routes/favorites.routes";
 import { chatsRouter } from "./api/routes/chats.routes";
 import { reportsRouter } from "./api/routes/reports.routes";
+import { adminRouter } from "./api/routes/admin.routes";
 import { errorHandler } from "./api/middleware/errorHandler";
 
 export function createApp() {
@@ -33,6 +34,10 @@ export function createApp() {
   // SAFE-01 (06-01): the member-only report submission plane — every route requireAuth
   // (D-07 members-only reporting), abuse controls owned by the service + DB layers.
   app.use("/api/reports", reportsRouter);
+  // SAFE-02/03 (06-02): the admin moderation plane — requireAuth + requireAdmin at
+  // ROUTER level (D-02 server-authoritative: the fresh DB role row is the ONLY
+  // authorization input, never the JWT's signed claim).
+  app.use("/api/admin", adminRouter);
   // Phase 2: requireAuth middleware slots in here.
   // Registration order is the contract: errorHandler is LAST — Express forwards every
   // thrown/rejected error here. Anything registered after it in later phases is a bug.
