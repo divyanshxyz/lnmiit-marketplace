@@ -48,6 +48,8 @@ const DETAIL = {
     { publicId: "listings/third03", sortOrder: 2 },
   ],
   seller: {
+    // Phase 6 (SAFE-01, 06-01): the detail wire now carries the seller DB id (the Report-seller target)
+    id: "seller-fixture-1",
     displayName: "Test Student",
     hostel: "BH1",
     batch: 2023,

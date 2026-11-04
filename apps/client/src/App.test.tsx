@@ -219,6 +219,8 @@ describe("App", () => {
       status: "AVAILABLE",
       images: [{ publicId: "listings/cover01", sortOrder: 0 }],
       seller: {
+        // Phase 6 (SAFE-01, 06-01): the detail wire now carries the seller DB id (the Report-seller target)
+        id: "seller-fixture-1",
         displayName: "Test Student",
         hostel: "BH1",
         batch: 2023,
