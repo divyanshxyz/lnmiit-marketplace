@@ -61,6 +61,7 @@ model User {
   batch        Int?
   role         UserRole  @default(STUDENT) // anti-retrofit: Phase 6 admin
   tokenVersion Int       @default(0) // anti-retrofit: ban / logout-everywhere session kill
+  bannedAt     DateTime? // D-10 ban marker (06-01) — NULL for every existing row; the OTP gates (06-03) read it, the stamp never does
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   listings      Listing[]
@@ -70,6 +71,8 @@ model User {
   chatRoomsAsBuyer  ChatRoom[] @relation("ChatBuyer") // rooms this user opened as the buyer (CHAT-01, 05-01)
   chatRoomsAsSeller ChatRoom[] @relation("ChatSeller") // rooms opened on this user's listings (CHAT-01, 05-01)
   chatMessages      Message[] // chat messages this user sent (system notes are sender-less, D-03)
+  reportsFiled      Report[] @relation("ReportsFiled") // SAFE-01 reports this user filed (06-01)
+  moderationActions ModerationAction[] @relation("ModerationActions") // D-04 audit rows this admin created (06-01)
 }
 
 model Listing {
@@ -88,6 +91,7 @@ model Listing {
   expiresAt   DateTime? // WORK-02 auto-archive needs it; cheap now
   statusChangedAt DateTime? // written by EVERY status flip — seller transitions AND sweeps; the truthful 7-day RESERVED clock (D-02) — never updatedAt, which D-04 edits pollute
   deletedAt   DateTime? // tombstone pattern — hard deletes: never
+  moderatedAt DateTime? // D-09 takedown marker (06-01) — distinguishes admin takedown from seller delete; set ONLY by 06-02's takedown tx (Pitfall 3: the stamp renders on the marker, never on deletedAt alone)
   createdAt   DateTime        @default(now()) // cursor-pagination key
   updatedAt   DateTime        @updatedAt
   // FTS vector (DISC-03): tsvector maintained by the listings_search_maintain_trigger
@@ -218,4 +222,46 @@ model Offer {
   createdAt DateTime @default(now())
 
   @@index([listingId, status]) // the D-02 auto-decline query + the listing-status offer reads
+}
+
+// SAFE-01 (06-01): the trust data plane. One report row per (reporter, target) intent —
+// the target is POLYMORPHIC (targetType LISTING|USER + targetId) with NO FK on targetId
+// (Pattern 1: FK polymorphism is not worth it at one queue; integrity rides the action
+// flow). The D-08 one-OPEN-report-per-(reporter, target) backstop is the RAW partial
+// unique index in the 06-01 migration (Prisma cannot express the WHERE predicate — the
+// offers_one_live_per_room precedent); the repo's createReport swallows exactly that
+// P2002 (favorites 04-02 precedent). The enum VALUE SETS are owned by @lnm/shared
+// (report.ts) and duplicated here for storage only (Message.kind precedent).
+model Report {
+  id         String    @id @default(cuid())
+  reporterId String
+  reporter   User      @relation("ReportsFiled", fields: [reporterId], references: [id])
+  targetType String // LISTING | USER — @lnm/shared reportTargetTypeEnum owns the value set (duplicated for storage)
+  targetId   String // polymorphic, NO FK — integrity rides the action flow
+  reason     String // SCAM_FRAUD|SPAM|PROHIBITED_ITEM|HARASSMENT|OTHER — @lnm/shared reportReasonEnum owns the value set (duplicated for storage)
+  detail     String? // optional free-text, cap 1000 enforced by @lnm/shared reportDetailSchema
+  status     String    @default("OPEN") // OPEN | ACTIONED | DISMISSED — @lnm/shared reportStatusEnum owns the value set (duplicated for storage)
+  createdAt  DateTime  @default(now()) // queue newest-first key
+  resolvedAt DateTime?
+
+  @@index([status, createdAt(sort: Desc)]) // the OPEN-first admin queue slice (06-02)
+  @@index([targetType, targetId]) // open-state lookup (GET /api/reports/state) + the resolution-byline join
+}
+
+// D-04 (06-01): the lightweight moderation audit trail — one row per admin action
+// (takedown/ban/dismiss), powering the queue's "actioned by" display and leaving a
+// defensible record of every irreversible action. No rows are written by THIS plan;
+// 06-02 writes them inside action transactions. No update/delete endpoints exist
+// (audit-tampering guard, Research STRIDE table).
+model ModerationAction {
+  id        String   @id @default(cuid())
+  adminId   String
+  admin     User     @relation("ModerationActions", fields: [adminId], references: [id])
+  action    String // TAKEDOWN | BAN | DISMISSED — @lnm/shared moderationActionEnum owns the value set (duplicated for storage)
+  targetType String // LISTING | USER — the actioned target (polymorphic, same shape as Report)
+  targetId  String
+  note      String? // optional admin context
+  createdAt DateTime @default(now())
+
+  @@index([targetType, targetId, createdAt(sort: Desc)]) // newest-per-target byline join
 }

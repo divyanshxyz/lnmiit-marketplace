@@ -24,6 +24,12 @@ export const appErrorCodeSchema = z.enum([
   "UNAUTHORIZED",
   "SESSION_INVALID",
   "SESSION_REFRESH_RACE",
+  // Phase 6 trust & safety codes (06-01): FORBIDDEN is requireAdmin's 403 (consumed by
+  // 06-02's admin router); ACCOUNT_SUSPENDED is the banned-account OTP gate copy
+  // (consumed by 06-03's request-otp/verify-otp doors). Both join the vocabulary
+  // BEFORE any AppError throw site exists — typecheck enforces the code strings there.
+  "FORBIDDEN",
+  "ACCOUNT_SUSPENDED",
 ]);
 
 export type ErrorCode = z.infer<typeof appErrorCodeSchema>;

@@ -388,6 +388,9 @@ export async function getListingBySlug(
       sortOrder: image.sortOrder,
     })),
     seller: {
+      // 06-01 (SAFE-01): the seller's DB id — the Report-seller trigger's USER target
+      // (D-05). Detail-only additive widening (05-01 id/viewerRoomId precedent).
+      id: listing.seller.id,
       displayName: listing.seller.displayName,
       hostel: listing.seller.hostel,
       batch: listing.seller.batch,

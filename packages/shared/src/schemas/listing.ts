@@ -172,6 +172,11 @@ export const listingCardSchema = z.object({
   // payloads stay byte-identical to Phase 3; mine/saved projections carry it so the
   // seller grid and saved page can stamp cards and offer transitions (04-01).
   status: listingStatusEnum.optional(),
+  // Phase 6 (D-09, 06-01): mine-only takedown marker — the widened /mine read sets it
+  // ONLY on moderator-removed rows (Listing.moderatedAt IS NOT NULL); feed/search
+  // projections omit it and seller-deleted rows never carry it (Pitfall 3: the
+  // "Taken down" stamp renders on the marker, never on deletedAt alone).
+  moderatorRemoved: z.boolean().optional(),
 });
 
 /** The feed wire response: one page of cards + the opaque next-page cursor. */
@@ -194,6 +199,10 @@ export const listingDetailSchema = listingCardSchema.extend({
     z.object({ publicId: z.string(), sortOrder: z.number().int() }),
   ),
   seller: z.object({
+    // Phase 6 (SAFE-01, 06-01): the seller's DB id — the Report-seller trigger's USER
+    // target (D-05). ADDITIVE: only the detail payload carries it — feed/search/mine
+    // projections stay untouched (the 05-01 id/viewerRoomId additive precedent).
+    id: z.string().min(1),
     displayName: z.string().nullable(),
     hostel: hostelEnum.nullable(),
     batch: z.number().int().nullable(),
