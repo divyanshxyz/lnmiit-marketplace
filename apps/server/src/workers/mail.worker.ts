@@ -50,6 +50,33 @@ export async function processMailJob(
     await mailer.send({ to: payload.to, subject, text, html });
     return;
   }
+  // Phase 6 moderation kinds (D-13, 06-02): FIXED copy only — no admin note, no report
+  // detail, no reporter identity can ever interpolate (SAFE-01: the reported party
+  // never learns who reported them). listingTitle is the sole user-controlled string
+  // and renders through the escapeHtml discipline (T-06-06); ban-notice carries no
+  // user-controlled string at all.
+  if (payload.kind === "listing-takedown") {
+    const subject = "Your listing was taken down";
+    const teaser = `Your listing "${payload.listingTitle}" was removed by moderators.`;
+    const why =
+      "Listings are taken down when they break the marketplace rules — for example scams, spam, prohibited items, or harassment. If you think this was a mistake, contact the marketplace moderators.";
+    const text = `${teaser}\n\n${why}`;
+    const html = `<p>${escapeHtml(teaser)}</p><p>${why}</p>`;
+    await mailer.send({ to: payload.to, subject, text, html });
+    return;
+  }
+  if (payload.kind === "ban-notice") {
+    const subject = "Your account has been banned";
+    const body =
+      "Your account has been banned from LNMIIT Marketplace. Bans happen when an account breaks the marketplace rules. If you think this was a mistake, contact the marketplace moderators.";
+    await mailer.send({
+      to: payload.to,
+      subject,
+      text: body,
+      html: `<p>${body}</p>`,
+    });
+    return;
+  }
   // CHAT-05 teaser templates (D-15/D-16): two lines only — the teaser sentence with the
   // UI-SPEC copy, then the deep link into the room. The chat payloads structurally
   // carry no message body, so no template can leak chat content (T-05-12); the

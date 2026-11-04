@@ -1,3 +1,4 @@
+import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 
 // RefreshToken data access (02-04): ALL row mutations are conditional updateMany /
@@ -43,9 +44,18 @@ export async function createSuccessor(data: {
   });
 }
 
-/** logout-all (Pitfall 5): refresh rows need their own kill alongside tokenVersion. */
-export async function deleteAllForUser(userId: string) {
-  return prisma.refreshToken.deleteMany({ where: { userId } });
+/**
+ * logout-all (Pitfall 5): refresh rows need their own kill alongside tokenVersion.
+ * The optional tx parameter (chat.repo house style) lets the 06-02 ban transaction
+ * run the purge INSIDE its own commit — the standalone logoutEverywhere path passes
+ * no tx and behaves exactly as before.
+ */
+export function deleteAllForUser(
+  userId: string,
+  tx?: Prisma.TransactionClient,
+) {
+  const db = tx ?? prisma;
+  return db.refreshToken.deleteMany({ where: { userId } });
 }
 
 /** Test-assertion helper: live rows remaining in a family. */

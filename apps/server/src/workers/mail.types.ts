@@ -55,11 +55,35 @@ export const chatOfferResolvedJobSchema = z.strictObject({
   outcome: z.enum(["accepted", "declined", "countered"]),
 });
 
+/**
+ * D-13 (06-02): the takedown teaser — the seller learns their listing was removed.
+ * Envelope-only: the listing title is the ONLY user-controlled string (escapeHtml at
+ * render), and no admin note / report detail / reporter identity can ride it (SAFE-01
+ * — the reported party never learns who reported them).
+ */
+export const listingTakedownJobSchema = z.strictObject({
+  kind: z.literal("listing-takedown"),
+  to: z.email(),
+  listingTitle: z.string().min(1),
+});
+
+/**
+ * D-13 (06-02): the ban notice — email is the banned user's ONLY channel left (sessions
+ * are dead). The why-copy is fixed worker text; the strictObject envelope makes any
+ * future note/reporter key a loud schema failure.
+ */
+export const banNoticeJobSchema = z.strictObject({
+  kind: z.literal("ban-notice"),
+  to: z.email(),
+});
+
 export const mailJobSchema = z.discriminatedUnion("kind", [
   otpJobSchema,
   chatMessageJobSchema,
   chatOfferJobSchema,
   chatOfferResolvedJobSchema,
+  listingTakedownJobSchema,
+  banNoticeJobSchema,
 ]);
 
 export type MailJob = z.infer<typeof mailJobSchema>;
@@ -71,6 +95,12 @@ export type OtpJob = Extract<MailJob, { kind: "otp" }>;
 export type ChatMailJob = Extract<
   MailJob,
   { kind: "chat-message" | "chat-offer" | "chat-offer-resolved" }
+>;
+
+/** The two moderation kinds (D-13, 06-02) — what moderation.service may enqueue. */
+export type ModerationMailJob = Extract<
+  MailJob,
+  { kind: "listing-takedown" | "ban-notice" }
 >;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown

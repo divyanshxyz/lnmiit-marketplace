@@ -54,6 +54,7 @@ export {
   offerStatusEnum,
   OFFER_STATE_LABELS,
   SYSTEM_NOTE_RESERVED,
+  SYSTEM_NOTE_TAKEN_DOWN,
   offerAmountSchema,
   offerSchema,
   messageBodySchema,

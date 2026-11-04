@@ -49,6 +49,16 @@ export const OFFER_STATE_LABELS: Record<
 export const SYSTEM_NOTE_RESERVED = "This item is now reserved";
 
 /**
+ * The D-13 moderation system-note literal inserted into EVERY chat room of a listing
+ * when admins take it down (06-02's takedown transaction) — single-sourced here with
+ * the exact same role as SYSTEM_NOTE_RESERVED: the transaction, the worker templates,
+ * and the room UI can never drift, and the fixed string is what the 06-05 room/hub
+ * renderings assert against (E8: rendered by the EXISTING system-note treatment, zero
+ * new UI mechanism).
+ */
+export const SYSTEM_NOTE_TAKEN_DOWN = "This listing was removed by moderators";
+
+/**
  * Offer amount bounds (integer paise): min 100 = ₹1 per UI-SPEC (offers below a rupee
  * are noise); max 2,147,483,600 reuses the feed's int4 paise ceiling — ×1 paise must
  * stay < 2^31 so the Offer.amount Int column can never overflow (Research Open
@@ -223,6 +233,7 @@ export const chatRefreshReasonEnum = z.enum([
   "offer-resolved", // an offer reached a terminal state (accepted/declined/countered/superseded)
   "listing-status", // the room's listing status changed (acceptance → RESERVED, unreserve, sweep)
   "offer-new", // a new live offer landed in the room
+  "moderation", // A5 (06-02): a moderator touched the listing — tombstone + system notes
 ]);
 
 export type ChatRefreshReason = z.infer<typeof chatRefreshReasonEnum>;

@@ -70,6 +70,17 @@ const REFRESH_INVALIDATIONS: Record<ChatRefreshReason, QueryKey[]> = {
   "offer-resolved": [["chats"], ["listing"], ["my-listings"]],
   "listing-status": [["listing"], ["listings"], ["my-listings"], ["favorites"]],
   "offer-new": [["chats"]],
+  // 06-02 (SAFE-03/D-13): a takedown landed — the committed system note must surface
+  // live in open rooms AND the hub (["chats"] — the reason "listing-status" omits it,
+  // which is exactly why a new reason exists, Pitfall 5), plus the listing + seller
+  // surfaces the tombstone touches (mirroring the listing-status treatment).
+  moderation: [
+    ["chats"],
+    ["listing"],
+    ["listings"],
+    ["my-listings"],
+    ["favorites"],
+  ],
 };
 
 // Loop cap (Pitfall 3): middleware denial does NOT auto-reconnect — the bridge
