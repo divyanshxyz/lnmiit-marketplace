@@ -11,18 +11,20 @@ import {
   Archive,
   ArchiveRestore,
   CircleCheck,
+  Flag,
   Heart,
   ImagePlus,
   Loader2,
   MessageCircle,
   Pencil,
+  ShieldCheck,
   Tag,
   Trash2,
   Undo2,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
@@ -36,12 +38,14 @@ import { parseApiError } from "../lib/apiError";
 import { batchLabel } from "../lib/batchLabel";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
+import { fetchOpenReportState, type ReportTargetType } from "../lib/reportsApi";
 import { timeAgo } from "../lib/timeAgo";
 import { useFavoriteSlugs, useFavoriteToggle } from "../lib/useFavorites";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
 import { CompactCardStrip } from "./compactCardStrip";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
+import { ReportDialog } from "../reports/ReportDialog";
 
 // S3 listing detail (LIST-04/05, DISC-06/07): the anonymous-capable detail
 // surface — gallery (main + 64px thumbs + n/m counter, no arrows/lightbox/
@@ -279,7 +283,13 @@ function initialsOf(name: string): string {
 // listingDetailSchema comment): the payload carries no email, so the fallback
 // is the generic campus identity, and the card still renders a valid name +
 // initials (E5: break-words keeps a 40-char name inside the card).
-function SellerCard({ seller }: { seller: ListingDetail["seller"] }) {
+function SellerCard({
+  seller,
+  footerAction,
+}: {
+  seller: ListingDetail["seller"];
+  footerAction?: ReactNode;
+}) {
   const name = seller.displayName ?? "Student";
   return (
     <Card>
@@ -303,7 +313,50 @@ function SellerCard({ seller }: { seller: ListingDetail["seller"] }) {
           </p>
         </div>
       </CardContent>
+      {/* D-05/S-report footer row (06-04): additive card anatomy — the
+          avatar/name/badges/member-since rows above are untouched; the card's
+          own flex-col gap separates the new right-aligned report row. */}
+      {footerAction && (
+        <CardContent className="flex justify-end">{footerAction}</CardContent>
+      )}
     </Card>
+  );
+}
+
+// The report trigger (D-05, 06-04): a ghost sm Button with an aria-hidden
+// Flag icon and a fixed label — the target's identity lives in the
+// surrounding surface, never in the button. While the viewer's open report on
+// the target exists (the server-reported open-report query, D-08) the trigger
+// renders muted + disabled with the fixed "Reported" label — re-armed from
+// server truth when the report is actioned/dismissed, never an optimistic
+// flip.
+function ReportTrigger({
+  label,
+  reported,
+  onClick,
+}: {
+  label: string;
+  reported: boolean;
+  onClick: () => void;
+}) {
+  if (reported) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled
+        className="text-muted-foreground"
+      >
+        Reported
+      </Button>
+    );
+  }
+  return (
+    <Button type="button" variant="ghost" size="sm" onClick={onClick}>
+      <Flag aria-hidden="true" />
+      {label}
+    </Button>
   );
 }
 
@@ -406,6 +459,52 @@ function DetailBody({ data }: { data: ListingDetail }) {
       navigate("/auth/profile");
     } else {
       navigate("/auth");
+    }
+  }
+
+  // D-08 "Reported" state (06-04): per-target open-report queries — the
+  // server-reported truth from the 06-01 GET /api/reports/state read, enabled
+  // only for authenticated sessions (anonymous never fetches). Reporting the
+  // listing and its seller are independent targets (per-target keys). A
+  // failed state read degrades silently to the non-reported trigger — a
+  // duplicate submit re-dedupes server-side (the idempotent 200 ack).
+  const authenticated = status === "authenticated";
+  const listingReport = useQuery({
+    queryKey: ["reports", "state", "LISTING", data.id],
+    enabled: authenticated,
+    queryFn: () => fetchOpenReportState("LISTING", data.id),
+  });
+  const sellerReport = useQuery({
+    queryKey: ["reports", "state", "USER", data.seller.id],
+    enabled: authenticated,
+    queryFn: () => fetchOpenReportState("USER", data.seller.id),
+  });
+  const listingReported = listingReport.data?.open ?? false;
+  const sellerReported = sellerReport.data?.open ?? false;
+
+  // D-07 members-only (06-04): the triggers RENDER for visitors — the tap
+  // redirects (the 03-03 visitor-chrome pattern; the RequireAuth target rule
+  // at tap time, the Chat CTA's branch shape). No dialog ever opens for an
+  // anonymous session. Mount-per-open: the state carries the tapped target;
+  // closing flips it null (a failed attempt never seeds the next open).
+  const location = useLocation();
+  const [reportDialog, setReportDialog] = useState<{
+    targetType: ReportTargetType;
+    targetId: string;
+    title: string;
+  } | null>(null);
+
+  function openReport(
+    targetType: ReportTargetType,
+    targetId: string,
+    title: string,
+  ) {
+    if (status === "authenticated") {
+      setReportDialog({ targetType, targetId, title });
+    } else if (status === "needs-profile") {
+      navigate("/auth/profile");
+    } else {
+      navigate("/auth", { state: { from: location.pathname } });
     }
   }
 
@@ -576,25 +675,33 @@ function DetailBody({ data }: { data: ListingDetail }) {
           </div>
         </div>
 
-        {/* D-09/S3 amendment (05-04): the ONE buyer Chat CTA — directly after
-            the facts block, before Description, mirroring the owner-actions
-            block's position (the contract the 04-05 standing comment
-            anticipated is now implemented). The fixed label is "Chat"
-            (MessageCircle aria-hidden) — no interpolation; the seller's
-            identity lives in the seller card. self-start keeps the
-            default-variant button inline (the flex-col parent would otherwise
-            stretch it full-width). */}
-        {ctaVisible && (
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            className="self-start"
-            onClick={() => void startChat()}
-          >
-            <MessageCircle aria-hidden="true" />
-            Chat
-          </Button>
+        {/* D-09/S3 amendment (05-04) + D-05/S-report (06-04): the ONE buyer
+            action row — the Chat CTA (when its visibility rule holds) then
+            the "Report listing" trigger, directly after the facts block,
+            before Description. Hidden entirely for the owner (an owner has
+            Delete, not a self-report). The fixed label is "Chat"
+            (MessageCircle aria-hidden) / "Report listing" (Flag
+            aria-hidden) — no interpolation; identities live in the surfaces.
+            Visitors see the triggers; the tap redirects (D-07). */}
+        {!data.isOwner && (
+          <div className="flex flex-wrap items-center gap-2">
+            {ctaVisible && (
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={() => void startChat()}
+              >
+                <MessageCircle aria-hidden="true" />
+                Chat
+              </Button>
+            )}
+            <ReportTrigger
+              label="Report listing"
+              reported={listingReported}
+              onClick={() => openReport("LISTING", data.id, "Report listing")}
+            />
+          </div>
         )}
 
         {/* Description (S3.3): full text, preserved newlines, no clamp. */}
@@ -605,7 +712,37 @@ function DetailBody({ data }: { data: ListingDetail }) {
           </p>
         </section>
 
-        <SellerCard seller={data.seller} />
+        {/* D-05/S-report (06-04): the "Report seller" trigger rides a new
+            right-aligned footer row inside the seller card (additive anatomy),
+            hidden for the owner — target = the 06-03 widened seller.id. */}
+        <SellerCard
+          seller={data.seller}
+          footerAction={
+            !data.isOwner ? (
+              <ReportTrigger
+                label="Report seller"
+                reported={sellerReported}
+                onClick={() =>
+                  openReport("USER", data.seller.id, "Report seller")
+                }
+              />
+            ) : undefined
+          }
+        />
+
+        {/* D-15/S3 (06-04): the Safety link anchors the risk moment — the
+            meetup context directly under the seller card, before the
+            owner/admin separator region. Muted 14px inline link with the
+            decorative ShieldCheck; renders for everyone (anonymous, member,
+            admin, owner — /safety is public) once the fetched page is
+            present, never on the skeleton. */}
+        <Link
+          to="/safety"
+          className="text-muted-foreground hover:text-foreground flex w-fit items-center gap-1.5 text-sm"
+        >
+          <ShieldCheck aria-hidden="true" className="size-4" />
+          Safety tips
+        </Link>
 
         {/* Owner actions (S3.5/D-01): only the seller sees them, after a
             Separator. The block LEADS with the transition buttons (the full
@@ -698,6 +835,22 @@ function DetailBody({ data }: { data: ListingDetail }) {
         busy={deleteMutation.isPending}
         onConfirm={() => deleteMutation.mutate()}
       />
+
+      {/* Mount-per-open (06-04): the ONE shared report dialog behind both
+          detail triggers — the dialog owns the submit mutation and its
+          settle-time invalidation of the exact ["reports","state",…] key, so
+          the owning trigger re-renders its Reported state from server truth. */}
+      {reportDialog && (
+        <ReportDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setReportDialog(null);
+          }}
+          targetType={reportDialog.targetType}
+          targetId={reportDialog.targetId}
+          title={reportDialog.title}
+        />
+      )}
     </main>
   );
 }
