@@ -4,8 +4,8 @@ import {
   type ListingStatus,
   type Message,
 } from "@lnm/shared";
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ImagePlus, Send } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Flag, ImagePlus, Send, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
@@ -13,6 +13,8 @@ import { Badge } from "@/badge";
 import { Button } from "@/button";
 import { Input } from "@/input";
 import { Skeleton } from "@/skeleton";
+import { fetchOpenReportState } from "../lib/reportsApi";
+import { ReportDialog } from "../reports/ReportDialog";
 import {
   appendMessageToCache,
   ChatApiError,
@@ -147,20 +149,29 @@ function StatusBadge({ status }: { status: ListingStatus }) {
   return <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>;
 }
 
-// The pinned header (S8): ghost ArrowLeft back -> /chats, the listing summary
-// strip as ONE Link to /listings/:slug (48px thumb fixed, title truncates one
-// line, price + badge never shrink — min-w-0 flex keeps the header clipping-
-// free), and the counterpart block with the presence dot/label pair. Presence
-// renders NOWHERE else on the page (CHAT-04 literal + D-14: in-room scope
-// only). The skeleton state (room pending) renders the thumb/title/price bars
-// with the back button already functional and NEVER a presence indicator (E4:
-// presence appears with fetched data).
+// The pinned header (S8): ghost ArrowLeft back -> /chats, the room's report +
+// Safety chrome (06-04: the icon-only Flag report control and the ShieldCheck
+// Safety link — BOTH header branches, chrome-level like the back button,
+// never data-dependent; the min-w-0 strip absorbs the two fixed 32px
+// controls per the D-12 flex rules), the listing summary strip as ONE Link
+// to /listings/:slug (48px thumb fixed, title truncates one line, price +
+// badge never shrink), and the counterpart block with the presence
+// dot/label pair. Presence renders NOWHERE else on the page (CHAT-04
+// literal + D-14: in-room scope only). The skeleton state (room pending)
+// renders the thumb/title/price bars with the back button already functional
+// and NEVER a presence indicator (E4: presence appears with fetched data);
+// the Flag control renders there too but disabled — the counterpart target
+// only exists with the room.
 function RoomHeader({
   room,
   pending,
+  counterpartReported,
+  onReportCounterpart,
 }: {
   room: ChatRoomDetail | null;
   pending: boolean;
+  counterpartReported: boolean;
+  onReportCounterpart: () => void;
 }) {
   const navigate = useNavigate();
   // Presence reads the bridge-written map; empty ids while pending keep the
@@ -181,6 +192,37 @@ function RoomHeader({
         onClick={() => navigate("/chats")}
       >
         <ArrowLeft aria-hidden="true" />
+      </Button>
+      {/* S-report/D-05 (06-04): the icon-only Flag report control — the ONLY
+          place a misbehaving BUYER is reachable. aria-label interpolates the
+          counterpart name with the header's truncating "Student" fallback;
+          while the viewer's open USER-report exists it renders disabled with
+          title="Reported" (server truth, D-08). Disabled while the room is
+          pending — the counterpart target only exists with fetched data.
+          No visitor branch: the room surface requires auth. */}
+      <Button
+        variant="ghost"
+        size="icon"
+        type="button"
+        aria-label={`Report ${counterpartName}`}
+        title={counterpartReported ? "Reported" : undefined}
+        disabled={pending || !room || counterpartReported}
+        onClick={onReportCounterpart}
+      >
+        <Flag aria-hidden="true" />
+      </Button>
+      {/* D-15/S-room (06-04): the Safety link anchors the risk moment where
+          meetups are arranged — ghost icon ShieldCheck beside the back
+          button in BOTH header branches, a plain client-side navigation to
+          the public /safety page (no fetch, no failure mode). */}
+      <Button
+        variant="ghost"
+        size="icon"
+        type="button"
+        aria-label="Safety tips"
+        onClick={() => navigate("/safety")}
+      >
+        <ShieldCheck aria-hidden="true" />
       </Button>
       {pending || !room ? (
         // E4 loading: skeleton header — thumb square + title/price bars; no
@@ -801,6 +843,22 @@ export function ChatRoomPage() {
   const counterpartName = room.data?.counterpart.displayName ?? "Student";
   const outgoing = useOutgoingMessages(roomId);
 
+  // S-report (06-04): the room's report-counterpart entry point. The open
+  // USER-report state query (D-08 server truth — the same
+  // ["reports","state",targetType,targetId] pattern as the detail triggers)
+  // keys on counterpart.id (already on the Phase 5 chat wire — no widening
+  // needed); the room surface requires auth, so there is no visitor branch.
+  // A failed state read degrades silently to the enabled control — a
+  // duplicate submit re-dedupes server-side (the idempotent 200 ack).
+  const counterpartId = room.data?.counterpart.id ?? "";
+  const counterpartReport = useQuery({
+    queryKey: ["reports", "state", "USER", counterpartId],
+    enabled: counterpartId !== "" && myId !== null,
+    queryFn: () => fetchOpenReportState("USER", counterpartId),
+  });
+  const counterpartReported = counterpartReport.data?.open ?? false;
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+
   // The make/counter offer flow (CHAT-03, 05-07 Task 2): one dialog for both
   // entry points — the composer affordance and a card's Counter action — with
   // the adaptive title. Errors mount INSIDE the dialog (E8): the dialog stays
@@ -942,7 +1000,12 @@ export function ChatRoomPage() {
     // Full-height column under the h-14 shell: header pinned -> banner ->
     // list (the scroll container) -> composer bar pinned.
     <main className="flex h-[calc(100vh-3.5rem)] flex-col">
-      <RoomHeader room={room.data ?? null} pending={room.isPending} />
+      <RoomHeader
+        room={room.data ?? null}
+        pending={room.isPending}
+        counterpartReported={counterpartReported}
+        onReportCounterpart={() => setReportDialogOpen(true)}
+      />
       <ConnectionBanner />
       {gone ? (
         <GoneState />
@@ -994,6 +1057,23 @@ export function ChatRoomPage() {
             busy={acceptOffer.isPending}
             onConfirm={confirmAccept}
           />
+          {/* S-report (06-04): the shared report dialog on the counterpart
+              USER target — mount-per-open (a failed attempt never seeds the
+              next open); the dialog's settle-time invalidation re-renders the
+              header's Reported state from server truth. A failed POST keeps
+              the room rendered (the alert mounts INSIDE the dialog — the
+              room surface never blocks, E4). */}
+          {reportDialogOpen && (
+            <ReportDialog
+              open
+              onOpenChange={(next) => {
+                if (!next) setReportDialogOpen(false);
+              }}
+              targetType="USER"
+              targetId={counterpartId}
+              title={`Report ${counterpartName}`}
+            />
+          )}
         </>
       )}
     </main>

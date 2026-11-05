@@ -20,6 +20,7 @@ import { FeedPage } from "./listings/FeedPage";
 import { ListingDetailPage } from "./listings/ListingDetailPage";
 import { ListingFormPage } from "./listings/ListingFormPage";
 import { MyListingsPage } from "./listings/MyListingsPage";
+import { SafetyPage } from "./safety/SafetyPage";
 import { useSession } from "./stores/session";
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
@@ -299,6 +300,19 @@ export function App() {
       <Route path="/auth/verify" element={<VerifyOtpScreen />} />
       <Route path="/auth/profile" element={<CompleteProfileScreen />} />
       <Route path="/health" element={<HealthCard />} />
+      {/* Safety tips (S-safety, D-14/D-15, 06-04): public static content —
+          NO RequireAuth (D-15), the detail route's anonymous-capable shape.
+          Zero fetch, no data states; discoverability is the two risk-moment
+          links (room header + detail seller strip) + direct URL — no shell
+          nav item. */}
+      <Route
+        path="/safety"
+        element={
+          <AppShell>
+            <SafetyPage />
+          </AppShell>
+        }
+      />
       <Route
         path="/"
         element={
