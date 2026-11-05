@@ -1,4 +1,5 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
 import { mailQueue } from "../workers/queues";
 import {
@@ -19,6 +20,17 @@ import { AppError } from "../api/middleware/appError";
 const CAMPUS_SUFFIX = "@lnmiit.ac.in";
 const OTP_TTL_MS = 10 * 60 * 1000; // 10-minute TTL
 const RESEND_COOLDOWN_MS = 60 * 1000; // 60s resend cooldown — enforced in Postgres (A3), zero Redis
+
+/**
+ * The D-12 suspension copy (T-06-08) — a FIXED constant thrown byte-identically by
+ * BOTH OTP doors. 02-03 non-enumerability discipline: it fires exclusively for the
+ * email the caller themselves supplied, so non-banned addresses never see it and no
+ * enumeration channel opens; it reveals no other account state and interpolates no
+ * email, reporter, or admin data. The request-OTP screen renders it verbatim in its
+ * existing error Alert slot (UI-SPEC S-auth amendment — zero client mechanism).
+ */
+export const BANNED_OTP_COPY =
+  "This account has been suspended and can't receive a sign-in code. If you think this is a mistake, contact the marketplace moderators.";
 
 /** The UI-SPEC success copy — identical for every campus address, registered or not. */
 function successMessage(email: string): string {
@@ -52,6 +64,19 @@ export async function requestOtp(
   }
 
   await limitOtpSend(email, ip);
+
+  // D-12 door 1 (SAFE-03, 06-03): a banned email can never receive a code. Placement
+  // is deliberate — AFTER the limiter, so an abuser burns their own send window
+  // before learning anything, and BEFORE any OtpCode row or mail job (one indexed
+  // read; the gate only ever fires for the caller's own banned address, so
+  // non-banned users never see this path — 02-03 discipline).
+  const banned = await prisma.user.findUnique({
+    where: { email },
+    select: { bannedAt: true },
+  });
+  if (banned?.bannedAt) {
+    throw new AppError(403, "ACCOUNT_SUSPENDED", BANNED_OTP_COPY);
+  }
 
   // 60s resend cooldown from OtpCode.createdAt in Postgres (A3) — zero Redis commands.
   const latest = await latestOtpFor(email);
@@ -164,10 +189,17 @@ export async function verifyOtp(
     }
     const upserted = await tx.user.upsert({
       where: { email },
-      // Account created with schema defaults on first correct OTP entry.
-      create: { email },
-      // Repeat signup/login never overwrites existing profile fields.
-      update: {},
+      // Account created with schema defaults on first correct OTP entry — plus the
+      // D-01 pairing (Pitfall 8, 06-03): an allowlisted email stamps itself ADMIN
+      // right here, so a first-boot admin who signs up AFTER a boot with an empty
+      // roster is promoted at first correct OTP entry WITHOUT a restart.
+      create: {
+        email,
+        ...(env.ADMIN_EMAILS.includes(email) ? { role: "ADMIN" } : {}),
+      },
+      // Promote-only stamp: the boot sync (admin-sync.service.ts) owns demotion —
+      // verify time never strips a role.
+      update: env.ADMIN_EMAILS.includes(email) ? { role: "ADMIN" } : {},
     });
     await tx.otpCode.update({
       where: { id: row.id },
@@ -175,6 +207,16 @@ export async function verifyOtp(
     });
     return upserted;
   });
+
+  // D-12 door 2 (SAFE-03/Pitfall 1, 06-03) — the LOAD-BEARING ban gate: the upsert's
+  // empty update leaves tokenVersion at the banned (incremented) value, but
+  // issueSession signs from THIS fresh row, so WITHOUT this check a code requested
+  // inside the 10-minute pre-ban window would mint a valid session and the ban would
+  // be cosmetic. Kept OUTSIDE the transaction (the OTP consumption may stand — a
+  // banned user burning one code is harmless) and BEFORE any session state changes.
+  if (user.bannedAt) {
+    throw new AppError(403, "ACCOUNT_SUSPENDED", BANNED_OTP_COPY);
+  }
 
   const profileComplete =
     user.displayName !== null && user.hostel !== null && user.batch !== null;

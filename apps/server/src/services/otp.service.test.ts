@@ -1,6 +1,12 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "../lib/prisma";
-import { generateOtp, requestOtp, sha256, verifyOtp } from "./otp.service";
+import {
+  BANNED_OTP_COPY,
+  generateOtp,
+  requestOtp,
+  sha256,
+  verifyOtp,
+} from "./otp.service";
 import { limitOtpSend, limitOtpVerify } from "../api/middleware/rateLimit";
 import { AppError } from "../api/middleware/appError";
 import type { OtpJob } from "../workers/mail.types";
@@ -14,6 +20,23 @@ import { mailQueue } from "../workers/queues";
 vi.mock("../workers/queues", () => ({
   mailQueue: { add: vi.fn().mockResolvedValue(undefined) },
 }));
+
+// The env seam is mocked per the house seam-stub pattern (06-03): the REAL parsed
+// .env object spreads first (so the rate-limit seam's caps stay live), and
+// ADMIN_EMAILS becomes a getter over a hoisted holder the role-stamp cases mutate.
+// Default [] keeps every pre-existing case on the inert-allowlist path.
+const envMock = vi.hoisted(() => ({ allowlist: [] as string[] }));
+vi.mock("../config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/env")>();
+  return {
+    env: {
+      ...actual.env,
+      get ADMIN_EMAILS() {
+        return envMock.allowlist;
+      },
+    },
+  };
+});
 
 // Service-level AUTH-01 tests against the REAL Neon dev DB and the REAL Upstash REST
 // rate-limit windows (02-01 provisioned both; the server vitest project tolerates
@@ -236,5 +259,108 @@ describe("verifyOtp", () => {
       status: 422,
       code: "INVALID_EMAIL_DOMAIN",
     });
+  });
+});
+
+// D-12 ban gates (06-03, T-06-07): a ban holds at BOTH OTP doors. Door 1 refuses
+// codes; door 2 (Pitfall 1 — the load-bearing one) refuses sessions even for a code
+// requested inside the 10-minute pre-ban window.
+describe("banned-email OTP gates (06-03 D-12)", () => {
+  it("request-otp for a banned email: 403 ACCOUNT_SUSPENDED with the fixed copy, NO OtpCode row, no mail job", async () => {
+    const email = testEmail("banned-req");
+    await prisma.user.create({
+      data: { email, bannedAt: new Date() },
+      select: { id: true },
+    });
+    await expect(requestOtp(email, fakeIp())).rejects.toMatchObject({
+      status: 403,
+      code: "ACCOUNT_SUSPENDED",
+      message: BANNED_OTP_COPY, // byte-equality: fixed constant, no interpolation (T-06-08)
+    });
+    // The gate sits BEFORE any OtpCode row or mail job — a banned email can never
+    // receive a code.
+    expect(await prisma.otpCode.count({ where: { email } })).toBe(0);
+    expect(
+      vi
+        .mocked(mailQueue.add)
+        .mock.calls.some(
+          (call): call is [string, OtpJob] =>
+            call[1].to === email && call[1].kind === "otp",
+        ),
+    ).toBe(false);
+  });
+
+  it("verify-otp for a banned user with a CORRECT pre-ban code: 403 ACCOUNT_SUSPENDED, tokenVersion unchanged, no user payload (Pitfall 1 closed)", async () => {
+    const email = testEmail("banned-verify");
+    // The exact bypass window: the code is requested while the account is (not yet)
+    // banned, the ban lands, THEN the code is verified.
+    await requestOtp(email, fakeIp());
+    await prisma.user.create({
+      data: { email, bannedAt: new Date(), tokenVersion: 4 },
+      select: { id: true },
+    });
+    const code = lastOtpCodeFor(email);
+    // The service returns a THROW, never a user payload — issueSession is never
+    // reached, so no session can be minted from the bumped-tokenVersion row.
+    await expect(verifyOtp(email, code, fakeIp())).rejects.toMatchObject({
+      status: 403,
+      code: "ACCOUNT_SUSPENDED",
+      message: BANNED_OTP_COPY,
+    });
+    // The upsert's empty update left the banned (incremented) tokenVersion in the DB.
+    const row = await prisma.user.findFirst({
+      where: { email },
+      select: { tokenVersion: true },
+    });
+    expect(row?.tokenVersion).toBe(4);
+    // The consume transaction STOOD (the gate sits after it, by design — a banned
+    // user burning one code is harmless).
+    const otp = await prisma.otpCode.findFirst({
+      where: { email },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(otp?.consumedAt).not.toBeNull();
+  });
+
+  it("a NON-banned user still verifies end-to-end — the gate never fires on the happy path", async () => {
+    const email = testEmail("gate-happy");
+    await requestOtp(email, fakeIp());
+    const result = await verifyOtp(email, lastOtpCodeFor(email), fakeIp());
+    expect(result.user.email).toBe(email);
+    expect(result.user.tokenVersion).toBe(0);
+  });
+});
+
+// D-01 pairing (Pitfall 8, 06-03): the verifyOtp upsert consults the ADMIN_EMAILS
+// allowlist — promote-only; demotion is the boot sync's job.
+describe("verifyOtp allowlist role stamp (06-03 D-01/Pitfall 8)", () => {
+  it("first correct OTP entry creates an allowlisted email as ADMIN; a repeat verify keeps ADMIN — no restart needed", async () => {
+    const email = testEmail("stamp-admin");
+    envMock.allowlist = [email];
+    await requestOtp(email, fakeIp());
+    const first = await verifyOtp(email, lastOtpCodeFor(email), fakeIp());
+    expect(first.user.role).toBe("ADMIN");
+    // Repeat verify via a directly-seeded newer code (the upsert-test idiom): the
+    // promote-only stamp is idempotent — never a demotion, never a duplicate.
+    await prisma.otpCode.create({
+      data: {
+        email,
+        codeHash: sha256("555555"),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        createdAt: new Date(Date.now() + 1000),
+      },
+      select: { id: true },
+    });
+    const second = await verifyOtp(email, "555555", fakeIp());
+    expect(second.user.role).toBe("ADMIN");
+    envMock.allowlist = [];
+  });
+
+  it("a non-allowlisted email verifies to STUDENT (schema default; verify time never demotes)", async () => {
+    envMock.allowlist = []; // empty allowlist — the shipped inert default
+    const email = testEmail("stamp-student");
+    await requestOtp(email, fakeIp());
+    const result = await verifyOtp(email, lastOtpCodeFor(email), fakeIp());
+    expect(result.user.role).toBe("STUDENT");
   });
 });
