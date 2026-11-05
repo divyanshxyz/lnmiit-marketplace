@@ -1,0 +1,485 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AdminQueuePage } from "./AdminQueuePage";
+import { useSession } from "../stores/session";
+import { SESSION_USER } from "../test/listings-ui";
+
+// AdminQueuePage suite (06-05 Task 2, SAFE-02 client half): the S-admin
+// contract, checkable — row anatomy (LISTING thumb/title/price, USER initials),
+// reason badge + detail + reporter byline, OPEN action rows with the Ban
+// suppression rule, resolved badges + audit bylines, the gone-target
+// degradation, skeletons, empty, and the 403/error slot; both confirm dialogs'
+// exact copy with server-truth invalidations (no optimistic row flip), and
+// dialog-less dismiss. Transport seam: apiFetch rides the stubbed global fetch
+// (the sibling suites' convention — one path+method responder per case). The
+// page mounts inside a real QueryClientProvider; the viewer session is a
+// STUDENT-member id ("u1") so the self-ban suppression has a real viewer id.
+
+function jsonRes(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const FORBIDDEN_BODY = {
+  error: { code: "FORBIDDEN", message: "Admin access required." },
+};
+
+const LISTING_ROW = {
+  id: "report-1",
+  targetType: "LISTING",
+  targetId: "listing-1",
+  reason: "SCAM_FRAUD",
+  detail: "Seller asked for UPI upfront.",
+  status: "OPEN",
+  createdAt: "2026-11-05T10:00:00.000Z",
+  resolvedAt: null,
+  reporterName: "Reporter Rita",
+  listing: {
+    slug: "hero-sprint-pro-ab12cd34",
+    title: "Hero Sprint pro cycle",
+    price: 150000,
+    coverPublicId: null,
+    live: true,
+    sellerId: "seller-1",
+  },
+  user: null,
+  resolution: null,
+};
+
+const USER_ROW = {
+  id: "report-2",
+  targetType: "USER",
+  targetId: "user-9",
+  reason: "HARASSMENT",
+  detail: null,
+  status: "OPEN",
+  createdAt: "2026-11-05T09:00:00.000Z",
+  resolvedAt: null,
+  reporterName: null, // deleted account — the "Student" fallback
+  listing: null,
+  user: { displayName: "Bad Actor", role: "STUDENT" },
+  resolution: null,
+};
+
+const RESOLVED_ROW = {
+  id: "report-3",
+  targetType: "LISTING",
+  targetId: "listing-2",
+  reason: "SPAM",
+  detail: null,
+  status: "ACTIONED",
+  createdAt: "2026-11-04T10:00:00.000Z",
+  resolvedAt: "2026-11-04T12:00:00.000Z",
+  reporterName: "Reporter Rita",
+  listing: {
+    slug: "spam-item-cc22dd33",
+    title: "Spam item",
+    price: 100,
+    coverPublicId: "listings/spam-cover",
+    live: false,
+    sellerId: "seller-2",
+  },
+  user: null,
+  resolution: {
+    action: "TAKEDOWN",
+    adminName: "Admin Ava",
+    createdAt: "2026-11-04T12:00:00.000Z",
+  },
+};
+
+/** Stub fetch for the queue read and the three action POSTs. `queue` is
+ * either a row array (fresh 200 JSON per call) or a factory producing a fresh
+ * Response per call — a single Response instance's body is consumed by the
+ * first read, so "Try again" refetches need a new one each time. */
+function stubQueue(
+  queue: unknown[] | (() => Response | Promise<Response>),
+  onPost?: (path: string) => Response | Promise<Response>,
+) {
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/admin/reports" && init?.method === undefined) {
+        if (Array.isArray(queue)) return jsonRes(queue);
+        return queue();
+      }
+      if (init?.method === "POST" && onPost) {
+        return await onPost(path);
+      }
+      if (init?.method === "POST") return jsonRes({ ok: true });
+      return jsonRes(FORBIDDEN_BODY, 404);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function mountQueue(fetchMock: ReturnType<typeof vi.fn>) {
+  useSession.setState({ status: "authenticated", user: SESSION_USER });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      {/* MemoryRouter: live LISTING titles render whole-card Links. */}
+      <MemoryRouter>
+        <AdminQueuePage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { fetchMock, queryClient };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  useSession.setState({ status: "loading", user: null });
+});
+
+describe("AdminQueuePage — row anatomy (S-admin)", () => {
+  it("renders row-shaped skeletons on first load — never a spinner-only page, never the empty state", async () => {
+    let release!: (res: Response) => void;
+    const deferred = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    mountQueue(stubQueue(() => deferred));
+    // The heading rides the page; the skeletons fill the list positions.
+    expect(screen.getByRole("heading", { name: "Moderation" })).toBeTruthy();
+    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBe(
+      15, // 5 rows x (square + two text bars)
+    );
+    expect(screen.queryByText("No open reports")).toBeNull();
+    release(jsonRes([]));
+  });
+
+  it("renders a LISTING OPEN row: thumb, truncated title, price, reason badge, detail, reporter byline, both destructive actions + Dismiss", async () => {
+    mountQueue(stubQueue([LISTING_ROW]));
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(screen.getByText("₹1,500")).toBeTruthy();
+    expect(screen.getByText("Scam or fraud")).toBeTruthy();
+    expect(screen.getByText("Seller asked for UPI upfront.")).toBeTruthy();
+    expect(screen.getByText(/Reported by Reporter Rita · /)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Hero Sprint pro cycle" })
+        .getAttribute("href"),
+    ).toBe("/listings/hero-sprint-pro-ab12cd34");
+    expect(
+      screen.getByRole("button", { name: "Take down listing" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ban seller" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dismiss report" })).toBeTruthy();
+  });
+
+  it("renders a USER OPEN row: initials avatar, name with the Student fallback for a null reporter name, Ban user + Dismiss", async () => {
+    mountQueue(stubQueue([USER_ROW]));
+    expect(await screen.findByText("Bad Actor")).toBeTruthy();
+    // The target's initials ride the seller-card pattern (32px circle).
+    expect(screen.getByText("BA")).toBeTruthy();
+    // reporterName null → the "Student" byline fallback.
+    expect(screen.getByText(/Reported by Student · /)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ban user" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dismiss report" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ban seller" })).toBeNull();
+  });
+
+  it("renders a resolved row: action Badge from the shared map + audit byline, and NO action buttons", async () => {
+    mountQueue(stubQueue([RESOLVED_ROW]));
+    expect(await screen.findByText("Taken down")).toBeTruthy();
+    expect(screen.getByText(/by Admin Ava · /)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Take down listing" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ban seller" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss report" })).toBeNull();
+    // The dead target's title renders PLAIN text (no link once not live).
+    expect(screen.queryByRole("link", { name: "Spam item" })).toBeNull();
+    expect(screen.getByText("Spam item")).toBeTruthy();
+  });
+
+  it("degrades a gone LISTING target: 'Listing no longer available' replaces Take down while Dismiss stays", async () => {
+    mountQueue(
+      stubQueue([
+        {
+          ...LISTING_ROW,
+          listing: { ...LISTING_ROW.listing, live: false },
+        },
+      ]),
+    );
+    expect(await screen.findByText("Listing no longer available")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Take down listing" }),
+    ).toBeNull();
+    // Ban seller still rides the user context (the SELLER is actionable even
+    // when their listing is gone); Dismiss stays — the row degrades, never
+    // breaks.
+    expect(screen.getByRole("button", { name: "Ban seller" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dismiss report" })).toBeTruthy();
+  });
+});
+
+describe("AdminQueuePage — Ban suppression (Pitfall 2, UI half)", () => {
+  it("renders no Ban button on an ADMIN-role target row; the server re-checks regardless", async () => {
+    mountQueue(
+      stubQueue([
+        {
+          ...USER_ROW,
+          user: { displayName: "Admin Ada", role: "ADMIN" },
+        },
+      ]),
+    );
+    expect(await screen.findByText("Admin Ada")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ban user" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss report" })).toBeTruthy();
+  });
+
+  it("renders no Ban button when the target IS the viewer (self)", async () => {
+    mountQueue(stubQueue([{ ...USER_ROW, targetId: SESSION_USER.id }]));
+    expect(await screen.findByText("Bad Actor")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ban user" })).toBeNull();
+  });
+});
+
+describe("AdminQueuePage — Take down confirm dialog", () => {
+  it("opens with the exact copy; confirming POSTs the takedown and, on settle, re-fetches the queue — no optimistic row flip", async () => {
+    const rows = [LISTING_ROW];
+    let queueReads = 0;
+    let release!: () => void;
+    const deferredPost = new Promise<Response>((resolve) => {
+      release = () => resolve(jsonRes({ ok: true }));
+    });
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          queueReads += 1;
+          return jsonRes(rows);
+        }
+        if (path === "/api/admin/listings/listing-1/takedown") {
+          return await deferredPost;
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    const before = queueReads;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Take down listing" }),
+    );
+    // Exact UI-SPEC copy (interpolated title, email + moderator-note + can't-
+    // be-undone text), destructive confirm + outline cancel.
+    expect(screen.getByText("Take down this listing?")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "“Hero Sprint pro cycle” will be removed from the marketplace. The seller will be notified by email and their open chats will see a moderator note. This can't be undone.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Keep listing",
+      }),
+    ).toBeTruthy();
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Take down listing",
+      }),
+    );
+    // In flight: the busy label, dialog stays up, and NO optimistic row flip —
+    // the row keeps its OPEN action row until the invalidated refetch lands
+    // (text-level assert: the modal dialog aria-hides outside content, so
+    // getByRole cannot see past it).
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Taking down…",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("Dismiss report")).toBeTruthy();
+    release();
+    // Success closes the dialog and the ["admin","reports"] invalidation
+    // re-fetches (server truth, ≥2 reads); the row flips from REST only.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(queueReads).toBeGreaterThan(before));
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === "/api/admin/listings/listing-1/takedown" &&
+          init?.method === "POST",
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the dialog open with the destructive alert inside on a failed takedown", async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          return jsonRes([LISTING_ROW]);
+        }
+        if (path === "/api/admin/listings/listing-1/takedown") {
+          return jsonRes(
+            { error: { code: "NOT_FOUND", message: "Listing not found." } },
+            404,
+          );
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Take down listing" }),
+    );
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Take down listing",
+      }),
+    );
+    // Server message verbatim INSIDE the dialog; the dialog stays open.
+    expect(await screen.findByText("Listing not found.")).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Keep listing",
+      }),
+    ).toBeTruthy();
+  });
+});
+
+describe("AdminQueuePage — Ban confirm dialog", () => {
+  it("carries the listings-stay-live sentence; confirming POSTs the ban", async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          return jsonRes([USER_ROW]);
+        }
+        if (path === "/api/admin/users/user-9/ban") {
+          return jsonRes({ ok: true });
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    expect(await screen.findByText("Bad Actor")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Ban user" }));
+    // Exact UI-SPEC copy: title + the signed-out-everywhere + listings-stay-
+    // live + can't-be-undone body, "Ban user" confirm + "Keep user" cancel.
+    expect(screen.getByText("Ban Bad Actor?")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Bad Actor will be signed out everywhere immediately and won't be able to sign in again. Their listings stay live — take down any that break the rules separately. This can't be undone.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Keep user",
+      }),
+    ).toBeTruthy();
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Ban user",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === "/api/admin/users/user-9/ban" &&
+          init?.method === "POST",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("AdminQueuePage — dismiss, empty, and error states", () => {
+  it("dismisses without any dialog and re-fetches the queue from server truth", async () => {
+    let queueReads = 0;
+    let release!: () => void;
+    const deferredDismiss = new Promise<Response>((resolve) => {
+      release = () => resolve(jsonRes({ ok: true }));
+    });
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          queueReads += 1;
+          return jsonRes([USER_ROW]);
+        }
+        if (path === "/api/admin/reports/report-2/dismiss") {
+          return await deferredDismiss;
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    expect(await screen.findByText("Bad Actor")).toBeTruthy();
+    const before = queueReads;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Dismiss report" }),
+    );
+    // Busy label while in flight (held open by the deferred response); no
+    // dialog ever mounts.
+    expect(
+      await screen.findByRole("button", { name: "Dismissing…" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    release();
+    await waitFor(() => expect(queueReads).toBeGreaterThan(before));
+  });
+
+  it("renders the empty state with the exact copy and NO CTA", async () => {
+    mountQueue(stubQueue([]));
+    expect(
+      await screen.findByRole("heading", { name: "No open reports" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "When members report listings or users, they'll show up here for review.",
+      ),
+    ).toBeTruthy();
+    // An empty queue is the good state — no CTA anywhere on the page.
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("mounts the destructive alert + Try again on a 403 (the server's requireAdmin stays authoritative)", async () => {
+    mountQueue(stubQueue(() => jsonRes(FORBIDDEN_BODY, 403)));
+    expect(await screen.findByText("Admin access required.")).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    expect(retry).toBeTruthy();
+    await userEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByText("Admin access required.")).toBeTruthy(),
+    );
+  });
+
+  it("mounts the fixed network fallback in the alert slot when the fetch throws", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    mountQueue(vi.fn());
+    expect(
+      await screen.findByText(
+        "Can't reach the marketplace. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
