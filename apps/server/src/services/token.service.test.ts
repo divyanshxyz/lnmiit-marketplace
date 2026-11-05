@@ -154,6 +154,41 @@ describe("rotateSession", () => {
   });
 });
 
+describe("banned-user rotation refusal (CR-02 gap closure)", () => {
+  it("a banned user with a live refresh row gets 401 SESSION_INVALID — the presented row is consumed, NO successor is minted, no cookies set", async () => {
+    const email = uniqueEmail("banned-rotate");
+    const user = await prisma.user.create({ data: { email } });
+    const first = fakeRes();
+    await issueSession(first.res, user);
+    const presentedHash = sha256(first.cookies[REFRESH_COOKIE]);
+    // tokenVersion NOT bumped — the guard must fire on bannedAt alone, mirroring a
+    // raced row whose owner was banned mid-flight: a ver-matching banned user cannot
+    // rotate (the ban tx's ver bump handles pre-ban tokens; this is the residue).
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { bannedAt: new Date() },
+    });
+    const second = fakeRes();
+    await expect(
+      rotateSession(second.res, first.cookies[REFRESH_COOKIE]),
+    ).rejects.toMatchObject({
+      status: 401,
+      code: "SESSION_INVALID",
+    });
+    // The zero-successor contract: exactly ONE row remains — the presented row,
+    // consumed and never rotated into a successor. The family cannot continue.
+    expect(
+      await prisma.refreshToken.count({ where: { userId: user.id } }),
+    ).toBe(1);
+    const presented = await prisma.refreshToken.findUnique({
+      where: { tokenHash: presentedHash },
+    });
+    expect(presented?.consumedAt).not.toBeNull();
+    // setSessionCookies was never reached — the res double recorded nothing.
+    expect(Object.keys(second.cookies)).toHaveLength(0);
+  });
+});
+
 describe("logoutCurrent", () => {
   it("revokes the presented token's whole family", async () => {
     const email = uniqueEmail("logout");

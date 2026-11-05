@@ -111,8 +111,9 @@ export async function issueSession(res: Response, user: SessionPrincipal) {
  * beyond it, theft — revoke the whole family (SESSION_INVALID). count 1 → winner:
  * load the user FRESH (the refresh path's tokenVersion checkpoint, Pitfall 7 — the
  * new access token is always signed from the DB's current tokenVersion, so a bumped
- * version never propagates into a new session), create the sliding successor, re-set
- * both cookies, return the user.
+ * version never propagates into a new session), refuse a banned user BEFORE any
+ * successor write (the CR-02 closure — a post-purge raced row can never rotate),
+ * create the sliding successor, re-set both cookies, return the user.
  */
 export async function rotateSession(
   res: Response,
@@ -166,6 +167,20 @@ export async function rotateSession(
     where: { id: consumedRow.userId },
   });
   if (!user) {
+    throw new AppError(
+      401,
+      "SESSION_INVALID",
+      "Session is no longer valid. Sign in again.",
+    );
+  }
+  // CR-02 gap closure (SAFE-03/D-10): a refresh row minted after the ban purge (a
+  // verify-otp or /api/auth/refresh that raced the ban commit) must never rotate; the
+  // refusal burns the presented row (already consumed by consumeToken) and mints NO
+  // successor, while requireAuth's bannedAt guard kills any access token minted in
+  // the race window — no self-sustaining session path remains. The refusal sits AFTER
+  // the fresh read precisely so the check sees the CURRENT bannedAt, and BEFORE any
+  // successor write so the family can never continue.
+  if (user.bannedAt) {
     throw new AppError(
       401,
       "SESSION_INVALID",
