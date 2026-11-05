@@ -1,8 +1,16 @@
 import { healthResponseSchema, type HealthResponse } from "@lnm/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, Heart, MessageCircle, Plus, Tags } from "lucide-react";
+import {
+  BadgeCheck,
+  Gavel,
+  Heart,
+  MessageCircle,
+  Plus,
+  Tags,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { AdminQueuePage } from "./admin/AdminQueuePage";
 import { CompleteProfileScreen } from "./auth/CompleteProfileScreen";
 import { ProfileScreen } from "./auth/ProfileScreen";
 import { RequestOtpScreen } from "./auth/RequestOtpScreen";
@@ -49,6 +57,18 @@ function useSessionBootstrap() {
       cancelled = true;
     };
   }, []);
+}
+
+// UX-only role gate for /admin (D-02, 06-05): a session whose role is not
+// ADMIN is redirected to / — no dashboard shell, no 403 flash. The server's
+// router-level requireAuth()+requireAdmin stays authoritative for every
+// /api/admin call (a stale/lying client gate can only ever hit the queue's
+// own 403 alert slot). A missing/absent role degrades to STUDENT (the 06-03
+// session-widening default) — old cached sessions never see admin chrome.
+function AdminRoleGate({ children }: { children: ReactNode }) {
+  const user = useSession((s) => s.user);
+  if (user?.role !== "ADMIN") return <Navigate to="/" replace />;
+  return <>{children}</>;
 }
 
 // App chrome (UI-SPEC S1, D-03 shell swap): h-14 top bar (bg-card, border-b
@@ -141,6 +161,34 @@ function AppShell({ children }: { children: ReactNode }) {
                 <Tags aria-hidden="true" />
                 <span className="hidden sm:inline">My listings</span>
               </Button>
+              {/* S1 amendment (D-02, 06-05): the Admin nav item — Gavel + the
+                  fixed "Admin" label (no user-generated text rides the button),
+                  client-side navigation, the exact Saved/My-listings ghost
+                  pattern. ADMIN-conditional: renders only when the session
+                  user's role is ADMIN (anonymous and STUDENT sessions render
+                  none — no dead click, no admin chrome leak); the D-02 gate
+                  stays UX-only, the server's requireAdmin authoritative. Below
+                  md the WHOLE button hides (hidden md:inline-flex — the
+                  identity-button precedent): NO icon-only sub-md collapse, no
+                  sub-md entry at all — the proven sub-sm five-button width
+                  budget stays frozen, and mobile admins use the direct URL.
+                  Positioned after My listings before Sell (all nav links
+                  precede Sell — the locked 04-05 invariants hold); the md-band
+                  width contract rides the brand's min-w-0 truncate absorber,
+                  pinned by the extended collapse-contract test in
+                  App.test.tsx (the sanctioned fallback lever if 768px proves
+                  tight is raising this item's threshold to lg). */}
+              {user?.role === "ADMIN" && (
+                <Button
+                  variant="ghost"
+                  type="button"
+                  className="hidden md:inline-flex"
+                  onClick={() => navigate("/admin")}
+                >
+                  <Gavel aria-hidden="true" />
+                  <span>Admin</span>
+                </Button>
+              )}
               {/* S1 member cluster: the emerald Sell CTA leads — posting is the
                   product's primary action; the Phase 2 identity cluster follows
                   intact. Default variant = the reserved accent (03-08). */}
@@ -411,6 +459,22 @@ export function App() {
             <AppShell>
               <ChatRoomPage />
             </AppShell>
+          </RequireAuth>
+        }
+      />
+      {/* Moderation queue (S-admin, 06-05, SAFE-02): RequireAuth (UX-only) +
+          the AdminRoleGate — a session whose role is not ADMIN redirects to /
+          (no dashboard shell, no 403 flash); the server's requireAdmin stays
+          authoritative and any admin-API 403 mounts the page's alert slot. */}
+      <Route
+        path="/admin"
+        element={
+          <RequireAuth>
+            <AdminRoleGate>
+              <AppShell>
+                <AdminQueuePage />
+              </AppShell>
+            </AdminRoleGate>
           </RequireAuth>
         }
       />

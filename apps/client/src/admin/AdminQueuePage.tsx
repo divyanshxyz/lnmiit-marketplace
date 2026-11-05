@@ -1,0 +1,481 @@
+import {
+  MODERATION_ACTION_LABELS,
+  REPORT_REASON_LABELS,
+  type AdminQueueRow,
+} from "@lnm/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ImagePlus, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { Alert, AlertDescription } from "@/alert";
+import { Badge } from "@/badge";
+import { Button } from "@/button";
+import { Skeleton } from "@/skeleton";
+import { deliveryUrl } from "../lib/cloudinary";
+import { formatPrice } from "../lib/priceFormat";
+import { timeAgo } from "../lib/timeAgo";
+import { useSession } from "../stores/session";
+import {
+  banUser,
+  dismissReport,
+  fetchAdminQueue,
+  takedownListing,
+  AdminApiError,
+} from "../lib/adminApi";
+import { BanConfirmDialog, TakeDownConfirmDialog } from "./ModerationDialogs";
+
+// S-admin moderation queue (SAFE-02 client half, 06-05; UI-SPEC §S-admin is the
+// binding source): the /admin hub inside the AppShell. One divide-y list,
+// newest-first (server order) — evidence-view rows for admins ONLY (the route's
+// RequireAuth + role gate is UX-only; the server's router-level
+// requireAuth()+requireAdmin stays authoritative, and a 403 from any admin API
+// mounts this page's destructive Alert slot).
+//
+// Rows carry the target block (LISTING: 48px thumb + truncated title + muted
+// price — the title links ONLY while the listing is live; USER: 32px initials
+// avatar + truncated name with the "Student" fallback), the report meta (reason
+// Badge outline from the shared REPORT_REASON_LABELS, optional detail text that
+// wraps FULLY — moderation evidence never truncates — and the reporter byline
+// "Reported by {name} · {timeAgo}"; admins see who reported, the reported party
+// never does, T-06-11).
+//
+// OPEN rows render the action row: Take down listing + Ban seller (LISTING) /
+// Ban user (USER) — destructive sm — and Dismiss report (outline sm, NO
+// confirmation). Ban is suppressed client-side when the target is the viewer or
+// its row carries role ADMIN (Pitfall 2) — the server re-checks regardless (409).
+// A target gone since reporting swaps Take down listing for the muted line
+// "Listing no longer available" while Dismiss stays — the row degrades, never
+// breaks. Resolved rows render the action Badge (shared MODERATION_ACTION_LABELS)
+// + the D-04 audit byline "by {adminName} · {timeAgo}" and NO action buttons.
+//
+// Server-truth posture (the 04-04 rule extends to moderation): success closes
+// the owning dialog and invalidates the queue + touched surfaces — rows, stamps,
+// and 404 states flip from REST, NEVER an optimistic flip. No mutation uses the
+// optimistic-cache-write hook. Per-row pending scope: while ONE row's mutation
+// is in flight that row's actions all disable; other rows stay interactive.
+// Irreversible actions get the friction point: the Take down/Ban confirm dialogs
+// (ModerationDialogs — the ConfirmDeleteDialog composition verbatim); Dismiss
+// runs directly.
+
+// Copywriting Contract rows (binding).
+const NETWORK_ERROR_COPY =
+  "Can't reach the marketplace. Check your connection and try again.";
+const EMPTY_HEADING = "No open reports";
+const EMPTY_BODY =
+  "When members report listings or users, they'll show up here for review.";
+const GONE_LISTING_COPY = "Listing no longer available";
+
+/** Initials for the avatar circle — the seller-card pattern
+ * (ListingDetailPage.initialsOf; a local copy keeps the queue self-contained). */
+function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const first = words[0]?.charAt(0) ?? "";
+  const last =
+    words.length > 1 ? (words[words.length - 1]?.charAt(0) ?? "") : "";
+  return `${first}${last}`.toUpperCase();
+}
+
+// First-load skeleton — 5 row-shaped placeholders in real list positions
+// (48px/32px square + two text bars): never a spinner-only page, never a flash
+// of the empty state (UI-SPEC E5).
+function RowSkeleton({ sizeClass }: { sizeClass: string }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3" aria-hidden="true">
+      <Skeleton className={`${sizeClass} flex-none rounded-md`} />
+      <div className="flex flex-1 flex-col gap-2">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-1/2" />
+      </div>
+    </div>
+  );
+}
+
+/** The ban suppression rule (Pitfall 2, UI half): no Ban button for a target
+ * that IS the viewer or whose row carries role ADMIN. LISTING rows carry no
+ * seller role on the wire (the target block is null there) — the role clause
+ * only ever fires on USER rows; the server re-checks BOTH regardless (409). */
+function banSuppressed(row: AdminQueueRow, viewerId: string | null): boolean {
+  const targetId =
+    row.targetType === "USER" ? row.targetId : (row.listing?.sellerId ?? null);
+  if (targetId !== null && targetId === viewerId) return true;
+  return row.user?.role === "ADMIN";
+}
+
+export function AdminQueuePage() {
+  const queryClient = useQueryClient();
+  const sessionUser = useSession((s) => s.user);
+
+  const queue = useQuery({
+    queryKey: ["admin", "reports"],
+    queryFn: fetchAdminQueue,
+  });
+
+  // Mount-per-open dialog state (the 06-04 ReportDialog rule): the state
+  // carries the tapped row's action payload; closing flips it null so a
+  // failed attempt never seeds the next open.
+  const [pendingTakedown, setPendingTakedown] = useState<{
+    reportId: string;
+    listingId: string;
+    title: string;
+  } | null>(null);
+  const [pendingBan, setPendingBan] = useState<{
+    reportId: string;
+    userId: string;
+    name: string;
+  } | null>(null);
+
+  // The server-truth invalidation set: the queue itself, every listing surface
+  // (detail 404 state, feed, seller hub stamps, saved rows), and the member
+  // report-state keys so "Reported" triggers re-arm from REST (the 06-04
+  // ['reports','state',…] contract). Success ONLY — never an optimistic flip.
+  function invalidateModerationSurfaces(): void {
+    void queryClient.invalidateQueries({ queryKey: ["admin", "reports"] });
+    void queryClient.invalidateQueries({ queryKey: ["listing"] });
+    void queryClient.invalidateQueries({ queryKey: ["listings"] });
+    void queryClient.invalidateQueries({ queryKey: ["my-listings"] });
+    void queryClient.invalidateQueries({ queryKey: ["favorites"] });
+    void queryClient.invalidateQueries({ queryKey: ["reports"] });
+  }
+
+  const takedownMutation = useMutation({
+    mutationFn: async ({
+      listingId,
+    }: {
+      reportId: string;
+      listingId: string;
+    }) => {
+      await takedownListing(listingId);
+    },
+    onSuccess: () => {
+      setPendingTakedown(null);
+      invalidateModerationSurfaces();
+    },
+    // onError: the dialog STAYS open with the destructive alert inside —
+    // server message verbatim (AdminApiError carries the parsed copy).
+  });
+
+  const banMutation = useMutation({
+    mutationFn: async ({ userId }: { reportId: string; userId: string }) => {
+      await banUser(userId);
+    },
+    onSuccess: () => {
+      setPendingBan(null);
+      invalidateModerationSurfaces();
+    },
+  });
+
+  const dismissMutation = useMutation({
+    mutationFn: async (reportId: string) => {
+      await dismissReport(reportId);
+    },
+    onSuccess: invalidateModerationSurfaces,
+    // No dialog to close; the page alert slot below names the failure and
+    // the row stays OPEN until the invalidated refetch says otherwise.
+  });
+
+  const rows = queue.data ?? [];
+  // The parsed server message (all !ok responses ride AdminApiError — the 403
+  // requireAdmin copy verbatim per D-02); a raw thrown fetch (offline) gets
+  // the fixed network fallback — the DetailError query-failure convention.
+  const queueError =
+    queue.error instanceof AdminApiError
+      ? queue.error.message
+      : NETWORK_ERROR_COPY;
+  // ONE destructive slot above the list (E5/E6): the queue fetch failure/403,
+  // or a failed dialog-less dismiss. The "Try again" affordance belongs to the
+  // query failure only.
+  const pageError = queue.isError
+    ? queueError
+    : dismissMutation.isError
+      ? dismissMutation.error instanceof AdminApiError
+        ? dismissMutation.error.message
+        : NETWORK_ERROR_COPY
+      : null;
+
+  return (
+    <main className="mx-auto w-full max-w-3xl px-4 py-6">
+      <div className="flex flex-col gap-4">
+        <h1 className="font-heading text-xl font-semibold">Moderation</h1>
+
+        {pageError && (
+          <Alert variant="destructive">
+            <AlertDescription className="flex items-center justify-between gap-3">
+              <span>{pageError}</span>
+              {queue.isError && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => void queue.refetch()}
+                >
+                  Try again
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {queue.isPending ? (
+          // First load: row-shaped skeletons in real list positions.
+          <div className="divide-border divide-y">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <RowSkeleton
+                key={index}
+                sizeClass={index % 2 === 0 ? "size-12" : "size-8"}
+              />
+            ))}
+          </div>
+        ) : queue.isError ? null : rows.length === 0 ? (
+          // Empty queue — the good state; NO CTA (UI-SPEC E5).
+          <div className="flex flex-col gap-2 py-16 text-center">
+            <h2 className="font-heading text-xl font-semibold">
+              {EMPTY_HEADING}
+            </h2>
+            <p className="text-muted-foreground mx-auto max-w-sm text-sm">
+              {EMPTY_BODY}
+            </p>
+          </div>
+        ) : (
+          <div className="divide-border divide-y">
+            {rows.map((row) => {
+              // Per-row pending scope: THIS row's actions all disable while
+              // its mutation is in flight; other rows stay interactive (E6).
+              const rowPending =
+                (takedownMutation.isPending &&
+                  takedownMutation.variables?.reportId === row.id) ||
+                (banMutation.isPending &&
+                  banMutation.variables?.reportId === row.id) ||
+                (dismissMutation.isPending &&
+                  dismissMutation.variables === row.id);
+              const open = row.status === "OPEN";
+              const reporterName = row.reporterName ?? "Student";
+              return (
+                <div key={row.id} className="flex flex-col gap-2 px-4 py-3">
+                  {/* Target block — LISTING thumb or USER initials. */}
+                  {row.targetType === "LISTING" && row.listing ? (
+                    <div className="flex items-center gap-3">
+                      {row.listing.coverPublicId ? (
+                        <img
+                          src={deliveryUrl(row.listing.coverPublicId, "card")}
+                          alt=""
+                          className="size-12 flex-none rounded-md object-cover"
+                        />
+                      ) : (
+                        <div className="bg-muted text-muted-foreground flex size-12 flex-none items-center justify-center rounded-md">
+                          <ImagePlus aria-hidden="true" />
+                        </div>
+                      )}
+                      <div className="flex min-w-0 flex-col">
+                        {/* The title links ONLY while the listing is live —
+                            a tombstoned/deleted target renders plain text. */}
+                        {row.listing.live ? (
+                          <Link
+                            to={`/listings/${row.listing.slug}`}
+                            className="w-fit truncate text-sm font-semibold hover:underline"
+                            title={row.listing.title}
+                          >
+                            {row.listing.title}
+                          </Link>
+                        ) : (
+                          <span
+                            className="truncate text-sm font-semibold"
+                            title={row.listing.title}
+                          >
+                            {row.listing.title}
+                          </span>
+                        )}
+                        <span className="text-muted-foreground text-sm">
+                          {formatPrice(row.listing.price)}
+                        </span>
+                      </div>
+                    </div>
+                  ) : row.user ? (
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="bg-secondary text-secondary-foreground flex size-8 flex-none items-center justify-center rounded-full text-sm font-semibold"
+                        aria-hidden="true"
+                      >
+                        {initialsOf(row.user.displayName ?? "Student")}
+                      </div>
+                      <span
+                        className="truncate text-sm font-semibold"
+                        title={row.user.displayName ?? "Student"}
+                      >
+                        {row.user.displayName ?? "Student"}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {/* Report meta — reason badge, optional detail (wraps FULLY:
+                      moderation evidence never truncates), reporter byline. */}
+                  <div className="flex flex-col gap-1">
+                    <Badge variant="outline" className="w-fit">
+                      {REPORT_REASON_LABELS[row.reason]}
+                    </Badge>
+                    {row.detail && (
+                      <p className="text-sm break-words">{row.detail}</p>
+                    )}
+                    <p className="text-muted-foreground text-sm">
+                      Reported by {reporterName} · {timeAgo(row.createdAt)}
+                    </p>
+                  </div>
+
+                  {open ? (
+                    <div className="flex flex-wrap gap-2">
+                      {row.targetType === "LISTING" && row.listing ? (
+                        row.listing.live ? (
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            disabled={rowPending}
+                            onClick={() => {
+                              takedownMutation.reset();
+                              setPendingTakedown({
+                                reportId: row.id,
+                                listingId: row.targetId,
+                                title: row.listing!.title,
+                              });
+                            }}
+                          >
+                            Take down listing
+                          </Button>
+                        ) : (
+                          // Gone since reporting — the row degrades, never
+                          // breaks; Dismiss stays below.
+                          <span className="text-muted-foreground self-center text-sm">
+                            {GONE_LISTING_COPY}
+                          </span>
+                        )
+                      ) : null}
+                      {!banSuppressed(row, sessionUser?.id ?? null) && (
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          disabled={rowPending}
+                          onClick={() => {
+                            banMutation.reset();
+                            setPendingBan({
+                              reportId: row.id,
+                              userId:
+                                row.targetType === "USER"
+                                  ? row.targetId
+                                  : row.listing!.sellerId,
+                              // LISTING rows carry no seller name on the wire —
+                              // the {name} Student fallback (UI-SPEC E6).
+                              name: row.user?.displayName ?? "Student",
+                            });
+                          }}
+                        >
+                          {row.targetType === "USER"
+                            ? "Ban user"
+                            : "Ban seller"}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={rowPending}
+                        onClick={() => {
+                          // No confirmation — dismiss is the frictionless
+                          // outcome; busy label while in flight.
+                          dismissMutation.reset();
+                          dismissMutation.mutate(row.id);
+                        }}
+                      >
+                        {dismissMutation.isPending &&
+                        dismissMutation.variables === row.id ? (
+                          <>
+                            <Loader2
+                              aria-hidden="true"
+                              className="animate-spin"
+                            />
+                            Dismissing…
+                          </>
+                        ) : (
+                          "Dismiss report"
+                        )}
+                      </Button>
+                    </div>
+                  ) : (
+                    // Resolved: the action Badge + the D-04 audit byline, and
+                    // NO action buttons.
+                    row.resolution && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          variant="outline"
+                          className="text-muted-foreground"
+                        >
+                          {MODERATION_ACTION_LABELS[row.resolution.action]}
+                        </Badge>
+                        <span className="text-muted-foreground text-sm">
+                          by {row.resolution.adminName ?? "Student"} ·{" "}
+                          {timeAgo(row.resolution.createdAt)}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Mount-per-open confirm dialogs (the ConfirmDeleteDialog composition
+          verbatim; failures keep the dialog open with the alert inside). */}
+      {pendingTakedown && (
+        <TakeDownConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setPendingTakedown(null);
+          }}
+          listingTitle={pendingTakedown.title}
+          busy={takedownMutation.isPending}
+          error={
+            takedownMutation.isError &&
+            pendingTakedown.reportId === takedownMutation.variables?.reportId
+              ? takedownMutation.error instanceof Error
+                ? takedownMutation.error.message
+                : NETWORK_ERROR_COPY
+              : null
+          }
+          onConfirm={() =>
+            takedownMutation.mutate({
+              reportId: pendingTakedown.reportId,
+              listingId: pendingTakedown.listingId,
+            })
+          }
+        />
+      )}
+      {pendingBan && (
+        <BanConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setPendingBan(null);
+          }}
+          userName={pendingBan.name}
+          busy={banMutation.isPending}
+          error={
+            banMutation.isError &&
+            pendingBan.reportId === banMutation.variables?.reportId
+              ? banMutation.error instanceof Error
+                ? banMutation.error.message
+                : NETWORK_ERROR_COPY
+              : null
+          }
+          onConfirm={() =>
+            banMutation.mutate({
+              reportId: pendingBan.reportId,
+              userId: pendingBan.userId,
+            })
+          }
+        />
+      )}
+    </main>
+  );
+}

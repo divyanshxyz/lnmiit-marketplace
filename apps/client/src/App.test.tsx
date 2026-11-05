@@ -45,6 +45,13 @@ const AUTHED_PAYLOAD = {
   profileComplete: true,
 };
 
+// 06-05 D-02: the ADMIN session fixture — the 06-03 session-role widening's
+// explicit form (a typed SessionUser literal must carry role).
+const ADMIN_PAYLOAD = {
+  ...AUTHED_PAYLOAD,
+  user: { ...AUTHED_PAYLOAD.user, role: "ADMIN" },
+};
+
 function jsonRes(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -412,6 +419,132 @@ describe("App", () => {
     expect(chatsLabel?.className).toContain("sm:inline");
     await user.click(chats);
     expect(await screen.findByRole("heading", { name: "Chats" })).toBeTruthy();
+  });
+
+  // 06-05 S1 amendment (D-02): the Admin nav item joins the member cluster at
+  // md+ — the locked order Chats -> Saved -> My listings -> Admin -> Sell, the
+  // Gavel icon, and the identity-button class contract (the WHOLE button hides
+  // below md — no sub-md entry). The md-band width-budget DOM contract per the
+  // UI-SPEC landmine: the Admin item joins the labeled cluster where the brand
+  // truncate is the designated absorber (min-w-0 truncate asserted) and the
+  // Verified badge keeps its hidden-below-md class. jsdom performs no layout —
+  // the class list IS the contract; the 768px pixel truth stays the backstop
+  // (the sanctioned fallback lever if it proves tight is raising the item's
+  // threshold to lg), re-measured by /gsd:verify-work.
+  it("admin shell renders the Admin nav item in the locked order with the md-band class contract", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(ADMIN_PAYLOAD);
+      if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      if (path === "/api/listings")
+        return jsonRes({ items: [], nextCursor: null });
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/"]);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    const header = screen.getByRole("banner");
+    // Locked order: Chats -> Saved -> My listings -> Admin -> then Sell.
+    const names = Array.from(header.querySelectorAll("button")).map(
+      (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
+    );
+    expect(names.indexOf("Admin")).toBeGreaterThan(-1);
+    expect(names.indexOf("Admin")).toBeGreaterThan(
+      names.indexOf("My listings"),
+    );
+    expect(names.indexOf("Admin")).toBeLessThan(names.indexOf("Sell"));
+    // Whole-button class contract (the identity-button precedent): hidden
+    // below md, restored inline-flex at >=md — no icon-only sub-md collapse.
+    const admin = screen.getByRole("button", { name: "Admin" });
+    expect(admin.className).toContain("hidden");
+    expect(admin.className).toContain("md:inline-flex");
+    // Gavel icon + visible fixed label.
+    expect(admin.querySelector("svg.lucide-gavel")).not.toBeNull();
+    expect(admin.textContent).toContain("Admin");
+    // The md-cluster DOM contract: the brand keeps its min-w-0 truncate (the
+    // designated absorber) and the Verified badge keeps hidden-below-md.
+    const brand = header.firstElementChild as HTMLElement;
+    expect(brand.className).toContain("min-w-0");
+    expect(brand.className).toContain("truncate");
+    const badge = screen.getByText("Verified");
+    expect(badge.className).toContain("hidden");
+    expect(badge.className).toContain("md:inline-flex");
+  });
+
+  // 06-05 D-02: STUDENT and anonymous sessions render NO Admin item — no dead
+  // click, no admin chrome leak (a missing/absent role degrades to STUDENT).
+  it("non-admin shells render no Admin nav item (STUDENT and anonymous)", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      if (path === "/api/listings")
+        return jsonRes({ items: [], nextCursor: null });
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/"]);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
+    cleanup();
+    // Anonymous: the visitor cluster — no Admin item either.
+    const anonMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path === "/api/listings")
+        return jsonRes({ items: [], nextCursor: null });
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", anonMock);
+    renderApp(["/"]);
+    expect(await screen.findByText("No listings yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
+  });
+
+  // 06-05 D-02: /admin sits behind RequireAuth + the UX-only role gate — a
+  // non-admin session is redirected to / WITHOUT the dashboard shell flashing
+  // (no 403 flash, no half-authed chrome). The server's requireAdmin stays
+  // authoritative for the APIs regardless.
+  it("/admin redirects a non-admin session to / with no dashboard flash", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      if (path === "/api/listings")
+        return jsonRes({ items: [], nextCursor: null });
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/admin"]);
+    // The redirect lands on the feed — the queue surface NEVER mounts.
+    expect(await screen.findByText("No listings yet")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Moderation" })).toBeNull();
+    // And the queue API was never fetched (the redirect beat the page mount).
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => String(input) === "/api/admin/reports",
+      ),
+    ).toBe(false);
+  });
+
+  // 06-05 D-02 (the admin half of the route contract): an ADMIN session mounts
+  // the moderation queue inside the shell — the role gate passes the ADMIN
+  // session through to the page.
+  it("/admin mounts the moderation queue for an ADMIN session", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(ADMIN_PAYLOAD);
+      if (path === "/api/admin/reports") return jsonRes([]);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/admin"]);
+    expect(
+      await screen.findByRole("heading", { name: "Moderation" }),
+    ).toBeTruthy();
+    expect(await screen.findByText("No open reports")).toBeTruthy();
   });
 
   // 04-05 E9: anonymous sessions render the visitor cluster WITHOUT either new
