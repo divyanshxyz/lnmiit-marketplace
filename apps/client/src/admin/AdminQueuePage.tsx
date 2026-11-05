@@ -41,12 +41,17 @@ import { BanConfirmDialog, TakeDownConfirmDialog } from "./ModerationDialogs";
 //
 // OPEN rows render the action row: Take down listing + Ban seller (LISTING) /
 // Ban user (USER) — destructive sm — and Dismiss report (outline sm, NO
-// confirmation). Ban is suppressed client-side when the target is the viewer or
-// its row carries role ADMIN (Pitfall 2) — the server re-checks regardless (409).
-// A target gone since reporting swaps Take down listing for the muted line
-// "Listing no longer available" while Dismiss stays — the row degrades, never
-// breaks. Resolved rows render the action Badge (shared MODERATION_ACTION_LABELS)
-// + the D-04 audit byline "by {adminName} · {timeAgo}" and NO action buttons.
+// confirmation). Ban is suppressed client-side when the target is the viewer,
+// its row carries role ADMIN (Pitfall 2), or the seller id is UNRESOLVABLE —
+// a member-seeded stale LISTING targetId (POST /api/reports accepts any
+// non-empty id with no FK) maps to listing:null on the wire, and there is
+// nothing to ban. The server re-checks all of it regardless (409). A target
+// gone since reporting swaps Take down listing for the muted line "Listing no
+// longer available" while Dismiss stays — and the stale-id case degrades the
+// SAME way (the shared contract's promise, report.ts:73): the gone line
+// renders, no Ban, and the row plus the rest of the queue render normally.
+// Resolved rows render the action Badge (shared MODERATION_ACTION_LABELS) +
+// the D-04 audit byline "by {adminName} · {timeAgo}" and NO action buttons.
 //
 // Server-truth posture (the 04-04 rule extends to moderation): success closes
 // the owning dialog and invalidates the queue + touched surfaces — rows, stamps,
@@ -94,10 +99,18 @@ function RowSkeleton({ sizeClass }: { sizeClass: string }) {
 /** The ban suppression rule (Pitfall 2, UI half): no Ban button for a target
  * that IS the viewer or whose row carries role ADMIN. LISTING rows carry no
  * seller role on the wire (the target block is null there) — the role clause
- * only ever fires on USER rows; the server re-checks BOTH regardless (409). */
+ * only ever fires on USER rows; the server re-checks BOTH regardless (409).
+ *
+ * The null clause (CR-03): a stale LISTING target — a member-seeded targetId
+ * matching no Listing row, which the queue maps to listing:null (report.ts:73
+ * promises the queue degrades on it) — has NO resolvable seller to ban, so Ban
+ * is suppressed and the whole-app crash the old non-null assertion invited is
+ * unreachable by construction. The gone-but-resolvable case (listing present,
+ * live:false) is untouched: it still renders "Ban seller". */
 function banSuppressed(row: AdminQueueRow, viewerId: string | null): boolean {
   const targetId =
     row.targetType === "USER" ? row.targetId : (row.listing?.sellerId ?? null);
+  if (targetId === null) return true;
   if (targetId !== null && targetId === viewerId) return true;
   return row.user?.role === "ADMIN";
 }
@@ -324,8 +337,8 @@ export function AdminQueuePage() {
 
                   {open ? (
                     <div className="flex flex-wrap gap-2">
-                      {row.targetType === "LISTING" && row.listing ? (
-                        row.listing.live ? (
+                      {row.targetType === "LISTING" ? (
+                        row.listing?.live ? (
                           <Button
                             type="button"
                             variant="destructive"
@@ -336,15 +349,23 @@ export function AdminQueuePage() {
                               setPendingTakedown({
                                 reportId: row.id,
                                 listingId: row.targetId,
-                                title: row.listing!.title,
+                                // Belt-and-braces: this button only renders
+                                // when the listing is present AND live, so the
+                                // fallback is unreachable — but a click
+                                // handler must be structurally incapable of a
+                                // TypeError on wire data.
+                                title: row.listing?.title ?? "",
                               });
                             }}
                           >
                             Take down listing
                           </Button>
                         ) : (
-                          // Gone since reporting — the row degrades, never
-                          // breaks; Dismiss stays below.
+                          // Gone since reporting (tombstoned/deleted) — or a
+                          // member-seeded stale targetId with no Listing row
+                          // (listing null on the wire) — the SAME muted degrade
+                          // line; the row degrades, never breaks; Dismiss stays
+                          // below.
                           <span className="text-muted-foreground self-center text-sm">
                             {GONE_LISTING_COPY}
                           </span>
@@ -363,7 +384,12 @@ export function AdminQueuePage() {
                               userId:
                                 row.targetType === "USER"
                                   ? row.targetId
-                                  : row.listing!.sellerId,
+                                  : // Belt-and-braces: suppression (the null
+                                    // clause in banSuppressed) already keeps
+                                    // this branch off listing:null rows, but a
+                                    // click handler must be structurally
+                                    // incapable of a TypeError on wire data.
+                                    (row.listing?.sellerId ?? ""),
                               // LISTING rows carry no seller name on the wire —
                               // the {name} Student fallback (UI-SPEC E6).
                               name: row.user?.displayName ?? "Student",
