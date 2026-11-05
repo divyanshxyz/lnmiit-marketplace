@@ -14,6 +14,15 @@ import { prisma } from "../lib/prisma";
 // Extracted to a service module — not inline in index.ts — so the promote / demote /
 // absent-email cases are unit-testable (admin-sync.service.test.ts) and the
 // composition root stays wiring-only.
+//
+// Lowercase storage invariant (CR-01 collateral closure): the legs' exact-match
+// `in` / `notIn` above are sound because EVERY User.email row is lowercase —
+// enforced for new rows by campusEmail's contract transform
+// (packages/shared/src/schemas/auth.ts) + the otp.service entry canonicalization,
+// and for pre-existing rows by the 20261105202343_lowercase_user_emails backfill
+// migration (which also aligns them with the already-lowercased env allowlist).
+// No runtime normalization is added here on purpose — the storage invariant IS the
+// fix; if a consumer ever breaks the invariant, these legs silently miss again.
 export async function syncAdminRoles(): Promise<void> {
   const allow = new Set(env.ADMIN_EMAILS);
   // Promote: every allowlisted email with a User row becomes ADMIN.
