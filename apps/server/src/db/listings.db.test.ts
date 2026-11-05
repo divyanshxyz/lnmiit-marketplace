@@ -778,3 +778,81 @@ describe("getMyListings keyset pagination (WR-04)", () => {
     }
   });
 });
+
+// The D-09 mine widening (06-03, Pitfall 3): /mine surfaces ONLY moderator-removed
+// tombstones — the widening rides the moderation MARKER (moderatedAt IS NOT NULL),
+// never a wholesale tombstone drop, so seller-deletes stay hidden (Phase 3 vanish
+// semantics intact) while takedowns stay owner-visible with the moderatorRemoved
+// marker the 06-05 "Taken down" stamp renders on. The detail read's seller block
+// carries the seller's DB id — the 06-04 report-seller trigger's USER target.
+// Fixtures live in this describe's own beforeAll so they never disturb the exact
+// row counts asserted above.
+describe("getMyListings moderator-removed widening + detail seller id (06-03 D-09/SAFE-01)", () => {
+  let gone: { id: string; slug: string }; // seller-DELETED: deletedAt set, marker null
+  let taken: { id: string; slug: string }; // moderator-REMOVED: deletedAt AND moderatedAt
+  let live: { id: string; slug: string }; // untouched AVAILABLE row
+
+  beforeAll(async () => {
+    gone = await createListing("mine-gone", { deletedAt: new Date() });
+    taken = await createListing("mine-taken");
+    // The removal stamps ride a DIRECT prisma update — 06-02 owns the service path
+    // (takedownListing); this suite proves the READ side only.
+    await prisma.listing.update({
+      where: { id: taken.id },
+      data: { deletedAt: new Date(), moderatedAt: new Date() },
+    });
+    live = await createListing("mine-live");
+  });
+
+  /** Full mine walk (the pagination-describe idiom): every row across all pages. */
+  async function walkMine(): Promise<
+    { slug: string; moderatorRemoved?: boolean }[]
+  > {
+    const all: { slug: string; moderatorRemoved?: boolean }[] = [];
+    let cursor: string | null = null;
+    let guard = 0;
+    do {
+      const page = await getMyListings(
+        sellerId!,
+        cursor
+          ? (() => {
+              const decoded = cursorSchema.parse(cursor);
+              return "c" in decoded ? decoded : null;
+            })()
+          : null,
+      );
+      all.push(...page.items);
+      cursor = page.nextCursor;
+      guard += 1;
+      expect(guard).toBeLessThan(50); // bounded walk — a broken cursor loops
+    } while (cursor !== null);
+    return all;
+  }
+
+  it("a seller-DELETED row (deletedAt set, marker null) stays ABSENT from /mine — Phase 3 vanish semantics intact", async () => {
+    const slugs = (await walkMine()).map((row) => row.slug);
+    expect(slugs).not.toContain(gone.slug);
+    // The pre-existing seller-deleted fixture agrees (the bare tombstone predicate
+    // survives for non-moderated rows).
+    expect(slugs).not.toContain(tomb.slug);
+  });
+
+  it("a moderator-removed row IS present with moderatorRemoved true; a live row carries false", async () => {
+    const rows = await walkMine();
+    const bySlug = new Map(rows.map((row) => [row.slug, row]));
+    const takenRow = bySlug.get(taken.slug);
+    expect(takenRow).toBeDefined();
+    expect(takenRow?.moderatorRemoved).toBe(true);
+    const liveRow = bySlug.get(live.slug);
+    expect(liveRow).toBeDefined();
+    expect(liveRow?.moderatorRemoved).toBe(false);
+  });
+
+  it("getListingBySlug's seller block carries the seller fixture's DB id (the report-seller USER target)", async () => {
+    const detail = await getListingBySlug(live.slug, null);
+    expect(detail.seller.id).toBe(sellerId!);
+    // The additive field broke nothing — the rest of the detail shape still maps.
+    expect(detail.seller.displayName).toBeNull();
+    expect(detail.slug).toBe(live.slug);
+  });
+});

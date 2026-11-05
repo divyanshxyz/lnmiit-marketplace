@@ -18,7 +18,10 @@ import { findViewerRoomForListing } from "./chat.repo";
 // SELECT never fetches the column). The detail read (getListingBySlug) serves
 // non-AVAILABLE rows (RESERVED/SOLD/ARCHIVED reachable via direct link) with the REAL
 // status, and the mine read stamps each card with the current status so the seller grid
-// can offer transitions. Tombstoned rows never surface through ANY read (T-03-07).
+// can offer transitions. Tombstoned rows never surface through ANY read (T-03-07) —
+// with the ONE Phase 6 exception: the seller's own /mine read widens by the D-09
+// moderation MARKER (moderatedAt IS NOT NULL), so moderator-removed rows stay
+// owner-visible while seller-deletes stay hidden (06-03, Pitfall 3).
 // Phase 5 (05-01, Research A5): the detail payload additionally carries the viewer's
 // chat-room pointer (viewerRoomId — the buyer's existing room for this listing, else
 // null); feed/search/mine projections stay untouched (the additive detail widening).
@@ -58,6 +61,10 @@ interface FeedRow {
   // OPTIONAL (04-01): only getMyListings SELECTs the status column, so its mine cards
   // carry the current status while browse/search projections stay status-free (D-05).
   status?: ListingStatus;
+  // OPTIONAL (06-03, D-09): only getMyListings SELECTs the moderation-marker boolean
+  // — mine cards carry it (true for takedowns, false for live rows) while feed/search
+  // projections omit it (Pitfall 3: the 06-05 stamp renders on the marker alone).
+  moderatorRemoved?: boolean;
 }
 
 /** Search rows carry the boundary rank for the (rank, id) keyset + cursor token. */
@@ -86,7 +93,8 @@ function encodeSearchCursor(row: SearchFeedRow): string {
 }
 
 /** Wire cards (D-02 lean contents) — the same projection both branches return. Rows
- * that SELECTed status (mine only, 04-01) carry it; feed rows omit it (D-05). */
+ * that SELECTed status (mine only, 04-01) carry it; feed rows omit it (D-05). The
+ * moderatorRemoved marker (mine only, 06-03) rides the same optional mechanism. */
 function toCards(rows: FeedRow[]) {
   return rows.map((row) => ({
     slug: row.slug,
@@ -98,6 +106,9 @@ function toCards(rows: FeedRow[]) {
     coverPublicId: row.coverPublicId,
     createdAt: row.createdAt.toISOString(),
     ...(row.status !== undefined ? { status: row.status } : {}),
+    ...(row.moderatorRemoved !== undefined
+      ? { moderatorRemoved: Boolean(row.moderatorRemoved) }
+      : {}),
   }));
 }
 
@@ -389,8 +400,9 @@ export async function getListingBySlug(
     })),
     seller: {
       // 06-01 (SAFE-01): the seller's DB id — the Report-seller trigger's USER target
-      // (D-05). Detail-only additive widening (05-01 id/viewerRoomId precedent).
-      id: listing.seller.id,
+      // (D-05). Detail-only additive widening (05-01 id/viewerRoomId precedent);
+      // carried by the row's own FK (identical to the joined relation's id).
+      id: listing.sellerId,
       displayName: listing.seller.displayName,
       hostel: listing.seller.hostel,
       batch: listing.seller.batch,
@@ -404,16 +416,20 @@ export async function getListingBySlug(
 }
 
 /**
- * GET /mine (LIST-01, 03-05; status stamps 04-01): the caller's own NON-TOMBSTONED
- * listings, newest first, through the feed contract. WR-04: keyset-paginated on
- * (createdAt, id) like every other feed read — the old "bounded by the D-07 daily cap"
- * comment was wrong (a per-day POST cap is not a lifetime bound). Same 24-shown +
- * 1-lookahead page; the token's h is 0 (no hostel interleave on the mine feed). No
- * status filter: the seller sees their own RESERVED/SOLD/ARCHIVED rows too, and the
- * SELECT fetches "status" so each card carries the CURRENT status (D-05's mine
- * widening) — the seller grid stamps non-AVAILABLE cards and offers the legal
- * transitions. The browse/search SELECTs stay status-free (D-05 zero feed churn);
- * tombstoned rows never surface.
+ * GET /mine (LIST-01, 03-05; status stamps 04-01; moderation widening 06-03/D-09):
+ * the caller's own listings, newest first, through the feed contract. WR-04:
+ * keyset-paginated on (createdAt, id) like every other feed read — the old "bounded by
+ * the D-07 daily cap" comment was wrong (a per-day POST cap is not a lifetime bound).
+ * Same 24-shown + 1-lookahead page; the token's h is 0 (no hostel interleave on the
+ * mine feed). No status filter: the seller sees their own RESERVED/SOLD/ARCHIVED rows
+ * too, and the SELECT fetches "status" so each card carries the CURRENT status
+ * (D-05's mine widening) — the seller grid stamps non-AVAILABLE cards and offers the
+ * legal transitions. Tombstone widening (Pitfall 3): rows surface ONLY when live
+ * (deletedAt IS NULL) OR moderator-removed (moderatedAt IS NOT NULL) — seller-deleted
+ * rows stay hidden (Phase 3 vanish semantics intact) while takedowns stay
+ * owner-visible with the moderatorRemoved marker the 06-05 "Taken down" stamp renders
+ * on. The browse/search SELECTs stay status-free and marker-free (D-05 zero feed
+ * churn) and keep the bare tombstone predicate (T-03-07).
  */
 export async function getMyListings(
   userId: string,
@@ -436,13 +452,14 @@ export async function getMyListings(
       "Listing"."hostel",
       "Listing"."createdAt",
       "Listing"."status",
+      ("Listing"."moderatedAt" IS NOT NULL) AS "moderatorRemoved",
       (SELECT li."publicId" FROM "ListingImage" li
         WHERE li."listingId" = "Listing"."id"
         ORDER BY li."sortOrder" ASC, li."id" ASC
         LIMIT 1) AS "coverPublicId"
     FROM "Listing"
     WHERE "Listing"."sellerId" = ${userId}
-      AND "Listing"."deletedAt" IS NULL
+      AND ("Listing"."deletedAt" IS NULL OR "Listing"."moderatedAt" IS NOT NULL)
       AND (${cur?.c ?? null}::timestamptz IS NULL
            OR ("Listing"."createdAt", "Listing"."id")
                  < (${cur?.c ?? null}::timestamptz,
