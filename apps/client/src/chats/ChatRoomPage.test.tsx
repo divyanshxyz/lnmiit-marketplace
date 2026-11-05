@@ -153,6 +153,9 @@ function mountRoomWithFetch(fetchMock: FetchMock, route = "/chats/room-1") {
       <Routes>
         <Route path="/chats/:roomId" element={<ChatRoomPage />} />
         <Route path="/chats" element={<div>hub-probe</div>} />
+        {/* 06-04: the D-15 Safety link's target — the probe asserts the
+            room-header shield button navigates client-side. */}
+        <Route path="/safety" element={<div>safety-probe</div>} />
       </Routes>
     </BridgeMount>,
     { route, session: "authenticated" },
@@ -1155,5 +1158,124 @@ describe("ChatRoomPage — decline + counter (no confirmation, server-truth re-r
     await waitFor(() => {
       expect(screen.queryByLabelText("Your offer")).toBeNull();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 06-04 S-report room controls (SAFE-01 client half): the icon-only Flag
+// report control + the ShieldCheck Safety button — chrome-level beside the
+// back button in BOTH header branches, the counterpart USER target through
+// the shared ReportDialog, and the server-truth "Reported" disabled title.
+// ---------------------------------------------------------------------------
+
+describe("ChatRoomPage — S-report room controls (06-04)", () => {
+  const baseRoomHandlers = {
+    "GET /api/chats/room-1": () => jsonRes(ROOM_DETAIL),
+    "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+    "GET /api/chats/room-1/messages": () => jsonRes(page([])),
+  };
+
+  it("renders the Flag control + ShieldCheck Safety button beside the back button in the loaded branch", async () => {
+    const { container } = mount(baseRoomHandlers);
+    const flag = await screen.findByRole("button", {
+      name: "Report Riya Seller",
+    });
+    expect(flag.querySelector("svg.lucide-flag")).not.toBeNull();
+    const shield = screen.getByRole("button", { name: "Safety tips" });
+    expect(shield.querySelector("svg.lucide-shield-check")).not.toBeNull();
+    // Chrome-level: both live in the header beside the back button.
+    const header = container.querySelector("header");
+    expect(
+      header?.contains(screen.getByRole("button", { name: "Back to chats" })),
+    ).toBe(true);
+    expect(header?.contains(flag)).toBe(true);
+    expect(header?.contains(shield)).toBe(true);
+    // The Safety button is a plain link-equivalent to /safety.
+    await userEvent.click(shield);
+    expect(await screen.findByText("safety-probe")).toBeTruthy();
+  });
+
+  it("renders both chrome controls in the pending header branch (Flag disabled until the room arrives)", async () => {
+    const pending = deferred();
+    mount({
+      "GET /api/chats/room-1": () => pending.promise,
+      "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+      "GET /api/chats/room-1/messages": () => jsonRes(page([])),
+    });
+    // Both branches carry the chrome; the Student fallback names the flag
+    // while the counterpart identity is still in flight.
+    expect(screen.getByRole("button", { name: "Report Student" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Safety tips" })).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Report Student",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    pending.release(jsonRes(ROOM_DETAIL));
+    await screen.findByText("Riya Seller");
+    expect(
+      screen.getByRole("button", { name: "Report Riya Seller" }),
+    ).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Report Riya Seller",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
+  it("opens the shared report dialog on the counterpart USER target and submits it", async () => {
+    const { fetchMock } = mount({
+      ...baseRoomHandlers,
+      "GET /api/reports/state?targetType=USER&targetId=user-2": () =>
+        jsonRes({ open: false }),
+      "POST /api/reports": () => jsonRes({ ok: true }),
+    });
+    await screen.findByText("Riya Seller");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Report Riya Seller" }),
+    );
+    // The shared composition: the caller-composed title + the chip row.
+    expect(screen.getByText("Report Riya Seller")).toBeTruthy();
+    expect(screen.getByText("Reason")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Spam" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Submit report" }),
+    );
+    expect(
+      await screen.findByText(
+        "Thanks — our moderators will review this report.",
+      ),
+    ).toBeTruthy();
+    const post = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === "/api/reports" && init?.method === "POST",
+    );
+    expect(post).toBeTruthy();
+    expect(JSON.parse(String(post![1]?.body))).toEqual({
+      targetType: "USER",
+      targetId: "user-2",
+      reason: "SPAM",
+      detail: undefined,
+    });
+  });
+
+  it("renders the Flag control disabled with title 'Reported' while the viewer's open USER-report exists", async () => {
+    mount({
+      ...baseRoomHandlers,
+      "GET /api/reports/state?targetType=USER&targetId=user-2": () =>
+        jsonRes({ open: true }),
+    });
+    await screen.findByText("Riya Seller");
+    const flag = (await screen.findByRole("button", {
+      name: "Report Riya Seller",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(flag.disabled).toBe(true));
+    expect(flag.getAttribute("title")).toBe("Reported");
+    // The room surface never blocks — the composer stays usable.
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy();
   });
 });

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { renderListings, SESSION_USER } from "../test/listings-ui";
@@ -844,5 +844,185 @@ describe("ListingDetailPage — Chat CTA visibility (S3 amendment, 05-04)", () =
           String(input) === "/api/chats" && init?.method === "POST",
       ),
     ).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 06-04 S-report (SAFE-01 client half): the two detail report triggers —
+// fixed labels over the shared ReportDialog, owner exclusion, the D-07
+// visitor redirect (the 03-03 pattern, { from } state carried), the
+// server-truth "Reported" state over the per-target open-report queries
+// (never an optimistic flip), and the D-15 "Safety tips" link riding the
+// fetched page.
+// ---------------------------------------------------------------------------
+
+/** Auth probe surfacing the router state — the D-07 { from } carry. */
+function AuthStateProbe() {
+  const location = useLocation();
+  return <div>auth-probe:{JSON.stringify(location.state)}</div>;
+}
+
+/** Mount for the report-trigger cases: authenticated/anonymous session, the
+ * reports seams (per-target state read + POST) plus the detail GET, and
+ * probe routes for the redirect targets. */
+function mountReports(
+  detail: unknown,
+  session: "anonymous" | "authenticated",
+  stateResponder: (url: URL) => Response = () => jsonRes({ open: false }),
+) {
+  useSession.setState({
+    status: session,
+    user: session === "anonymous" ? null : SESSION_USER,
+  });
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.startsWith("/api/reports/state")) {
+        return stateResponder(new URL(path, "http://localhost"));
+      }
+      if (path === "/api/reports" && init?.method === "POST") {
+        return jsonRes({ ok: true });
+      }
+      if (path === `/api/listings/${SLUG}`) return jsonRes(detail);
+      if (path === "/api/favorites/ids" && session === "authenticated") {
+        return jsonRes({ slugs: [] });
+      }
+      return jsonRes(ERROR_BODY, 404);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[`/listings/${SLUG}`]}>
+        <Routes>
+          <Route path="/listings/:slug" element={<ListingDetailPage />} />
+          <Route path="/auth" element={<AuthStateProbe />} />
+          <Route path="/auth/profile" element={<div>profile-probe</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { fetchMock, queryClient };
+}
+
+describe("ListingDetailPage — report triggers (S-report, 06-04)", () => {
+  it("renders both triggers with their fixed labels for a member and opens the shared dialog", async () => {
+    const { fetchMock } = mountReports(DETAIL, "authenticated");
+    expect(
+      await screen.findByRole("button", { name: "Report listing" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Report seller" })).toBeTruthy();
+    // The listing trigger opens the SHARED dialog (mount-per-open); Discard
+    // closes it without submitting.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Report listing" }),
+    );
+    expect(screen.getByText("Reason")).toBeTruthy();
+    expect(
+      screen.getByPlaceholderText("What happened? (optional)"),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Discard report" }),
+    );
+    await waitFor(() => expect(screen.queryByText("Reason")).toBeNull());
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === "/api/reports" && init?.method === "POST",
+      ),
+    ).toBe(false);
+  });
+
+  it("renders NEITHER trigger for the owner (an owner has Delete, not a self-report); the Safety link stays", async () => {
+    mountReports({ ...DETAIL, isOwner: true }, "authenticated");
+    await screen.findByText(DETAIL.title);
+    expect(screen.queryByRole("button", { name: "Report listing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Report seller" })).toBeNull();
+    // The D-15 Safety link renders for everyone — owner included.
+    expect(screen.getByRole("link", { name: /Safety tips/ })).toBeTruthy();
+  });
+
+  it("renders the muted disabled 'Reported' state from the open-report query and re-arms from server truth — never an optimistic flip", async () => {
+    let listingStateCalls = 0;
+    const { queryClient } = mountReports(DETAIL, "authenticated", (url) => {
+      // The LISTING target starts reported; the invalidation refetch answers
+      // open:false (the admin actioned it). The USER target stays open:false
+      // — per-target independence.
+      if (url.searchParams.get("targetType") === "LISTING") {
+        listingStateCalls += 1;
+        return jsonRes({ open: listingStateCalls === 1 });
+      }
+      return jsonRes({ open: false });
+    });
+    await screen.findByText(DETAIL.title);
+    const reported = await screen.findByRole("button", { name: "Reported" });
+    expect((reported as HTMLButtonElement).disabled).toBe(true);
+    expect(reported.className).toContain("text-muted-foreground");
+    expect(screen.queryByRole("button", { name: "Report listing" })).toBeNull();
+    // The listing's open report does NOT mute the seller trigger (distinct
+    // targets — D-08 per-target keys).
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Report seller",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    // The invalidated query returns false -> the trigger re-arms from the
+    // refetch — the same key the dialog's settle invalidation fires.
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["reports", "state"] });
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Report listing" }),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByRole("button", { name: "Reported" })).toBeNull();
+    expect(listingStateCalls).toBe(2);
+  });
+
+  it("renders for a visitor and the tap navigates to /auth carrying the from state — no dialog, no POST", async () => {
+    const { fetchMock } = mountReports(DETAIL, "anonymous");
+    const trigger = await screen.findByRole("button", {
+      name: "Report listing",
+    });
+    await userEvent.click(trigger);
+    expect(await screen.findByText(/auth-probe:/)).toBeTruthy();
+    expect(
+      screen.getByText(`auth-probe:{"from":"/listings/${SLUG}"}`),
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) === "/api/reports" && init?.method === "POST",
+      ),
+    ).toBe(false);
+  });
+
+  it("renders the 'Safety tips' link with the fetched page and never on the skeleton", async () => {
+    let release!: (res: Response) => void;
+    const deferredDetail = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => deferredDetail),
+    );
+    renderListings(
+      <Routes>
+        <Route path="/listings/:slug" element={<ListingDetailPage />} />
+      </Routes>,
+      { route: `/listings/${SLUG}`, session: "authenticated" },
+    );
+    // While pending: the skeleton only — the link rides the fetched page
+    // (never renders from stale or missing data).
+    expect(screen.queryByRole("link", { name: /Safety tips/ })).toBeNull();
+    release(jsonRes(DETAIL));
+    const link = await screen.findByRole("link", { name: /Safety tips/ });
+    expect(link.getAttribute("href")).toBe("/safety");
   });
 });

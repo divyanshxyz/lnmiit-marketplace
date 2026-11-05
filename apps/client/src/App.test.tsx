@@ -513,4 +513,38 @@ describe("App", () => {
     );
     expect(screen.queryByText("Sign in to LNMIIT Marketplace")).toBeNull();
   });
+
+  // 06-04 SAFE-04/D-15: /safety is the PUBLIC static safety page — anonymous-
+  // accessible (NO RequireAuth, the detail route's anonymous-capable shape)
+  // and rendered inside the shell. Zero fetch: the page fires no data
+  // requests (only the boot /me). (The Admin-nav extension is 06-05's scope.)
+  it("anonymous /safety renders the static page inside the shell with no auth wall and zero data fetches", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp(["/safety"]);
+    // No redirect — the page mounts for the visitor: the h1 and the four
+    // fixed tip labels with the closing report-prompt line.
+    expect(await screen.findByRole("heading", { name: "Safety" })).toBeTruthy();
+    expect(screen.getByText("Meet in a public spot")).toBeTruthy();
+    expect(screen.getByText("Inspect before you pay")).toBeTruthy();
+    expect(screen.getByText("Never share OTPs or UPI details")).toBeTruthy();
+    expect(screen.getByText("Keep deals in person")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "See something suspicious? Use Report on any listing or chat — moderators review every report.",
+      ),
+    ).toBeTruthy();
+    // The shell chrome is present (the page renders inside AppShell).
+    expect(screen.getByText("LNMIIT Marketplace")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    // Zero fetch: the page itself fires no data requests.
+    const dataCalls = fetchMock.mock.calls.filter(
+      ([input]) => String(input) !== "/api/auth/me",
+    );
+    expect(dataCalls).toHaveLength(0);
+  });
 });
