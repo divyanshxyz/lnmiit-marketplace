@@ -331,6 +331,85 @@ describe("banned-email OTP gates (06-03 D-12)", () => {
   });
 });
 
+// CR-01 gap closure (verification gap 1): the D-12 ban gates above are pinned only
+// for byte-identical emails — a banned row stored lowercase plus a single uppercased
+// character in the request missed BOTH doors (door 1 mailed a code, door 2's upsert
+// create branch minted a fresh bannedAt:null row and the gate read THAT clean row).
+// These cases pin the adversarial flow end-to-end: service-entry canonicalization
+// routes every email-keyed statement through the lowercase value.
+describe("banned-email casing discipline (CR-01 gap closure)", () => {
+  // Mixed variant of a canonical (unique-suffix) email: first character uppercased.
+  const mixed = (email: string) =>
+    email.charAt(0).toUpperCase() + email.slice(1);
+
+  it("door 1 — a mixed-case request of a banned address: 403 ACCOUNT_SUSPENDED with the fixed copy, NO OtpCode row under the canonical email, no enqueued otp job", async () => {
+    const canonical = testEmail("casing-d1");
+    await prisma.user.create({
+      data: { email: canonical, bannedAt: new Date() },
+      select: { id: true },
+    });
+    await expect(requestOtp(mixed(canonical), fakeIp())).rejects.toMatchObject({
+      status: 403,
+      code: "ACCOUNT_SUSPENDED",
+      message: BANNED_OTP_COPY, // byte-equality: T-06-08 copy preserved (the fix widens which requests hit the gate, never the copy)
+    });
+    expect(await prisma.otpCode.count({ where: { email: canonical } })).toBe(0);
+    expect(
+      vi
+        .mocked(mailQueue.add)
+        .mock.calls.some(
+          (call): call is [string, OtpJob] =>
+            call[1].to === canonical && call[1].kind === "otp",
+        ),
+    ).toBe(false);
+  });
+
+  it("door 2 — the full adversarial flow: mixed-case verify of a banned address with a valid pre-ban code is refused BEFORE session issuance and creates NO second User row", async () => {
+    const canonical = testEmail("casing-d2");
+    // Mint the code inside the pre-ban window (requestOtp succeeds while clean).
+    await requestOtp(canonical, fakeIp());
+    const code = lastOtpCodeFor(canonical);
+    await prisma.user.create({
+      data: { email: canonical, bannedAt: new Date(), tokenVersion: 4 },
+      select: { id: true },
+    });
+    await expect(
+      verifyOtp(mixed(canonical), code, fakeIp()),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "ACCOUNT_SUSPENDED",
+      message: BANNED_OTP_COPY,
+    });
+    // The canonical where-clause found the BANNED row — no fresh bannedAt:null row
+    // was minted by the upsert's create branch.
+    expect(await prisma.user.count({ where: { email: canonical } })).toBe(1);
+    expect(
+      await prisma.user.count({ where: { email: mixed(canonical) } }),
+    ).toBe(0);
+    const row = await prisma.user.findFirst({
+      where: { email: canonical },
+      select: { tokenVersion: true },
+    });
+    expect(row?.tokenVersion).toBe(4); // unchanged — the empty update never touched it
+  });
+
+  it("happy-path storage — a NON-banned mixed-case request stores everything under the canonical email: one account, no casing-shadow duplicate", async () => {
+    const canonical = testEmail("casing-happy");
+    await requestOtp(mixed(canonical), fakeIp());
+    expect(await prisma.otpCode.count({ where: { email: canonical } })).toBe(1);
+    const result = await verifyOtp(
+      mixed(canonical),
+      lastOtpCodeFor(canonical),
+      fakeIp(),
+    );
+    expect(result.user.email).toBe(canonical);
+    expect(await prisma.user.count({ where: { email: canonical } })).toBe(1);
+    expect(
+      await prisma.user.count({ where: { email: mixed(canonical) } }),
+    ).toBe(0);
+  });
+});
+
 // D-01 pairing (Pitfall 8, 06-03): the verifyOtp upsert consults the ADMIN_EMAILS
 // allowlist — promote-only; demotion is the boot sync's job.
 describe("verifyOtp allowlist role stamp (06-03 D-01/Pitfall 8)", () => {

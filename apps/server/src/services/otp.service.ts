@@ -55,7 +55,13 @@ export async function requestOtp(
   email: string,
   ip: string,
 ): Promise<{ message: string }> {
-  if (!email.endsWith(CAMPUS_SUFFIX)) {
+  // Casing discipline (CR-01 gap closure): every email-keyed operation below runs on
+  // the canonical lowercase value — the rate window must not be splittable by casing
+  // (an abuser must not multiply a 5-send budget into per-casing budgets), and the
+  // D-12 door-1 banned lookup keys on exact string equality against storage whose
+  // casing is canonical (campusEmail's contract transform + the lowercase backfill).
+  const canonical = email.toLowerCase();
+  if (!canonical.endsWith(CAMPUS_SUFFIX)) {
     throw new AppError(
       422,
       "INVALID_EMAIL_DOMAIN",
@@ -63,15 +69,17 @@ export async function requestOtp(
     );
   }
 
-  await limitOtpSend(email, ip);
+  await limitOtpSend(canonical, ip);
 
   // D-12 door 1 (SAFE-03, 06-03): a banned email can never receive a code. Placement
   // is deliberate — AFTER the limiter, so an abuser burns their own send window
   // before learning anything, and BEFORE any OtpCode row or mail job (one indexed
   // read; the gate only ever fires for the caller's own banned address, so
-  // non-banned users never see this path — 02-03 discipline).
+  // non-banned users never see this path — 02-03 discipline). The lookup keys on the
+  // canonical value: a mixed-case variant of a banned address must miss nothing
+  // (CR-01 — the raw string was a full ban bypass).
   const banned = await prisma.user.findUnique({
-    where: { email },
+    where: { email: canonical },
     select: { bannedAt: true },
   });
   if (banned?.bannedAt) {
@@ -79,7 +87,7 @@ export async function requestOtp(
   }
 
   // 60s resend cooldown from OtpCode.createdAt in Postgres (A3) — zero Redis commands.
-  const latest = await latestOtpFor(email);
+  const latest = await latestOtpFor(canonical);
   if (latest && Date.now() - latest.createdAt.getTime() < RESEND_COOLDOWN_MS) {
     throw new AppError(
       429,
@@ -91,9 +99,9 @@ export async function requestOtp(
   const { raw, hash } = generateOtp();
   // A new request invalidates prior unconsumed codes for the email, matching the
   // "check the latest email" copy.
-  await invalidatePriorUnconsumed(email);
+  await invalidatePriorUnconsumed(canonical);
   await createOtp({
-    email,
+    email: canonical,
     codeHash: hash,
     expiresAt: new Date(Date.now() + OTP_TTL_MS),
   });
@@ -101,9 +109,9 @@ export async function requestOtp(
   // The single producer call (WORK-01's only authorized mail entry point) — AFTER the
   // row write, NEVER inside a Prisma transaction (anti-pattern: blocking calls inside
   // interactive transactions). The plaintext code exists only in the transient job.
-  await mailQueue.add("otp", { kind: "otp", to: email, code: raw });
+  await mailQueue.add("otp", { kind: "otp", to: canonical, code: raw });
 
-  return { message: successMessage(email) };
+  return { message: successMessage(canonical) };
 }
 
 // --- verify-otp (Task 3) ---------------------------------------------------------------
@@ -146,7 +154,11 @@ export async function verifyOtp(
   };
   profileComplete: boolean;
 }> {
-  if (!email.endsWith(CAMPUS_SUFFIX)) {
+  // Casing discipline (CR-01 gap closure): same entry-level canonicalization as
+  // requestOtp — the canonical value feeds EVERY email-keyed statement below, so a
+  // mixed-case variant of a stored address cannot split the identity.
+  const canonical = email.toLowerCase();
+  if (!canonical.endsWith(CAMPUS_SUFFIX)) {
     throw new AppError(
       422,
       "INVALID_EMAIL_DOMAIN",
@@ -156,7 +168,7 @@ export async function verifyOtp(
 
   await limitOtpVerify(ip);
 
-  const row = await latestOtpFor(email);
+  const row = await latestOtpFor(canonical);
   const now = new Date();
   const usable =
     row !== null &&
@@ -188,18 +200,23 @@ export async function verifyOtp(
       throw new AppError(401, "INVALID_OTP", INVALID_OTP_MESSAGE);
     }
     const upserted = await tx.user.upsert({
-      where: { email },
+      // Canonical where-clause (CR-01): this is what guarantees the door-2 gate reads
+      // the BANNED row instead of minting a fresh bannedAt:null one — a mixed-case
+      // verify of a banned address upserts onto the existing lowercase row (empty
+      // update, bannedAt intact) rather than creating a new clean account.
+      where: { email: canonical },
       // Account created with schema defaults on first correct OTP entry — plus the
       // D-01 pairing (Pitfall 8, 06-03): an allowlisted email stamps itself ADMIN
       // right here, so a first-boot admin who signs up AFTER a boot with an empty
       // roster is promoted at first correct OTP entry WITHOUT a restart.
       create: {
-        email,
-        ...(env.ADMIN_EMAILS.includes(email) ? { role: "ADMIN" } : {}),
+        email: canonical, // storage casing is canonical by construction (CR-01)
+        ...(env.ADMIN_EMAILS.includes(canonical) ? { role: "ADMIN" } : {}),
       },
       // Promote-only stamp: the boot sync (admin-sync.service.ts) owns demotion —
-      // verify time never strips a role.
-      update: env.ADMIN_EMAILS.includes(email) ? { role: "ADMIN" } : {},
+      // verify time never strips a role. The stamp keys on the canonical value; env
+      // ADMIN_EMAILS is already trim/lowercase-normalized at env.ts, so the two align.
+      update: env.ADMIN_EMAILS.includes(canonical) ? { role: "ADMIN" } : {},
     });
     await tx.otpCode.update({
       where: { id: row.id },
@@ -212,8 +229,10 @@ export async function verifyOtp(
   // empty update leaves tokenVersion at the banned (incremented) value, but
   // issueSession signs from THIS fresh row, so WITHOUT this check a code requested
   // inside the 10-minute pre-ban window would mint a valid session and the ban would
-  // be cosmetic. Kept OUTSIDE the transaction (the OTP consumption may stand — a
-  // banned user burning one code is harmless) and BEFORE any session state changes.
+  // be cosmetic. The upsert's canonical where-clause (CR-01) is what guarantees this
+  // gate reads the BANNED row instead of minting a fresh bannedAt:null one. Kept
+  // OUTSIDE the transaction (the OTP consumption may stand — a banned user burning
+  // one code is harmless) and BEFORE any session state changes.
   if (user.bannedAt) {
     throw new AppError(403, "ACCOUNT_SUSPENDED", BANNED_OTP_COPY);
   }
