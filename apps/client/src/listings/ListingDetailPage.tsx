@@ -33,7 +33,9 @@ import { Label } from "@/label";
 import { Separator } from "@/separator";
 import { Skeleton } from "@/skeleton";
 import { useCreateRoom } from "../chats/chatsApi";
+import { TakeDownConfirmDialog } from "../admin/ModerationDialogs";
 import { apiFetch } from "../lib/apiFetch";
+import { takedownListing } from "../lib/adminApi";
 import { parseApiError } from "../lib/apiError";
 import { batchLabel } from "../lib/batchLabel";
 import { deliveryUrl } from "../lib/cloudinary";
@@ -393,7 +395,11 @@ function DetailBody({ data }: { data: ListingDetail }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const status = useSession((s) => s.status);
+  const sessionUser = useSession((s) => s.user);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // D-03 (06-05): the admin Take-down block's mount-per-open dialog state —
+  // the SAME shared confirm dialog the queue uses (one takedown UX).
+  const [takeDownOpen, setTakeDownOpen] = useState(false);
 
   // D-07 Save control (S3.2, 04-05): the shared favorites hooks — the ids
   // snapshot carries the saved state, the shared toggle mutation is the phase's
@@ -530,6 +536,28 @@ function DetailBody({ data }: { data: ListingDetail }) {
     onError: () => {
       // Keep the listing rendered; the alert below names the failure.
       setConfirmOpen(false);
+    },
+  });
+
+  // D-03 direct action (06-05): admins take down ANY listing they spot from
+  // its detail page — no report required (a scam nobody reported does not
+  // wait for one). The SAME confirm dialog + mutation the queue rows use.
+  // Server-truth posture: on settle the ["listing", slug] invalidation
+  // refetches — a successful takedown 404s there and the established
+  // no-longer-available state renders, which IS the success feedback on this
+  // surface (never an optimistic flip). A failure keeps the dialog open with
+  // the server message inside (or the page alert slot once closed).
+  const isAdmin = sessionUser?.role === "ADMIN";
+  const takedownMutation = useMutation({
+    mutationFn: async () => {
+      await takedownListing(data.id);
+    },
+    onSuccess: () => {
+      setTakeDownOpen(false);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["listing", data.slug] });
+      void queryClient.invalidateQueries({ queryKey: ["listings"] });
     },
   });
 
@@ -744,6 +772,46 @@ function DetailBody({ data }: { data: ListingDetail }) {
           Safety tips
         </Link>
 
+        {/* D-03/S-admin direct action (06-05): the admin Take-down block —
+            rendered when the viewer is admin AND not the owner (a sibling
+            condition alongside isOwner; the two are mutually exclusive by
+            construction — an admin-owner has Delete). Its own Separator in
+            the visual slot of the owner-actions block, which it never
+            competes with. One destructive button opening the SAME Take-down
+            confirm dialog the queue uses; report triggers stay visible to
+            admins above (they are members — no special-casing). */}
+        {isAdmin && !data.isOwner && (
+          <>
+            <Separator />
+            {/* Page-level slot for a failure whose dialog was closed (the
+                in-dialog alert carries it while open — never both). */}
+            {takedownMutation.isError && !takeDownOpen && (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  {takedownMutation.error instanceof Error
+                    ? takedownMutation.error.message
+                    : NETWORK_ERROR_COPY}
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={takedownMutation.isPending}
+                onClick={() => {
+                  takedownMutation.reset();
+                  setTakeDownOpen(true);
+                }}
+              >
+                {takedownMutation.isPending
+                  ? "Taking down…"
+                  : "Take down listing"}
+              </Button>
+            </div>
+          </>
+        )}
+
         {/* Owner actions (S3.5/D-01): only the seller sees them, after a
             Separator. The block LEADS with the transition buttons (the full
             legal edge set per the lifecycle table — illegal edges never
@@ -835,6 +903,28 @@ function DetailBody({ data }: { data: ListingDetail }) {
         busy={deleteMutation.isPending}
         onConfirm={() => deleteMutation.mutate()}
       />
+
+      {/* D-03 (06-05): the admin Take-down confirm — mount-per-open, the
+          ModerationDialogs composition the queue shares; failures keep it
+          open with the destructive alert inside. */}
+      {takeDownOpen && (
+        <TakeDownConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setTakeDownOpen(false);
+          }}
+          listingTitle={data.title}
+          busy={takedownMutation.isPending}
+          error={
+            takedownMutation.isError
+              ? takedownMutation.error instanceof Error
+                ? takedownMutation.error.message
+                : NETWORK_ERROR_COPY
+              : null
+          }
+          onConfirm={() => takedownMutation.mutate()}
+        />
+      )}
 
       {/* Mount-per-open (06-04): the ONE shared report dialog behind both
           detail triggers — the dialog owns the submit mutation and its

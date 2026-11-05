@@ -1,6 +1,7 @@
 import {
   CONDITION_LABELS,
   type ListingCard as ListingCardData,
+  MODERATION_ACTION_LABELS,
   STATUS_LABELS,
   type ListingStatus,
 } from "@lnm/shared";
@@ -80,6 +81,26 @@ export function ListingCard({
 }) {
   const stampStatus =
     listing.status && listing.status !== "AVAILABLE" ? listing.status : null;
+  // D-09 tombstone stamp (06-05): the /mine widening's moderatorRemoved marker
+  // owns the single "Taken down" stamp — the SOLD-stamp neutral fill (stamps
+  // stay neutral, red stays actions-only, the 05 offer-chip precedent), label
+  // from the shared MODERATION_ACTION_LABELS map. The lifecycle status stamp
+  // is SUPPRESSED on marker rows (a tombstone has no status — one stamp, not
+  // two); an absent marker renders the structurally identical pre-phase card
+  // (the D-06 conditional-render rule: never an empty stamp shell).
+  const moderatorRemoved = listing.moderatorRemoved === true;
+  const stamp = moderatorRemoved ? (
+    <Badge className="bg-foreground text-background absolute top-2 left-2 border-transparent">
+      {MODERATION_ACTION_LABELS.TAKEDOWN}
+    </Badge>
+  ) : stampStatus ? (
+    <Badge
+      variant={STAMP_STYLES[stampStatus].variant}
+      className={`absolute top-2 left-2 ${STAMP_STYLES[stampStatus].className}`}
+    >
+      {STATUS_LABELS[stampStatus]}
+    </Badge>
+  ) : null;
   const cover = listing.coverPublicId ? (
     <img
       src={deliveryUrl(listing.coverPublicId, "card")}
@@ -94,18 +115,14 @@ export function ListingCard({
   const body = (
     <Card size="sm" className="h-full pt-0">
       {/* (1) image — real cover via the fixed card transform; null cover keeps
-            the defensive muted square (fallback only). The D-06 stamp renders
-            ONLY with a present, non-AVAILABLE status, inside a relative
-            wrapper; without one the cover stays the Card's first child. */}
-      {stampStatus ? (
+            the defensive muted square (fallback only). The stamp renders ONLY
+            with a present overlay source (moderatorRemoved marker or a
+            non-AVAILABLE status), inside a relative wrapper; without one the
+            cover stays the Card's first child. */}
+      {stamp ? (
         <div className="relative">
           {cover}
-          <Badge
-            variant={STAMP_STYLES[stampStatus].variant}
-            className={`absolute top-2 left-2 ${STAMP_STYLES[stampStatus].className}`}
-          >
-            {STATUS_LABELS[stampStatus]}
-          </Badge>
+          {stamp}
         </div>
       ) : (
         cover

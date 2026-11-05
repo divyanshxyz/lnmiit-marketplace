@@ -266,7 +266,15 @@ export function MyListingsPage() {
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {items.map((item) => {
-              const action = rowTransition(item.status);
+              // D-09 (06-05): a moderator-removed row renders NO owner actions
+              // — rowTransition returns null for marker rows regardless of
+              // status (a tombstone has no status) and Edit/Delete never
+              // render (both 404 on a tombstone — the UI never offers a dead
+              // click). The card body still renders normally with the stamp
+              // from ListingCard; the row renders empty for tombstones.
+              const action = item.moderatorRemoved
+                ? null
+                : rowTransition(item.status);
               const rowPending =
                 transitionMutation.isPending &&
                 transitionMutation.variables?.slug === item.slug;
@@ -275,62 +283,67 @@ export function MyListingsPage() {
                   <ListingCard listing={item} />
                   {/* Owner row — OUTSIDE the card's whole-card Link (compose
                       route); xs buttons per the S5 contract. The row wraps to
-                      a second line rather than clipping (E6). */}
-                  <div className="flex flex-wrap gap-2">
-                    {action && (
+                      a second line rather than clipping (E6). Suppressed
+                      entirely on moderator-removed rows (D-09). */}
+                  {!item.moderatorRemoved && (
+                    <div className="flex flex-wrap gap-2">
+                      {action && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={rowPending}
+                          onClick={() => {
+                            transitionMutation.reset();
+                            transitionMutation.mutate({
+                              slug: item.slug,
+                              target: action.target,
+                            });
+                          }}
+                        >
+                          {rowPending ? (
+                            <Loader2
+                              aria-hidden="true"
+                              className="animate-spin"
+                            />
+                          ) : (
+                            <action.Icon aria-hidden="true" />
+                          )}
+                          {rowPending ? action.busyLabel : action.label}
+                        </Button>
+                      )}
+                      {/* D-04: Edit hidden when SOLD — the server rejects edits
+                        after SOLD; an absent status keeps the Phase 3 row. */}
+                      {item.status !== "SOLD" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() =>
+                            navigate(`/listings/${item.slug}/edit`)
+                          }
+                        >
+                          <Pencil aria-hidden="true" />
+                          Edit
+                        </Button>
+                      )}
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="destructive"
                         size="xs"
-                        disabled={rowPending}
                         onClick={() => {
-                          transitionMutation.reset();
-                          transitionMutation.mutate({
+                          deleteMutation.reset();
+                          setPendingDelete({
                             slug: item.slug,
-                            target: action.target,
+                            title: item.title,
                           });
                         }}
                       >
-                        {rowPending ? (
-                          <Loader2
-                            aria-hidden="true"
-                            className="animate-spin"
-                          />
-                        ) : (
-                          <action.Icon aria-hidden="true" />
-                        )}
-                        {rowPending ? action.busyLabel : action.label}
+                        <Trash2 aria-hidden="true" />
+                        Delete
                       </Button>
-                    )}
-                    {/* D-04: Edit hidden when SOLD — the server rejects edits
-                        after SOLD; an absent status keeps the Phase 3 row. */}
-                    {item.status !== "SOLD" && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        onClick={() => navigate(`/listings/${item.slug}/edit`)}
-                      >
-                        <Pencil aria-hidden="true" />
-                        Edit
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="xs"
-                      onClick={() => {
-                        deleteMutation.reset();
-                        setPendingDelete({
-                          slug: item.slug,
-                          title: item.title,
-                        });
-                      }}
-                    >
-                      <Trash2 aria-hidden="true" />
-                      Delete
-                    </Button>
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

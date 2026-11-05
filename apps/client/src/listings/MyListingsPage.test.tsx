@@ -395,3 +395,38 @@ describe("MyListingsPage — status transitions (04-04)", () => {
     expect(screen.getByText("Archived")).toBeTruthy();
   });
 });
+
+// D-09 (06-05): the seller's own moderator-removed rows stay VISIBLE in My
+// Listings — stamped by ListingCard from the widened /mine read's marker —
+// but render NO owner actions: rowTransition returns null for marker rows
+// regardless of status (a tombstone has no status) and Edit/Delete never
+// render (both 404 on a tombstone — the UI never offers a dead click). The
+// card body (image, price, title, time-ago) renders normally; live rows are
+// unchanged.
+describe("MyListingsPage — tombstone rows without owner actions (06-05, D-09)", () => {
+  it("renders a moderator-removed row with the Taken-down stamp and card body but ZERO owner action buttons", async () => {
+    mountMine([{ ...CARD_A, moderatorRemoved: true, status: "AVAILABLE" }]);
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    // The stamp rides the card from ListingCard.
+    expect(screen.getByText("Taken down")).toBeTruthy();
+    // The card body renders (price + title visible above).
+    expect(screen.getByText("₹1,500")).toBeTruthy();
+    // Zero owner actions — no transition, no Edit, no Delete.
+    expect(screen.queryByRole("button", { name: "Mark as sold" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Archive listing" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Relist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("keeps live rows' actions unchanged when the marker is absent", async () => {
+    mountMine([{ ...CARD_A, status: "AVAILABLE" }]);
+    await screen.findByText("Hero Sprint pro cycle");
+    expect(screen.queryByText("Taken down")).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark as sold" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+});

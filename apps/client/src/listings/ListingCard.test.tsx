@@ -256,3 +256,55 @@ describe("ListingCard — D-07 heart overlay (04-05)", () => {
     expect(heart.closest("a")).toBeNull();
   });
 });
+
+// D-09 "Taken down" stamp (06-05): the moderatorRemoved marker from the
+// widened /mine read owns the single stamp — the SOLD-stamp neutral fill
+// (border-transparent bg-foreground text-background, stamps stay neutral, red
+// stays actions-only), label from the shared MODERATION_ACTION_LABELS map.
+// The lifecycle status stamp is SUPPRESSED on marker rows (a tombstone has no
+// status — one stamp, not two); an absent marker renders the structurally
+// identical pre-phase card (the D-06 conditional-render rule verbatim).
+describe("ListingCard — D-09 Taken-down stamp (06-05)", () => {
+  it("renders the single 'Taken down' stamp with the neutral fill on a moderatorRemoved payload — status suppressed even when present", () => {
+    renderListings(
+      <ListingCard
+        listing={{ ...BASE, status: "SOLD", moderatorRemoved: true }}
+      />,
+    );
+    const stamps = screen.getAllByText("Taken down");
+    expect(stamps).toHaveLength(1);
+    const stamp = stamps[0]!;
+    for (const cls of [
+      "border-transparent",
+      "bg-foreground",
+      "text-background",
+      "absolute",
+      "top-2",
+      "left-2",
+    ]) {
+      expect(stamp.className).toContain(cls);
+    }
+    // Inside the relative cover wrapper (which wraps the cover img).
+    expect(stamp.parentElement?.className).toContain("relative");
+    expect(
+      stamp.parentElement?.querySelector("img:first-child"),
+    ).not.toBeNull();
+    // The lifecycle status stamp is suppressed — ONE stamp, not two.
+    expect(screen.queryByText("Sold")).toBeNull();
+    // Non-interactive: a span, never a button.
+    expect(stamp.tagName).toBe("SPAN");
+    expect(screen.queryByRole("button", { name: "Taken down" })).toBeNull();
+  });
+
+  it("renders no Taken-down stamp when the marker is absent — live and status-stamped payloads unchanged", () => {
+    renderListings(<ListingCard listing={BASE} />);
+    expect(screen.queryByText("Taken down")).toBeNull();
+    expect(
+      document.querySelector('[data-slot="card"] > img:first-child'),
+    ).not.toBeNull();
+    cleanup();
+    renderListings(<ListingCard listing={{ ...BASE, status: "SOLD" }} />);
+    expect(screen.queryByText("Taken down")).toBeNull();
+    expect(screen.getByText("Sold")).toBeTruthy();
+  });
+});

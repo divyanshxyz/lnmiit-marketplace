@@ -1,5 +1,13 @@
+import type { SessionUser } from "@lnm/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1024,5 +1032,217 @@ describe("ListingDetailPage — report triggers (S-report, 06-04)", () => {
     release(jsonRes(DETAIL));
     const link = await screen.findByRole("link", { name: /Safety tips/ });
     expect(link.getAttribute("href")).toBe("/safety");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 06-05 D-03 (S-admin direct action): the admin Take-down block on listing
+// detail — rendered ONLY for an admin NON-owner (a sibling condition along
+// isOwner; an admin-owner has Delete), after the seller card / Safety link
+// with its own Separator, opening the SAME confirm dialog the queue uses.
+// The post-invalidation refetch 404s and the established no-longer-available
+// state renders — that tombstone page IS the success feedback. Report
+// triggers stay visible to admins (no special-casing).
+// ---------------------------------------------------------------------------
+
+/** Mount for the admin-block cases: an ADMIN (or overridden) session over the
+ * detail seam, where the first detail GET serves the listing and the
+ * post-takedown invalidation refetch 404s (the tombstone). */
+function mountAdminTakeDown(
+  detail: unknown,
+  user: SessionUser = { ...SESSION_USER, role: "ADMIN" },
+) {
+  useSession.setState({ status: "authenticated", user });
+  let detailReads = 0;
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === `/api/listings/${SLUG}` && init?.method === undefined) {
+        detailReads += 1;
+        return detailReads === 1 ? jsonRes(detail) : jsonRes(ERROR_BODY, 404);
+      }
+      if (
+        init?.method === "POST" &&
+        path === `/api/admin/listings/${(detail as { id: string }).id}/takedown`
+      ) {
+        return jsonRes({ ok: true });
+      }
+      if (path.startsWith("/api/reports/state")) {
+        return jsonRes({ open: false });
+      }
+      if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      return jsonRes(ERROR_BODY, 404);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[`/listings/${SLUG}`]}>
+        <Routes>
+          <Route path="/listings/:slug" element={<ListingDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { fetchMock, queryClient };
+}
+
+describe("ListingDetailPage — admin Take-down block (06-05, D-03)", () => {
+  it("renders the block with its own Separator for an ADMIN non-owner, and report triggers stay visible", async () => {
+    mountAdminTakeDown(DETAIL);
+    expect(await screen.findByText(DETAIL.title)).toBeTruthy();
+    // The destructive direct-action button, after the Safety link.
+    expect(
+      screen.getByRole("button", { name: "Take down listing" }),
+    ).toBeTruthy();
+    // The block's own Separator — a member (non-owner) page renders none.
+    expect(document.querySelector('[data-slot="separator"]')).not.toBeNull();
+    // Admins are members — the report triggers stay (no special-casing).
+    expect(screen.getByRole("button", { name: "Report listing" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Report seller" })).toBeTruthy();
+  });
+
+  it("renders NO Take-down block for a member or the owner; the owner keeps their own owner-actions block", async () => {
+    mountAdminTakeDown(DETAIL, SESSION_USER);
+    expect(await screen.findByText(DETAIL.title)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Take down listing" }),
+    ).toBeNull();
+    expect(document.querySelector('[data-slot="separator"]')).toBeNull();
+    cleanup();
+    // The owner sees their owner-actions block as today (even when the owner
+    // is themselves an admin — the two blocks are mutually exclusive).
+    useSession.setState({
+      status: "authenticated",
+      user: { ...SESSION_USER, role: "ADMIN" },
+    });
+    const ownerFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === `/api/listings/${SLUG}`)
+        return jsonRes({ ...DETAIL, isOwner: true });
+      if (path.startsWith("/api/reports/state"))
+        return jsonRes({ open: false });
+      if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      return jsonRes(ERROR_BODY, 404);
+    });
+    vi.stubGlobal("fetch", ownerFetch);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+          })
+        }
+      >
+        <MemoryRouter initialEntries={[`/listings/${SLUG}`]}>
+          <Routes>
+            <Route path="/listings/:slug" element={<ListingDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(DETAIL.title)).toBeTruthy();
+    // Owner-actions block present (Delete listing), admin block absent.
+    expect(screen.getByRole("button", { name: "Delete listing" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Take down listing" }),
+    ).toBeNull();
+  });
+
+  it("confirming the shared dialog POSTs the takedown and the 404 refetch renders the no-longer-available state", async () => {
+    const { fetchMock } = mountAdminTakeDown(DETAIL);
+    expect(await screen.findByText(DETAIL.title)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Take down listing" }),
+    );
+    // The SAME confirm dialog copy the queue uses.
+    expect(screen.getByText("Take down this listing?")).toBeTruthy();
+    expect(
+      screen.getByText(
+        `“${DETAIL.title}” will be removed from the marketplace. The seller will be notified by email and their open chats will see a moderator note. This can't be undone.`,
+      ),
+    ).toBeTruthy();
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Take down listing",
+      }),
+    );
+    // The POST fired (DB id keyed — the admin endpoint's route param).
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === "/api/admin/listings/listing-hero-1/takedown" &&
+            init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+    // The settle invalidation refetches ["listing", slug] -> 404 -> the
+    // established gone state renders. That tombstone page IS the success
+    // feedback on this surface.
+    expect(
+      await screen.findByText(
+        "This listing is no longer available. It may have been deleted.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("keeps the dialog open with the server failure inside on a failed takedown", async () => {
+    useSession.setState({
+      status: "authenticated",
+      user: { ...SESSION_USER, role: "ADMIN" },
+    });
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === `/api/listings/${SLUG}` && init?.method === undefined) {
+          return jsonRes(DETAIL);
+        }
+        if (
+          init?.method === "POST" &&
+          path === "/api/admin/listings/listing-hero-1/takedown"
+        ) {
+          return jsonRes(
+            { error: { code: "CONFLICT", message: "That didn't go through." } },
+            409,
+          );
+        }
+        if (path.startsWith("/api/reports/state"))
+          return jsonRes({ open: false });
+        if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+        return jsonRes(ERROR_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+          })
+        }
+      >
+        <MemoryRouter initialEntries={[`/listings/${SLUG}`]}>
+          <Routes>
+            <Route path="/listings/:slug" element={<ListingDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(DETAIL.title)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Take down listing" }),
+    );
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Take down listing",
+      }),
+    );
+    expect(await screen.findByText("That didn't go through.")).toBeTruthy();
+    // The dialog stays open — retry stays one click away.
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
