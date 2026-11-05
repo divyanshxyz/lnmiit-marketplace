@@ -49,7 +49,8 @@ export function verifyAccessToken(token: string): jwt.JwtPayload | null {
 /**
  * verify JWT (signature + expiry, HS256 pinned) → load the user → reject when
  * user.tokenVersion !== token ver (the Phase 6 ban + logout-all kill WITHIN the
- * access-token lifetime; do not trust the JWT alone) → attach req.user. One indexed
+ * access-token lifetime; do not trust the JWT alone) or when user.bannedAt is set
+ * (the CR-02 residue kill — see the guard below) → attach req.user. One indexed
  * DB read per request — the documented cost, correct at campus scale.
  */
 export const requireAuth = (): RequestHandler => async (req, _res, next) => {
@@ -63,6 +64,13 @@ export const requireAuth = (): RequestHandler => async (req, _res, next) => {
     where: { id: String(decoded.sub) },
   });
   if (!user || user.tokenVersion !== decoded.ver) {
+    next(new AppError(401, "UNAUTHORIZED", "Sign in to continue."));
+    return;
+  }
+  // CR-02 gap closure (SAFE-03/D-10): the fresh row is in hand and a ban must kill
+  // access tokens whose ver still matches (raced post-purge tokens); the ban tx's
+  // tokenVersion bump handles pre-ban tokens, this guard handles the residue.
+  if (user.bannedAt) {
     next(new AppError(401, "UNAUTHORIZED", "Sign in to continue."));
     return;
   }
