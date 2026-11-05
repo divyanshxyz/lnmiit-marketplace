@@ -226,6 +226,43 @@ describe("AdminQueuePage — row anatomy (S-admin)", () => {
     expect(screen.getByRole("button", { name: "Ban seller" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Dismiss report" })).toBeTruthy();
   });
+
+  it("renders a member-seeded stale LISTING target (listing null) — the degrade line, no Take down, no Ban, Dismiss stays, page intact", async () => {
+    // The exact wire shape report.repo emits for a garbage LISTING targetId:
+    // POST /api/reports accepts any non-empty id (no FK), so a member can plant
+    // a target matching no Listing row — the queue maps it to listing:null
+    // (user null rides LISTING_ROW already). Before the CR-03 fix this row
+    // rendered a 'Ban seller' button whose click threw on a non-null assertion
+    // and unmounted the whole app; the mounting below IS the crash-proof (a
+    // render-time throw would fail this test).
+    mountQueue(
+      stubQueue([
+        {
+          ...LISTING_ROW,
+          id: "report-stale",
+          targetId: "listing-does-not-exist",
+          listing: null,
+        },
+      ]),
+    );
+    // The row renders intact: reason badge + reporter byline visible.
+    expect(await screen.findByText("Scam or fraud")).toBeTruthy();
+    expect(screen.getByText(/Reported by Reporter Rita · /)).toBeTruthy();
+    // The muted degrade line — the shared contract's stale-id promise.
+    expect(screen.getByText("Listing no longer available")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Take down listing" }),
+    ).toBeNull();
+    // The suppression: no resolvable seller, no Ban.
+    expect(screen.queryByRole("button", { name: "Ban seller" })).toBeNull();
+    // Dismiss stays, present and enabled (the frictionless outcome).
+    const dismiss = screen.getByRole("button", {
+      name: "Dismiss report",
+    }) as HTMLButtonElement;
+    expect(dismiss.disabled).toBe(false);
+    // The page did not unmount — the queue heading is still in the document.
+    expect(screen.getByRole("heading", { name: "Moderation" })).toBeTruthy();
+  });
 });
 
 describe("AdminQueuePage — Ban suppression (Pitfall 2, UI half)", () => {
