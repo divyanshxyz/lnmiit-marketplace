@@ -71,6 +71,27 @@ describe("verifyOtpSchema", () => {
   });
 });
 
+describe("campusEmail casing normalization (CR-01)", () => {
+  it("lowercases a mixed-case local part and domain (requestOtpSchema)", () => {
+    expect(
+      requestOtpSchema.parse({ email: "Student@Lnmiit.Ac.In" }).email,
+    ).toBe("student@lnmiit.ac.in");
+  });
+
+  it("lowercases a mixed-case email (verifyOtpSchema)", () => {
+    expect(
+      verifyOtpSchema.parse({ email: "User@LNMIIT.AC.IN", code: "123456" })
+        .email,
+    ).toBe("user@lnmiit.ac.in");
+  });
+
+  it("still throws for a mixed-case non-campus domain (the refine runs on the lowercased value)", () => {
+    expect(() =>
+      requestOtpSchema.parse({ email: "Student@Gmail.COM" }),
+    ).toThrow();
+  });
+});
+
 describe("requestOtpResponseSchema", () => {
   it("accepts the non-enumerable message shape", () => {
     expect(

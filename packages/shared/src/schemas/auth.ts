@@ -8,12 +8,24 @@ import { z } from "zod";
 // Non-enumerability (plan prohibition): the campus-domain refine runs BEFORE any
 // rate-limit, cooldown, or mail work, and request-otp's success copy is byte-identical
 // whether or not the address is registered. No schema here carries registration status.
+//
+// Canonical casing (CR-01 gap closure): the value is lowercased BEFORE the suffix
+// refine, so every consumer of these schemas receives one canonical lowercase email.
+// Email identity is keyed on exact string equality downstream — the D-12 ban gates
+// (otp.service's findUnique/upsert), the verifyOtp upsert's create branch, and the
+// admin-sync promote/demote legs all match against the already-lowercased env
+// allowlist — so raw caller casing was a full ban bypass (a banned row stored
+// lowercase plus one uppercased character re-entered at both OTP doors). The
+// transform at this contract edge kills the casing before it reaches any of them.
 
 const CAMPUS_DOMAIN = "@lnmiit.ac.in";
 
-const campusEmail = z.email().refine((e) => e.endsWith(CAMPUS_DOMAIN), {
-  message: `Only ${CAMPUS_DOMAIN} addresses can sign in`,
-});
+const campusEmail = z
+  .email()
+  .transform((v) => v.toLowerCase())
+  .refine((e) => e.endsWith(CAMPUS_DOMAIN), {
+    message: `Only ${CAMPUS_DOMAIN} addresses can sign in`,
+  });
 
 /** POST /api/auth/request-otp body — rejected inline for non-campus domains. */
 export const requestOtpSchema = z.object({
