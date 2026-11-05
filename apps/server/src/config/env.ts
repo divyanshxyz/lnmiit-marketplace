@@ -36,6 +36,21 @@ export const envSchema = z.object({
   CHAT_MSG_CAP: z.coerce.number().int().positive().default(30), // per-user chat message cap (rl:chat:msg, fixed 5-min window) — Research A3, env-tunable
   OFFER_CAP: z.coerce.number().int().positive().default(10), // per-user offer cap (rl:chat:offer, fixed 1-hour window) — Research A3, env-tunable
   REPORT_DAILY_CAP: z.coerce.number().int().positive().default(10), // D-08: per-user 24h report cap (rl:report) — the submission half of the two-layer abuse net, env-tunable per the cap-tunables precedent (Research A7)
+  // D-01 (06-03): the single admin lever — CSV @lnmiit.ac.in addresses in the repo-root
+  // .env, parsed through the SWEEP_DRY_RUN fail-fast transform shape (trim, lowercase,
+  // drop empties). OPTIONAL: absent/empty parses to [] = empty allowlist = NO admins and
+  // an inert dashboard — expected, never a boot failure. Rotation = edit .env + restart
+  // (the SWEEP_DRY_RUN discipline). Consumers normalize with Set semantics
+  // (admin-sync.service.ts boot sync + the verifyOtp role stamp).
+  ADMIN_EMAILS: z
+    .string()
+    .default("")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    ),
   // Dry-run-first gate for the 04-03 maintenance sweeps (WORK-02/03). STRING-BACKED on
   // purpose — NOT z.coerce.boolean(), which is verified against the installed zod to
   // parse "false" as true (Boolean("false") is true) and would make the documented

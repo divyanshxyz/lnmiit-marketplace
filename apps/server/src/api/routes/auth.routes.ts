@@ -19,13 +19,19 @@ import * as tokenService from "../../services/token.service";
 // /logout, /logout-all) mount on this router in Task 2.
 export const authRouter = Router();
 
-/** Project a DB user row onto the shared session surface (no role/token internals). */
+/**
+ * Project a DB user row onto the shared session surface (no token internals). This is
+ * the ONE projection point every session response shares (verify-otp, refresh, /me) —
+ * D-02 (06-03): the fresh row's role passes through here; the schema's STUDENT default
+ * covers any stale consumer that omits it.
+ */
 export function toSessionUser(user: {
   id: string;
   email: string;
   displayName: string | null;
   hostel: string | null;
   batch: number | null;
+  role: string;
 }): SessionUser {
   return sessionUserSchema.parse({
     id: user.id,
@@ -33,6 +39,7 @@ export function toSessionUser(user: {
     displayName: user.displayName,
     hostel: user.hostel,
     batch: user.batch,
+    role: user.role,
   });
 }
 

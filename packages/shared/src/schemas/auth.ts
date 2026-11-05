@@ -31,13 +31,22 @@ export const verifyOtpSchema = z.object({
   code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code"),
 });
 
-/** The authenticated user as the session surface presents it (no role/token internals). */
+/**
+ * The authenticated user as the session surface presents it (no token internals).
+ * Phase 6 / D-02 (06-03): `role` widens the wire ADDITIVELY (the 05-01 viewerRoomId
+ * precedent) — the client's admin-conditional chrome (Admin nav item, /admin gate)
+ * reads it, while every admin API re-checks requireAdmin against the fresh DB row
+ * (T-06-09: the wire role is UX-only, never a capability). DEFAULT("STUDENT"): a
+ * missing/absent role degrades to STUDENT client-side — old cached sessions lose the
+ * Admin item, never break the shell.
+ */
 export const sessionUserSchema = z.object({
   id: z.string(),
   email: z.string(),
   displayName: z.string().nullable(),
   hostel: z.enum(["BH1", "BH2", "BH3", "BH4", "GH"]).nullable(),
   batch: z.number().int().nullable(),
+  role: z.enum(["STUDENT", "ADMIN"]).default("STUDENT"),
 });
 
 /**

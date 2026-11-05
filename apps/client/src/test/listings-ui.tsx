@@ -18,6 +18,9 @@ export const SESSION_USER = {
   displayName: "Test Student",
   hostel: "BH1" as const,
   batch: 2023,
+  // D-02 (06-03) session-role widening: non-admin fixture — the STUDENT default's
+  // explicit form (no listings surface is role-gated).
+  role: "STUDENT" as const,
 };
 
 export type ListingsSession = Extract<

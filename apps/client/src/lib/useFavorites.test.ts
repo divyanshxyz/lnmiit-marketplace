@@ -28,6 +28,9 @@ const USER_A: SessionUser = {
   displayName: "User A",
   hostel: "BH1",
   batch: 2023,
+  // D-02 (06-03) session-role widening: the fixtures are non-admins — the STUDENT
+  // default's explicit form (favorites behavior is role-blind).
+  role: "STUDENT",
 };
 
 const USER_B: SessionUser = {
@@ -36,6 +39,7 @@ const USER_B: SessionUser = {
   displayName: "User B",
   hostel: "GH",
   batch: 2024,
+  role: "STUDENT",
 };
 
 function jsonRes(payload: unknown, status = 200) {

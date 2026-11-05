@@ -105,4 +105,49 @@ describe("envSchema", () => {
       expect(parsed.success).toBe(false);
     }
   });
+
+  // ADMIN_EMAILS (06-03, D-01): the single admin lever — CSV in the repo-root .env,
+  // parsed through the SWEEP_DRY_RUN fail-fast transform shape. The key is OPTIONAL:
+  // absent/empty parses to [] = empty allowlist = no admins, dashboard inert — an
+  // expected state, NEVER a boot failure (the two cases below pin that).
+  it("parses an absent ADMIN_EMAILS to [] — the key is optional, no boot failure", () => {
+    const parsed = envSchema.safeParse(baseFixture);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.ADMIN_EMAILS).toEqual([]);
+    }
+  });
+
+  it('parses an empty ADMIN_EMAILS "" to [] (inert dashboard, not an error)', () => {
+    const parsed = envSchema.safeParse({ ...baseFixture, ADMIN_EMAILS: "" });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.ADMIN_EMAILS).toEqual([]);
+    }
+  });
+
+  it("parses a single ADMIN_EMAILS address to a one-element list", () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      ADMIN_EMAILS: "a@lnmiit.ac.in",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.ADMIN_EMAILS).toEqual(["a@lnmiit.ac.in"]);
+    }
+  });
+
+  it("trims, lowercases, and drops empties from a messy CSV ADMIN_EMAILS", () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      ADMIN_EMAILS: " A@LNMIIT.ac.in , b@lnmiit.ac.in ,,",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.ADMIN_EMAILS).toEqual([
+        "a@lnmiit.ac.in",
+        "b@lnmiit.ac.in",
+      ]);
+    }
+  });
 });

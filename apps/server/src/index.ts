@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import { env } from "./config/env";
 import { redis } from "./config/redis";
 import { prisma } from "./lib/prisma";
+import { syncAdminRoles } from "./services/admin-sync.service";
 import { createSocketServer } from "./sockets/io";
 import { startMailWorker } from "./workers/mail.worker";
 import type { MailJob } from "./workers/mail.types";
@@ -21,6 +22,11 @@ const server = http.createServer(createApp());
 // call arms the 05-01 emitter seam (setIo), turning the services' post-commit
 // emitToRoom calls from no-ops into live fan-out.
 const io = createSocketServer(server);
+
+// D-01 boot sync (06-03): reconcile User.role with the ADMIN_EMAILS env allowlist —
+// promote every allowlisted email, demote every ADMIN no longer in it. Runs ONCE
+// here, before listen; shutdown order is untouched (no new worker exists).
+await syncAdminRoles();
 
 server.listen(env.PORT, () => {
   console.log(`server listening on port ${env.PORT}`);
