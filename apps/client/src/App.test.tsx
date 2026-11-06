@@ -421,17 +421,22 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Chats" })).toBeTruthy();
   });
 
-  // 06-05 S1 amendment (D-02): the Admin nav item joins the member cluster at
-  // md+ — the locked order Chats -> Saved -> My listings -> Admin -> Sell, the
-  // Gavel icon, and the identity-button class contract (the WHOLE button hides
-  // below md — no sub-md entry). The md-band width-budget DOM contract per the
-  // UI-SPEC landmine: the Admin item joins the labeled cluster where the brand
-  // truncate is the designated absorber (min-w-0 truncate asserted) and the
-  // Verified badge keeps its hidden-below-md class. jsdom performs no layout —
-  // the class list IS the contract; the 768px pixel truth stays the backstop
-  // (the sanctioned fallback lever if it proves tight is raising the item's
-  // threshold to lg), re-measured by /gsd:verify-work.
-  it("admin shell renders the Admin nav item in the locked order with the md-band class contract", async () => {
+  // 06-05 S1 amendment (D-02), 06-09 gap G-06-3 closure: the Admin nav item
+  // joins the member cluster at lg+ — the locked order Chats -> Saved ->
+  // My listings -> Admin -> Sell, the Gavel icon, and the identity-button
+  // class contract (the WHOLE button hides below lg — no sub-lg entry). The
+  // shipped threshold joined the labeled cluster at md, and 768px proved
+  // tight: measured live at exactly 768px in an admin session, scrollWidth
+  // 786 > 768 with Log out clipped to its first glyph and a horizontal
+  // scrollbar present (UAT 2026-11-06, gap G-06-3) — the UI-SPEC-sanctioned
+  // fallback lever was pulled, raising the item's threshold to lg. Below lg
+  // (<1024px) admins reach /admin by direct URL — the 06-05 declared rule,
+  // its band widened from <768 to <1024 by this fix. At 768px the cluster
+  // without Admin is ~688px and fits; at 1024px the full eight-item cluster
+  // is ~785px < 1024. The Verified badge keeps its md visibility per S1
+  // rule 2. jsdom performs no layout — the class list IS the contract; the
+  // live re-measure of the lg band belongs to /gsd:verify-work.
+  it("admin shell renders the Admin nav item in the locked order with the lg-band class contract", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === "/api/auth/me") return jsonRes(ADMIN_PAYLOAD);
@@ -456,14 +461,14 @@ describe("App", () => {
     );
     expect(names.indexOf("Admin")).toBeLessThan(names.indexOf("Sell"));
     // Whole-button class contract (the identity-button precedent): hidden
-    // below md, restored inline-flex at >=md — no icon-only sub-md collapse.
+    // below lg, restored inline-flex at >=lg — no icon-only sub-lg collapse.
     const admin = screen.getByRole("button", { name: "Admin" });
     expect(admin.className).toContain("hidden");
-    expect(admin.className).toContain("md:inline-flex");
+    expect(admin.className).toContain("lg:inline-flex");
     // Gavel icon + visible fixed label.
     expect(admin.querySelector("svg.lucide-gavel")).not.toBeNull();
     expect(admin.textContent).toContain("Admin");
-    // The md-cluster DOM contract: the brand keeps its min-w-0 truncate (the
+    // The lg-cluster DOM contract: the brand keeps its min-w-0 truncate (the
     // designated absorber) and the Verified badge keeps hidden-below-md.
     const brand = header.firstElementChild as HTMLElement;
     expect(brand.className).toContain("min-w-0");

@@ -161,28 +161,35 @@ function AppShell({ children }: { children: ReactNode }) {
                 <Tags aria-hidden="true" />
                 <span className="hidden sm:inline">My listings</span>
               </Button>
-              {/* S1 amendment (D-02, 06-05): the Admin nav item — Gavel + the
-                  fixed "Admin" label (no user-generated text rides the button),
-                  client-side navigation, the exact Saved/My-listings ghost
-                  pattern. ADMIN-conditional: renders only when the session
-                  user's role is ADMIN (anonymous and STUDENT sessions render
-                  none — no dead click, no admin chrome leak); the D-02 gate
-                  stays UX-only, the server's requireAdmin authoritative. Below
-                  md the WHOLE button hides (hidden md:inline-flex — the
-                  identity-button precedent): NO icon-only sub-md collapse, no
-                  sub-md entry at all — the proven sub-sm five-button width
-                  budget stays frozen, and mobile admins use the direct URL.
-                  Positioned after My listings before Sell (all nav links
-                  precede Sell — the locked 04-05 invariants hold); the md-band
-                  width contract rides the brand's min-w-0 truncate absorber,
-                  pinned by the extended collapse-contract test in
-                  App.test.tsx (the sanctioned fallback lever if 768px proves
-                  tight is raising this item's threshold to lg). */}
+              {/* S1 amendment (D-02, 06-05; 06-09 gap closure): the Admin nav
+                  item — Gavel + the fixed "Admin" label (no user-generated
+                  text rides the button), client-side navigation, the exact
+                  Saved/My-listings ghost pattern. ADMIN-conditional: renders
+                  only when the session user's role is ADMIN (anonymous and
+                  STUDENT sessions render none — no dead click, no admin
+                  chrome leak); the D-02 gate stays UX-only, the server's
+                  requireAdmin authoritative. Below lg the WHOLE button hides
+                  (hidden lg:inline-flex — the identity-button precedent): NO
+                  icon-only sub-lg collapse, no sub-lg entry at all — the
+                  proven sub-sm five-button width budget stays frozen, and
+                  below-lg admins (<1024px) reach /admin by direct URL (the
+                  06-05 declared rule, its band widened from <768 to <1024 by
+                  this fix). Positioned after My listings before Sell (all nav
+                  links precede Sell — the locked 04-05 invariants hold); the
+                  lg-band width contract rides the brand's min-w-0 truncate
+                  absorber, pinned by the lg-band collapse-contract test in
+                  App.test.tsx. Lever record: the shipped threshold joined the
+                  labeled cluster at md, and 768px proved tight — measured
+                  scrollWidth 786 > 768 with Log out clipped (UAT 2026-11-06)
+                  landed on the fallback branch, so the threshold was raised
+                  to lg per the UI-SPEC sanction; the md band now renders the
+                  seven-item cluster (~688px < 736px available) and the lg
+                  band carries all eight (~785px < 1024). */}
               {user?.role === "ADMIN" && (
                 <Button
                   variant="ghost"
                   type="button"
-                  className="hidden md:inline-flex"
+                  className="hidden lg:inline-flex"
                   onClick={() => navigate("/admin")}
                 >
                   <Gavel aria-hidden="true" />
