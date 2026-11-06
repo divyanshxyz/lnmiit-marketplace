@@ -23,13 +23,17 @@ const server = http.createServer(createApp());
 // emitToRoom calls from no-ops into live fan-out.
 const io = createSocketServer(server);
 
-// D-01 boot sync (06-03): reconcile User.role with the ADMIN_EMAILS env allowlist —
-// promote every allowlisted email, demote every ADMIN no longer in it. Runs ONCE
-// here, before listen; shutdown order is untouched (no new worker exists).
-await syncAdminRoles();
-
 server.listen(env.PORT, () => {
   console.log(`server listening on port ${env.PORT}`);
+});
+
+// D-01 boot sync (06-03): reconcile User.role with the ADMIN_EMAILS env allowlist —
+// promote every allowlisted email, demote every ADMIN no longer in it. Runs ONCE per
+// boot, fire-and-forget AFTER listen (BR-06-1: the top-level await before listen made
+// any boot-time DB blip fatal to the process — observed crash + hang in UAT — so boot
+// must never gate on it; failures log, startup proceeds). Shutdown order is untouched.
+void syncAdminRoles().catch((err: unknown) => {
+  console.error("[boot] admin role sync failed (non-fatal):", err);
 });
 
 // The mail worker lives in this same process (WORK-01): started right after listen. A
