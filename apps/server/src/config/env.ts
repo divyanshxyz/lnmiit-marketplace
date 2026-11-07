@@ -63,6 +63,15 @@ export const envSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((value) => value === "true"),
+  // Phase 7 (07-01, D-03 same-origin production serving): absolute path to the built SPA
+  // client — the host dashboard sets it to the container's built-client path
+  // (/app/apps/client/dist); never a relative path (express.static resolves against the
+  // process cwd). OPTIONAL, and absent is the NORMAL dev state: no STATIC_ROOT means
+  // statics are never mounted and the Vite proxy flow is byte-for-byte unchanged. This
+  // env key — NOT a NODE_ENV mutation — is the testable production gate precisely because
+  // env.ts parses ONCE at import (below): a test can stub the key before a dynamic
+  // re-import and prove both env shapes (07-PATTERNS assignment 2).
+  STATIC_ROOT: z.string().min(1).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

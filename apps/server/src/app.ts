@@ -1,5 +1,7 @@
+import { errorResponseSchema } from "@lnm/shared";
 import express from "express";
 import cookieParser from "cookie-parser";
+import path from "node:path";
 import { echoRouter } from "./api/routes/echo.routes";
 import { healthRouter } from "./api/routes/health.routes";
 import { authRouter } from "./api/routes/auth.routes";
@@ -11,9 +13,19 @@ import { chatsRouter } from "./api/routes/chats.routes";
 import { reportsRouter } from "./api/routes/reports.routes";
 import { adminRouter } from "./api/routes/admin.routes";
 import { errorHandler } from "./api/middleware/errorHandler";
+import { env } from "./config/env";
 
 export function createApp() {
   const app = express();
+  // Phase 7 (07-01, T-07-01/T-07-02): behind the host ingress exactly ONE proxy hop
+  // terminates X-Forwarded-For. Trusting exactly 1 makes req.ip the real client IP for
+  // the per-IP OTP rate windows in auth.routes.ts (request-otp/verify-otp pass
+  // `req.ip ?? ""` into otpService). NEVER `true`: an over-trusting proxy lets clients
+  // spoof X-Forwarded-For and bypass the per-IP OTP limits; without it every student
+  // shares the ingress IP bucket (campus-wide 429s).
+  if (env.NODE_ENV === "production") {
+    app.set("trust proxy", 1);
+  }
   app.use(express.json());
   // Phase 2 sessions (02-04): the cookie jar exists before any auth route reads it.
   app.use(cookieParser());
@@ -38,6 +50,37 @@ export function createApp() {
   // ROUTER level (D-02 server-authoritative: the fresh DB role row is the ONLY
   // authorization input, never the JWT's signed claim).
   app.use("/api/admin", adminRouter);
+  // Phase 7 (07-01, D-03 same-origin production serving): the built SPA is served from
+  // the SAME origin, AFTER every /api router and BEFORE errorHandler (route order is the
+  // contract). Gated on the optional STATIC_ROOT env key AND production — absent (dev)
+  // means statics are never mounted and the Vite proxy flow is byte-for-byte unchanged.
+  // fallthrough stays at its default true (that fallthrough is what feeds the fallback)
+  // and no dotfiles option is passed (Express 5 defaults to "ignore" — nothing in the
+  // built dist needs dotfiles and the default closes a read surface).
+  // /socket.io/* never reaches this chain: engine.io attaches at the http.Server level
+  // before Express sees the request, so this catch-all cannot shadow the handshake.
+  if (env.NODE_ENV === "production" && env.STATIC_ROOT !== undefined) {
+    const staticRoot = env.STATIC_ROOT;
+    app.use(express.static(staticRoot));
+    // Express 5 constraints (research-verified, load-bearing): the wildcard MUST be the
+    // named form /{*splat} — app.get("*") throws at boot on path-to-regexp v8 (Pitfall 2),
+    // and bare /*splat does not match "/" while /{*splat} does.
+    app.get("/{*splat}", (req, res) => {
+      // Unmatched /api/* paths keep the shared JSON error contract — an HTML response
+      // would break apiFetch's errorResponseSchema.parse (Pitfall 3, T-07-03). Same
+      // construction errorHandler's sendError builds.
+      if (req.path === "/api" || req.path.startsWith("/api/")) {
+        res.status(404).json(
+          errorResponseSchema.parse({
+            error: { code: "NOT_FOUND", message: "Not found" },
+          }),
+        );
+        return;
+      }
+      // Deep link (no matching file): the SPA shell resolves the client route.
+      res.sendFile(path.join(staticRoot, "index.html"));
+    });
+  }
   // Phase 2: requireAuth middleware slots in here.
   // Registration order is the contract: errorHandler is LAST — Express forwards every
   // thrown/rejected error here. Anything registered after it in later phases is a bug.

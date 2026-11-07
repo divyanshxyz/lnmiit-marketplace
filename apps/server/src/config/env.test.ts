@@ -150,4 +150,33 @@ describe("envSchema", () => {
       ]);
     }
   });
+
+  // STATIC_ROOT (07-01, D-03 same-origin production serving): the optional host-only key
+  // gating the production static mount. Absent (the normal dev state) parses to undefined
+  // = statics are never mounted; a present non-empty string passes through UNCHANGED —
+  // the host sets an absolute container path (/app/apps/client/dist), and no transform
+  // may alter it.
+  it("parses an absent STATIC_ROOT to undefined — dev never mounts statics", () => {
+    const parsed = envSchema.safeParse(baseFixture);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.STATIC_ROOT).toBeUndefined();
+    }
+  });
+
+  it("passes a present STATIC_ROOT through unchanged (the host sets an absolute dist path)", () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      STATIC_ROOT: "/app/apps/client/dist",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.STATIC_ROOT).toBe("/app/apps/client/dist");
+    }
+  });
+
+  it("rejects an empty STATIC_ROOT — absent or absolute, never a blank string", () => {
+    const parsed = envSchema.safeParse({ ...baseFixture, STATIC_ROOT: "" });
+    expect(parsed.success).toBe(false);
+  });
 });
