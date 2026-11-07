@@ -1,0 +1,38 @@
+# LNMIIT Marketplace build-context exclusions (07-03; content classes modeled on
+# .gitignore plus host-irrelevant trees — 07-PATTERNS assignment 5). Secrets, planning
+# artifacts, and user-local binaries never enter the image (T-07-06); all runtime
+# config comes from the host dashboard env.
+
+# Secrets — NEVER baked into an image (SP-2: dashboard env is the host secret source)
+.env
+
+# Local-only planning artifacts + agent tooling trees
+.planning/
+.zcode/
+.claude/
+
+# Git metadata — repo history must never enter the image
+.git/
+
+# Dependencies: npm ci reinstalls Linux-native INSIDE the image. The plain form
+# matches only the context root; the **/ forms cover the per-workspace trees, whose
+# Windows-built esbuild/prisma binaries would clobber the fresh install (COPY runs
+# AFTER npm ci in the Dockerfile).
+node_modules/
+**/node_modules/
+
+# Build output — rebuilt inside the image by `npm run build -w @lnm/client`
+dist/
+**/dist/
+
+# Generated Prisma client — `prisma generate` runs at container START (CMD chain)
+apps/server/src/generated/
+
+# Test-report output (vitest junit, gitignored)
+.vitest/
+
+# Backup-drill dumps contain real user rows (07-RESEARCH Pitfall 10)
+*.dump
+
+# Seed photos are user-local binaries (D-08 photo handoff, 07-02)
+apps/server/prisma/seed/photos/
