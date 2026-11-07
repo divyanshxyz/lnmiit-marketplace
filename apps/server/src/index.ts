@@ -56,16 +56,30 @@ const maintenanceWorker: Worker = await startMaintenanceWorker();
 // end, and an open WebSocket never ends on its own — SIGTERM would hang until forced
 // (Pitfall 1). Effective order: HTTP+io (one call) → maintenance worker → mail worker
 // → queues → redis → prisma.
+// Launch observability (07-03): each teardown step below logs a bracketed shutdown
+// marker immediately before its await, so a deploy/stop-triggered SIGTERM prints the
+// contract order in the host's stdout logs — io → http → maintenance worker → mail
+// worker → queues (both queue closes) → redis → prisma. Purely additive: the await
+// order and every comment above stay byte-identical.
 async function shutdown(): Promise<void> {
+  console.log("[shutdown] io: closing socket.io server");
   await io.close();
   // Harmless belt-and-braces: io.close() already closed the HTTP server, so this
   // resolves immediately — kept so the express-composition contract stays explicit.
+  console.log(
+    "[shutdown] http: closing HTTP server (belt-and-braces after io.close)",
+  );
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  console.log("[shutdown] maintenance worker: closing worker");
   await maintenanceWorker.close();
+  console.log("[shutdown] mail worker: closing worker");
   await mailWorker.close();
+  console.log("[shutdown] queues: closing mail + maintenance queues");
   await mailQueue.close();
   await maintenanceQueue.close();
+  console.log("[shutdown] redis: closing connection");
   await redis.quit();
+  console.log("[shutdown] prisma: disconnecting");
   await prisma.$disconnect();
   process.exit(0);
 }
