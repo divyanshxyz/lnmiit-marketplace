@@ -17,3 +17,9 @@ apps/server/src/generated/
 
 # Generated test-report output (vitest --reporter=junit --outputFile)
 .vitest/
+
+# Seed photos are user-local binaries (D-08 photo handoff, 07-02) — never committed
+apps/server/prisma/seed/photos/
+
+# Backup-drill dumps contain real user rows — never commit (RESEARCH Pitfall 10, defense-in-depth)
+*.dump
