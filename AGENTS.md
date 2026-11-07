@@ -17,6 +17,7 @@ The Phase 1 monorepo scaffold now exists (npm workspaces: `apps/` + `packages/`)
 - `npm run format:check` — Prettier check, no writes
 - `npm run typecheck` — `tsc --noEmit` per workspace (the only real TypeScript gate — tsx/Vite/Vitest transpile without checking)
 - `npm run db:migrate` — applies Prisma migrations against Neon via the direct URL
+- `npm run db:deploy` — applies Prisma migrations NON-interactively against Neon via the direct URL — the production/deploy path (the host container CMD chains it); `db:migrate` (`prisma migrate dev`) stays a dev-machine command
 - `npm run db:status` — Prisma migration status against Neon
 
 ## Directory map
