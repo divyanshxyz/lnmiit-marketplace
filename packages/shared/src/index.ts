@@ -7,6 +7,7 @@ export {
 export { echoRequestSchema, echoResponseSchema } from "./schemas/echo";
 export { healthResponseSchema, type HealthResponse } from "./schemas/health";
 export {
+  CAMPUS_DOMAIN,
   requestOtpSchema,
   requestOtpResponseSchema,
   verifyOtpSchema,

@@ -18,7 +18,12 @@ import { z } from "zod";
 // lowercase plus one uppercased character re-entered at both OTP doors). The
 // transform at this contract edge kills the casing before it reaches any of them.
 
-const CAMPUS_DOMAIN = "@lnmiit.ac.in";
+/**
+ * The campus gate's suffix literal. Exported (07-02): the seed fixtures' un-loggability
+ * invariant (T-07-04) is pinned against THIS literal — not a re-typed copy — so the
+ * gate and its pin can never drift apart.
+ */
+export const CAMPUS_DOMAIN = "@lnmiit.ac.in";
 
 const campusEmail = z
   .email()
