@@ -9,7 +9,7 @@ import { useSession } from "../stores/session";
 // import this module.
 export function Splash() {
   return (
-    <div className="bg-background flex min-h-screen items-center justify-center">
+    <div className="flex min-h-screen items-center justify-center bg-background">
       <Skeleton className="h-4 w-48" />
     </div>
   );

@@ -29,7 +29,7 @@ export type StripItem = Pick<
 function StripImage({ publicId }: { publicId: string | null }) {
   const [loaded, setLoaded] = useState(false);
   return (
-    <div className="bg-muted relative aspect-square w-full overflow-hidden">
+    <div className="relative aspect-square w-full overflow-hidden bg-muted">
       {publicId ? (
         <img
           src={deliveryUrl(publicId, "strip")}

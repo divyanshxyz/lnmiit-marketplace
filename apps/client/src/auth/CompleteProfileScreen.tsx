@@ -198,7 +198,7 @@ export function CompleteProfileScreen() {
   });
 
   return (
-    <main className="bg-background text-foreground flex min-h-screen items-center justify-center p-6">
+    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <Card className="max-w-sm p-6">
         <CardHeader>
           <CardTitle className="font-heading text-2xl font-semibold">

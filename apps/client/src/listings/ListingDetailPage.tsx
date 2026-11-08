@@ -229,7 +229,7 @@ function Gallery({ images }: { images: ListingDetail["images"] }) {
       ) : (
         // Defensive zero-image render — unreachable by contract (>= 1 image is
         // enforced client + server), never a broken img.
-        <div className="bg-muted text-muted-foreground flex aspect-square w-full items-center justify-center rounded-xl">
+        <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-muted text-muted-foreground">
           <ImagePlus aria-hidden="true" />
         </div>
       )}
@@ -241,8 +241,8 @@ function Gallery({ images }: { images: ListingDetail["images"] }) {
             aria-label={`View image ${index + 1}`}
             aria-pressed={index === active}
             onClick={() => setActive(index)}
-            className={`focus-visible:ring-ring/50 size-16 flex-none overflow-hidden rounded-lg outline-none focus-visible:ring-3 ${
-              index === active ? "ring-primary ring-2" : ""
+            className={`size-16 flex-none overflow-hidden rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+              index === active ? "ring-2 ring-primary" : ""
             }`}
           >
             <img
@@ -253,7 +253,7 @@ function Gallery({ images }: { images: ListingDetail["images"] }) {
           </button>
         ))}
       </div>
-      <p className="text-muted-foreground text-sm" aria-live="polite">
+      <p className="text-sm text-muted-foreground" aria-live="polite">
         {active + 1} / {ordered.length}
       </p>
     </div>
@@ -297,7 +297,7 @@ function SellerCard({
     <Card>
       <CardContent className="flex items-center gap-3">
         <div
-          className="bg-secondary text-secondary-foreground flex size-10 flex-none items-center justify-center rounded-full text-sm font-semibold"
+          className="flex size-10 flex-none items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
           aria-hidden="true"
         >
           {initialsOf(name)}
@@ -310,7 +310,7 @@ function SellerCard({
               <Badge variant="outline">{batchLabel(seller.batch)}</Badge>
             )}
           </div>
-          <p className="text-muted-foreground text-sm">
+          <p className="text-sm text-muted-foreground">
             Member since {memberSinceLabel(seller.memberSince)}
           </p>
         </div>
@@ -369,7 +369,7 @@ function ReportTrigger({
 function StatusBadge({ status }: { status: ListingStatus }) {
   if (status === "SOLD") {
     return (
-      <Badge className="bg-foreground text-background border-transparent">
+      <Badge className="border-transparent bg-foreground text-background">
         {STATUS_LABELS[status]}
       </Badge>
     );
@@ -682,7 +682,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
               )}
             </div>
             <h1
-              className="font-heading line-clamp-2 text-xl leading-tight font-semibold"
+              className="line-clamp-2 font-heading text-xl leading-tight font-semibold"
               title={data.title}
             >
               {data.title}
@@ -696,7 +696,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
               <Badge variant="outline">{CATEGORY_LABELS[data.category]}</Badge>
               <Badge variant="secondary">{data.hostel}</Badge>
             </div>
-            <p className="text-muted-foreground text-sm">
+            <p className="text-sm text-muted-foreground">
               posted {timeAgo(data.createdAt)}
               {edited ? " · edited" : ""}
             </p>
@@ -766,7 +766,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
             present, never on the skeleton. */}
         <Link
           to="/safety"
-          className="text-muted-foreground hover:text-foreground flex w-fit items-center gap-1.5 text-sm"
+          className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
         >
           <ShieldCheck aria-hidden="true" className="size-4" />
           Safety tips

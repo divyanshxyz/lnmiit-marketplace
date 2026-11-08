@@ -90,7 +90,7 @@ export function ListingCard({
   // (the D-06 conditional-render rule: never an empty stamp shell).
   const moderatorRemoved = listing.moderatorRemoved === true;
   const stamp = moderatorRemoved ? (
-    <Badge className="bg-foreground text-background absolute top-2 left-2 border-transparent">
+    <Badge className="absolute top-2 left-2 border-transparent bg-foreground text-background">
       {MODERATION_ACTION_LABELS.TAKEDOWN}
     </Badge>
   ) : stampStatus ? (
@@ -108,7 +108,7 @@ export function ListingCard({
       className="aspect-square w-full object-cover"
     />
   ) : (
-    <div className="bg-muted text-muted-foreground flex aspect-square w-full items-center justify-center">
+    <div className="flex aspect-square w-full items-center justify-center bg-muted text-muted-foreground">
       <ImagePlus aria-hidden="true" />
     </div>
   );
@@ -141,7 +141,7 @@ export function ListingCard({
           {listing.negotiable && <Badge variant="secondary">Negotiable</Badge>}
         </div>
         {/* (5) time-ago */}
-        <p className="text-muted-foreground text-sm">
+        <p className="text-sm text-muted-foreground">
           {timeAgo(listing.createdAt)}
         </p>
       </CardContent>
@@ -150,7 +150,7 @@ export function ListingCard({
   const link = (
     <Link
       to={`/listings/${listing.slug}`}
-      className="focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-3"
+      className="block h-full rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       {body}
     </Link>
@@ -165,7 +165,7 @@ export function ListingCard({
         type="button"
         variant="ghost"
         size="icon"
-        className="bg-background/80 absolute top-2 right-2 rounded-full backdrop-blur-sm"
+        className="absolute top-2 right-2 rounded-full bg-background/80 backdrop-blur-sm"
         aria-pressed={saved}
         aria-label={
           saved ? `Remove ${listing.title} from saved` : `Save ${listing.title}`

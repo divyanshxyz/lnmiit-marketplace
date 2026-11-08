@@ -56,7 +56,7 @@ type OfferMessage = Extract<Message, { kind: "OFFER" }>;
 export function OfferStateChip({ status }: { status: OfferStatus }) {
   if (status === "ACCEPTED") {
     return (
-      <Badge className="bg-foreground text-background border-transparent">
+      <Badge className="border-transparent bg-foreground text-background">
         {OFFER_STATE_LABELS[status]}
       </Badge>
     );
@@ -105,8 +105,8 @@ export function OfferCard({
     pendingAction?.offerId === offer.id && pendingAction.action === "decline";
 
   return (
-    <div className="bg-card ring-border max-w-[75%] rounded-xl px-3 py-2 ring-1">
-      <p className="text-muted-foreground text-sm">
+    <div className="max-w-[75%] rounded-xl bg-card px-3 py-2 ring-1 ring-border">
+      <p className="text-sm text-muted-foreground">
         {mine ? "You offered" : `${counterpartName} offered`}
       </p>
       <p className="font-heading text-xl leading-[1.2] font-semibold">
@@ -153,7 +153,7 @@ export function OfferCard({
       ) : pending && mine ? (
         // The author of a pending offer: structured closure, no actions —
         // D-07 lets the author supersede by sending a new offer instead.
-        <p className="text-muted-foreground mt-2 text-sm">
+        <p className="mt-2 text-sm text-muted-foreground">
           Waiting for {counterpartName}&apos;s response
         </p>
       ) : null}

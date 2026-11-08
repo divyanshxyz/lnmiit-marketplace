@@ -131,7 +131,7 @@ function fullTimestamp(iso: string): string {
 function StatusBadge({ status }: { status: ListingStatus }) {
   if (status === "SOLD") {
     return (
-      <Badge className="bg-foreground text-background border-transparent">
+      <Badge className="border-transparent bg-foreground text-background">
         {STATUS_LABELS[status]}
       </Badge>
     );
@@ -183,7 +183,7 @@ function RoomHeader({
   const counterpartName = room?.counterpart.displayName ?? "Student";
 
   return (
-    <header className="border-border flex items-center gap-3 border-b px-4 py-3">
+    <header className="flex items-center gap-3 border-b border-border px-4 py-3">
       <Button
         variant="ghost"
         size="icon"
@@ -250,7 +250,7 @@ function RoomHeader({
               />
             ) : (
               // Defensive missing-cover render — the strip degrades, never breaks.
-              <div className="bg-muted text-muted-foreground flex size-12 flex-none items-center justify-center rounded-md">
+              <div className="flex size-12 flex-none items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <ImagePlus aria-hidden="true" />
               </div>
             )}
@@ -279,7 +279,7 @@ function RoomHeader({
             >
               {counterpartName}
             </p>
-            <span className="text-muted-foreground flex items-center gap-1.5 text-sm">
+            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <span
                 aria-hidden="true"
                 className={`size-2 rounded-full ${
@@ -305,7 +305,7 @@ function ConnectionBanner() {
   return (
     <div
       role="status"
-      className="text-muted-foreground border-border bg-background/95 border-b px-4 py-2 text-sm"
+      className="border-b border-border bg-background/95 px-4 py-2 text-sm text-muted-foreground"
     >
       {BANNER_COPY}
     </div>
@@ -471,7 +471,7 @@ function Bubble({
           <div className={bubbleClass}>{entry.body}</div>
         )}
         {failed && (
-          <span className="text-destructive text-sm">{NOT_SENT_COPY}</span>
+          <span className="text-sm text-destructive">{NOT_SENT_COPY}</span>
         )}
       </div>
     );
@@ -498,7 +498,7 @@ function Bubble({
       className={`max-w-[75%] rounded-xl px-3 py-2 text-base whitespace-pre-wrap ${
         mine
           ? "bg-secondary text-secondary-foreground"
-          : "bg-card ring-border text-foreground ring-1"
+          : "bg-card text-foreground ring-1 ring-border"
       }`}
     >
       {message.body}
@@ -525,7 +525,7 @@ function MessageGroupView({
 }) {
   if (group.systemBody !== null) {
     return (
-      <p className="text-muted-foreground my-2 text-center text-sm">
+      <p className="my-2 text-center text-sm text-muted-foreground">
         {group.systemBody}
       </p>
     );
@@ -543,7 +543,7 @@ function MessageGroupView({
       {!mine && (
         <div
           aria-hidden="true"
-          className="bg-secondary text-secondary-foreground flex size-8 flex-none items-center justify-center rounded-full text-sm font-semibold"
+          className="flex size-8 flex-none items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
         >
           {initialsOf(counterpartName)}
         </div>
@@ -560,7 +560,7 @@ function MessageGroupView({
       ))}
       {lastServer && (
         <span
-          className="text-muted-foreground text-sm"
+          className="text-sm text-muted-foreground"
           title={fullTimestamp(lastServer.createdAt)}
         >
           {timeAgoLabel(lastServer.createdAt)}
@@ -657,7 +657,7 @@ function MessageList({
           // E5 empty: a fresh room is usable the moment it exists (D-04) —
           // the documented line above the composer; the offer affordance
           // (05-07) stays available.
-          <p className="text-muted-foreground my-2 text-center text-sm">
+          <p className="my-2 text-center text-sm text-muted-foreground">
             {EMPTY_ROOM_COPY}
           </p>
         ) : (
@@ -718,7 +718,7 @@ function Composer({
 }) {
   const [input, setInput] = useState("");
   return (
-    <div className="border-border border-t px-4 py-3">
+    <div className="border-t border-border px-4 py-3">
       {alert && (
         <Alert variant="destructive" className="mb-2">
           <AlertDescription>{alert}</AlertDescription>

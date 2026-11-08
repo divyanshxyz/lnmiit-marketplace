@@ -122,7 +122,7 @@ export function ProfileScreen() {
 
   if (editing) {
     return (
-      <main className="bg-background text-foreground flex min-h-screen items-center justify-center p-6">
+      <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
         <Card className="max-w-sm p-6">
           <CardHeader>
             <CardTitle className="font-heading text-2xl font-semibold">
@@ -165,7 +165,7 @@ export function ProfileScreen() {
   }
 
   return (
-    <main className="bg-background text-foreground flex min-h-screen items-center justify-center p-6">
+    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <Card className="max-w-sm p-6">
         <CardHeader>
           <CardTitle className="font-heading text-2xl font-semibold">
@@ -181,7 +181,7 @@ export function ProfileScreen() {
           <div className="flex items-center gap-4">
             <div
               aria-hidden
-              className="bg-primary/10 text-primary flex size-12 items-center justify-center rounded-full text-sm font-semibold"
+              className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
             >
               {initialsOf(user.displayName ?? user.email)}
             </div>
@@ -220,17 +220,17 @@ export function ProfileScreen() {
       <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 bg-black/50" />
-          <Dialog.Popup className="bg-card text-card-foreground ring-foreground/10 fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-6 ring-1">
+          <Dialog.Popup className="fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-card-foreground ring-1 ring-foreground/10">
             <Dialog.Title className="font-heading text-xl font-semibold">
               {CONFIRM_TITLE}
             </Dialog.Title>
-            <Dialog.Description className="text-muted-foreground text-sm">
+            <Dialog.Description className="text-sm text-muted-foreground">
               {CONFIRM_BODY}
             </Dialog.Description>
             <div className="flex justify-end gap-2">
               <Dialog.Close
                 render={<Button variant="outline" />}
-                className="border-border bg-background hover:bg-muted inline-flex h-8 items-center justify-center rounded-lg border px-2.5 text-sm font-medium"
+                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
               >
                 Stay signed in
               </Dialog.Close>

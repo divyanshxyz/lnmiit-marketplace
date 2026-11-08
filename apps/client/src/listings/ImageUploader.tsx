@@ -148,7 +148,7 @@ export function ImageUploader({
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={disabled}
-          className="border-border text-muted-foreground hover:bg-muted/50 focus-visible:ring-ring/50 flex h-20 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed p-0 text-xs outline-none focus-visible:ring-3 disabled:opacity-50"
+          className="flex h-20 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-border p-0 text-xs text-muted-foreground outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
         >
           <ImagePlus aria-hidden="true" />
           <span className="font-medium">Add photos</span>
@@ -180,7 +180,7 @@ export function ImageUploader({
                   onClick={() => void runPipeline(item)}
                   disabled={disabled}
                   aria-label={`Retry photo ${position}`}
-                  className="ring-destructive block h-20 w-20 cursor-pointer overflow-hidden rounded-lg ring-2 outline-none disabled:cursor-default"
+                  className="block h-20 w-20 cursor-pointer overflow-hidden rounded-lg ring-2 ring-destructive outline-none disabled:cursor-default"
                 >
                   {src ? (
                     <img
@@ -189,7 +189,7 @@ export function ImageUploader({
                       className="h-20 w-20 object-cover opacity-50"
                     />
                   ) : (
-                    <span className="bg-muted flex h-20 w-20 items-center justify-center">
+                    <span className="flex h-20 w-20 items-center justify-center bg-muted">
                       <ImagePlus aria-hidden="true" />
                     </span>
                   )}
@@ -208,7 +208,7 @@ export function ImageUploader({
                       className="h-20 w-20 object-cover"
                     />
                   ) : (
-                    <div className="bg-muted h-20 w-20" />
+                    <div className="h-20 w-20 bg-muted" />
                   )}
                 </div>
               )}
@@ -224,7 +224,7 @@ export function ImageUploader({
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={Math.round(item.progress * 100)}
-                    className="bg-primary absolute bottom-0 left-0 h-1 transition-[width]"
+                    className="absolute bottom-0 left-0 h-1 bg-primary transition-[width]"
                     style={{ width: `${Math.round(item.progress * 100)}%` }}
                   />
                 </>
@@ -249,14 +249,14 @@ export function ImageUploader({
           );
         })}
       </div>
-      <p className="text-muted-foreground text-sm">
+      <p className="text-sm text-muted-foreground">
         {images.length} of {FILE_CONSTANTS.maxImages}
       </p>
       {rejectNotice && (
-        <p className="text-muted-foreground text-sm">{REJECT_COPY}</p>
+        <p className="text-sm text-muted-foreground">{REJECT_COPY}</p>
       )}
       {images.some((it) => it.status === "failed") && (
-        <p className="text-destructive text-sm">{FAILURE_COPY}</p>
+        <p className="text-sm text-destructive">{FAILURE_COPY}</p>
       )}
     </div>
   );

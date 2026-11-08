@@ -314,7 +314,7 @@ export function FeedPage() {
         <div className="flex [scrollbar-width:none] flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
           <div className="relative min-w-48 shrink-0">
             <Search
-              className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
             <Input
@@ -386,12 +386,12 @@ export function FeedPage() {
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Positioner align="start" sideOffset={8}>
-                <Popover.Popup className="bg-card text-card-foreground ring-foreground/10 flex w-64 flex-col gap-3 rounded-xl p-4 ring-1">
+                <Popover.Popup className="flex w-64 flex-col gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
                   <div className="flex flex-col gap-1">
                     <Label htmlFor="price-min">Min</Label>
                     <div className="relative">
                       <span
-                        className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm"
+                        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
                         aria-hidden="true"
                       >
                         ₹
@@ -411,7 +411,7 @@ export function FeedPage() {
                     <Label htmlFor="price-max">Max</Label>
                     <div className="relative">
                       <span
-                        className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm"
+                        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
                         aria-hidden="true"
                       >
                         ₹
@@ -459,7 +459,7 @@ export function FeedPage() {
 
         {/* (2) My-hostel explainer (DISC-05). */}
         {showExplainer && (
-          <p className="text-muted-foreground text-sm">
+          <p className="text-sm text-muted-foreground">
             Listings from your hostel ({user.hostel}) appear first.
           </p>
         )}
@@ -476,7 +476,7 @@ export function FeedPage() {
               Results for “{rawQ}”
             </h2>
             {items.length > 0 && (
-              <p className="text-muted-foreground text-sm">
+              <p className="text-sm text-muted-foreground">
                 {items.length} {items.length === 1 ? "listing" : "listings"}
               </p>
             )}
@@ -531,7 +531,7 @@ export function FeedPage() {
               <h2 className="font-heading text-xl font-semibold">
                 Nothing matches your filters
               </h2>
-              <p className="text-muted-foreground text-sm">
+              <p className="text-sm text-muted-foreground">
                 {EMPTY_RESULTS_BODY}
               </p>
               <Button type="button" variant="outline" onClick={clearAllFilters}>
@@ -543,7 +543,7 @@ export function FeedPage() {
               <h2 className="font-heading text-xl font-semibold">
                 No listings yet
               </h2>
-              <p className="text-muted-foreground max-w-sm text-sm">
+              <p className="max-w-sm text-sm text-muted-foreground">
                 {EMPTY_CAMPUS_BODY}
               </p>
               {status === "authenticated" ? (
@@ -591,7 +591,7 @@ export function FeedPage() {
                 </Button>
               </div>
             ) : (
-              <p className="text-muted-foreground text-center text-sm">
+              <p className="text-center text-sm text-muted-foreground">
                 You&apos;ve reached the end
               </p>
             )}

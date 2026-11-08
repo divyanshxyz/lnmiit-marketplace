@@ -112,7 +112,7 @@ export function FavoritesPage() {
             <h2 className="font-heading text-xl font-semibold">
               {EMPTY_HEADING}
             </h2>
-            <p className="text-muted-foreground max-w-sm text-sm">
+            <p className="max-w-sm text-sm text-muted-foreground">
               {EMPTY_BODY}
             </p>
             <Button

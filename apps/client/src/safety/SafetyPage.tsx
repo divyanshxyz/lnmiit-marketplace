@@ -58,14 +58,14 @@ export function SafetyPage() {
     <main className="mx-auto w-full max-w-lg px-4 py-6">
       <div className="flex flex-col gap-6">
         <h1 className="font-heading text-xl font-semibold">Safety</h1>
-        <p className="text-muted-foreground text-sm">{SAFETY_INTRO_COPY}</p>
+        <p className="text-sm text-muted-foreground">{SAFETY_INTRO_COPY}</p>
         <div className="flex flex-col gap-4">
           {SAFETY_TIPS.map(({ Icon, label, body }) => (
             <Card key={label}>
               <CardContent className="flex flex-col gap-2">
                 <Icon
                   aria-hidden="true"
-                  className="text-muted-foreground size-5"
+                  className="size-5 text-muted-foreground"
                 />
                 <p className="text-sm font-semibold">{label}</p>
                 <p className="text-base">{body}</p>
@@ -73,7 +73,7 @@ export function SafetyPage() {
             </Card>
           ))}
         </div>
-        <p className="text-muted-foreground text-sm">{SAFETY_CLOSING_COPY}</p>
+        <p className="text-sm text-muted-foreground">{SAFETY_CLOSING_COPY}</p>
       </div>
     </main>
   );

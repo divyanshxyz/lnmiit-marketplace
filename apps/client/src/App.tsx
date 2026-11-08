@@ -106,9 +106,9 @@ function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="bg-background text-foreground min-h-screen">
-      <header className="bg-card border-border flex h-14 items-center justify-between border-b px-4">
-        <span className="font-heading min-w-0 truncate font-semibold">
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="flex h-14 items-center justify-between border-b border-border bg-card px-4">
+        <span className="min-w-0 truncate font-heading font-semibold">
           LNMIIT Marketplace
         </span>
         <div className="flex items-center gap-2 sm:gap-3">
@@ -222,7 +222,7 @@ function AppShell({ children }: { children: ReactNode }) {
                 aria-label={`Edit profile: ${user?.displayName ?? user?.email}`}
               >
                 <span
-                  className="text-muted-foreground max-w-40 truncate text-sm"
+                  className="max-w-40 truncate text-sm text-muted-foreground"
                   title={user?.displayName ?? user?.email ?? ""}
                 >
                   {user?.displayName ?? user?.email}

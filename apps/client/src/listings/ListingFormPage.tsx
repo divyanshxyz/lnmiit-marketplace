@@ -481,7 +481,7 @@ function ListingForm({
             <FieldLabel htmlFor="price">Price</FieldLabel>
             <div className="relative">
               <span
-                className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm"
+                className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
                 aria-hidden="true"
               >
                 ₹
@@ -616,17 +616,17 @@ function ListingForm({
       <Dialog.Root open={discardOpen} onOpenChange={setDiscardOpen}>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 bg-black/50" />
-          <Dialog.Popup className="bg-card text-card-foreground ring-foreground/10 fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-6 ring-1">
+          <Dialog.Popup className="fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-card-foreground ring-1 ring-foreground/10">
             <Dialog.Title className="font-heading text-xl font-semibold">
               {DISCARD_TITLE}
             </Dialog.Title>
-            <Dialog.Description className="text-muted-foreground text-sm">
+            <Dialog.Description className="text-sm text-muted-foreground">
               {DISCARD_BODY}
             </Dialog.Description>
             <div className="flex justify-end gap-2">
               <Dialog.Close
                 render={<Button variant="outline" />}
-                className="border-border bg-background hover:bg-muted inline-flex h-8 items-center justify-center rounded-lg border px-2.5 text-sm font-medium"
+                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
               >
                 Keep editing
               </Dialog.Close>

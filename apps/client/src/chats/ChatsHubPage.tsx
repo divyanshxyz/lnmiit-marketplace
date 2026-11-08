@@ -62,7 +62,7 @@ function previewText(lastEvent: LastEvent): string {
 function StatusBadge({ status }: { status: ListingStatus }) {
   if (status === "SOLD") {
     return (
-      <Badge className="bg-foreground text-background border-transparent">
+      <Badge className="border-transparent bg-foreground text-background">
         {STATUS_LABELS[status]}
       </Badge>
     );
@@ -114,7 +114,7 @@ function HubRow({ room }: { room: ChatRoomSummary }) {
         />
       ) : (
         // Defensive missing-cover render — the row degrades, never breaks.
-        <div className="bg-muted text-muted-foreground flex size-12 flex-none items-center justify-center rounded-md">
+        <div className="flex size-12 flex-none items-center justify-center rounded-md bg-muted text-muted-foreground">
           <ImagePlus aria-hidden="true" />
         </div>
       )}
@@ -123,11 +123,11 @@ function HubRow({ room }: { room: ChatRoomSummary }) {
           <p className="truncate text-sm font-semibold" title={name}>
             {name}
           </p>
-          <span className="text-muted-foreground flex-none text-sm">
+          <span className="flex-none text-sm text-muted-foreground">
             {timeAgo(room.lastActivityAt)}
           </span>
         </div>
-        <p className="text-muted-foreground truncate text-sm" title={preview}>
+        <p className="truncate text-sm text-muted-foreground" title={preview}>
           {preview}
         </p>
       </div>
@@ -147,7 +147,7 @@ export function ChatsHubPage() {
         <h1 className="font-heading text-xl font-semibold">Chats</h1>
 
         {rooms.isPending ? (
-          <div className="divide-border divide-y">
+          <div className="divide-y divide-border">
             {Array.from({ length: 5 }, (_, index) => (
               <SkeletonRow key={index} />
             ))}
@@ -180,7 +180,7 @@ export function ChatsHubPage() {
             <h2 className="font-heading text-xl font-semibold">
               {EMPTY_HEADING}
             </h2>
-            <p className="text-muted-foreground max-w-sm text-sm">
+            <p className="max-w-sm text-sm text-muted-foreground">
               {EMPTY_BODY}
             </p>
             <Button
@@ -192,7 +192,7 @@ export function ChatsHubPage() {
             </Button>
           </div>
         ) : (
-          <div className="divide-border divide-y">
+          <div className="divide-y divide-border">
             {items.map((room) => (
               <HubRow key={room.id} room={room} />
             ))}

@@ -75,7 +75,7 @@ function AmountForm({
       <Field data-invalid={validation ? true : undefined}>
         <FieldLabel htmlFor="offer-amount">Your offer</FieldLabel>
         <div className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="text-muted-foreground text-sm">
+          <span aria-hidden="true" className="text-sm text-muted-foreground">
             ₹
           </span>
           <Input
@@ -137,7 +137,7 @@ export function OfferAmountDialog({
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/50" />
-        <Dialog.Popup className="bg-card text-card-foreground ring-foreground/10 fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-6 ring-1">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-card-foreground ring-1 ring-foreground/10">
           {/* Mount-per-open: the form's amount/validation state is fresh every
               time the dialog opens (E8 empty rule), deterministic regardless
               of Base UI's keepMounted default. */}

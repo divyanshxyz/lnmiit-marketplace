@@ -42,11 +42,11 @@ export function TakeDownConfirmDialog({
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/50" />
-        <Dialog.Popup className="bg-card text-card-foreground ring-foreground/10 fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-6 ring-1">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-card-foreground ring-1 ring-foreground/10">
           <Dialog.Title className="font-heading text-xl font-semibold">
             Take down this listing?
           </Dialog.Title>
-          <Dialog.Description className="text-muted-foreground text-sm break-words">
+          <Dialog.Description className="text-sm break-words text-muted-foreground">
             &ldquo;{listingTitle}&rdquo; will be removed from the marketplace.
             The seller will be notified by email and their open chats will see a
             moderator note. This can&apos;t be undone.
@@ -98,11 +98,11 @@ export function BanConfirmDialog({
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/50" />
-        <Dialog.Popup className="bg-card text-card-foreground ring-foreground/10 fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-6 ring-1">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-card-foreground ring-1 ring-foreground/10">
           <Dialog.Title className="font-heading text-xl font-semibold">
             Ban {userName}?
           </Dialog.Title>
-          <Dialog.Description className="text-muted-foreground text-sm break-words">
+          <Dialog.Description className="text-sm break-words text-muted-foreground">
             {userName} will be signed out everywhere immediately and won&apos;t
             be able to sign in again. Their listings stay live — take down any
             that break the rules separately. This can&apos;t be undone.

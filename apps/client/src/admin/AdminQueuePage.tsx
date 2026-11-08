@@ -232,7 +232,7 @@ export function AdminQueuePage() {
 
         {queue.isPending ? (
           // First load: row-shaped skeletons in real list positions.
-          <div className="divide-border divide-y">
+          <div className="divide-y divide-border">
             {[0, 1, 2, 3, 4].map((index) => (
               <RowSkeleton
                 key={index}
@@ -246,12 +246,12 @@ export function AdminQueuePage() {
             <h2 className="font-heading text-xl font-semibold">
               {EMPTY_HEADING}
             </h2>
-            <p className="text-muted-foreground mx-auto max-w-sm text-sm">
+            <p className="mx-auto max-w-sm text-sm text-muted-foreground">
               {EMPTY_BODY}
             </p>
           </div>
         ) : (
-          <div className="divide-border divide-y">
+          <div className="divide-y divide-border">
             {rows.map((row) => {
               // Per-row pending scope: THIS row's actions all disable while
               // its mutation is in flight; other rows stay interactive (E6).
@@ -276,7 +276,7 @@ export function AdminQueuePage() {
                           className="size-12 flex-none rounded-md object-cover"
                         />
                       ) : (
-                        <div className="bg-muted text-muted-foreground flex size-12 flex-none items-center justify-center rounded-md">
+                        <div className="flex size-12 flex-none items-center justify-center rounded-md bg-muted text-muted-foreground">
                           <ImagePlus aria-hidden="true" />
                         </div>
                       )}
@@ -299,7 +299,7 @@ export function AdminQueuePage() {
                             {row.listing.title}
                           </span>
                         )}
-                        <span className="text-muted-foreground text-sm">
+                        <span className="text-sm text-muted-foreground">
                           {formatPrice(row.listing.price)}
                         </span>
                       </div>
@@ -307,7 +307,7 @@ export function AdminQueuePage() {
                   ) : row.user ? (
                     <div className="flex items-center gap-3">
                       <div
-                        className="bg-secondary text-secondary-foreground flex size-8 flex-none items-center justify-center rounded-full text-sm font-semibold"
+                        className="flex size-8 flex-none items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
                         aria-hidden="true"
                       >
                         {initialsOf(row.user.displayName ?? "Student")}
@@ -330,7 +330,7 @@ export function AdminQueuePage() {
                     {row.detail && (
                       <p className="text-sm break-words">{row.detail}</p>
                     )}
-                    <p className="text-muted-foreground text-sm">
+                    <p className="text-sm text-muted-foreground">
                       Reported by {reporterName} · {timeAgo(row.createdAt)}
                     </p>
                   </div>
@@ -366,7 +366,7 @@ export function AdminQueuePage() {
                           // (listing null on the wire) — the SAME muted degrade
                           // line; the row degrades, never breaks; Dismiss stays
                           // below.
-                          <span className="text-muted-foreground self-center text-sm">
+                          <span className="self-center text-sm text-muted-foreground">
                             {GONE_LISTING_COPY}
                           </span>
                         )
@@ -438,7 +438,7 @@ export function AdminQueuePage() {
                         >
                           {MODERATION_ACTION_LABELS[row.resolution.action]}
                         </Badge>
-                        <span className="text-muted-foreground text-sm">
+                        <span className="text-sm text-muted-foreground">
                           by {row.resolution.adminName ?? "Student"} ·{" "}
                           {timeAgo(row.resolution.createdAt)}
                         </span>
