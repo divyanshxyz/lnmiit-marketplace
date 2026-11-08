@@ -4,18 +4,26 @@
 @import "@fontsource-variable/geist";
 
 /*
- * LNMIIT Marketplace — formalized token set (Phase 2 UI-SPEC, dark-first).
+ * LNMIIT Marketplace — token architecture (Phase 9 UI-SPEC, light/dark).
  *
- * The project theme is the Phase 1 baseline formalized: slate-950 dominant
- * surface, slate-900 cards/panels, slate-800 borders, slate-400 muted text,
- * emerald-400 as the single success/CTA accent, red-400 destructive.
- * Every value below is the exact Tailwind v4 oklch for the named slate/
- * emerald/red step, so raw utilities (bg-slate-950, text-emerald-400) and
- * semantic tokens (bg-background, text-primary) render identically.
+ * The project direction is the campus noticeboard: warm stone-tinted paper
+ * greys (hue ≈ 60–82) with stamp-ink orange as the single accent. :root
+ * carries the LIGHT palette (final from Phase 9 unit 2); .dark carries the
+ * dark palette (still the Phase 1 slate set until unit 6's direction re-skin
+ * lands the night-board values, which also tightens the corner radius step
+ * in both blocks). Every value is the exact Tailwind v4 oklch
+ * for its named step, so semantic tokens and raw steps never disagree — and
+ * after the Phase 9 hygiene gate, raw palette utilities are contraband in
+ * components anyway (only semantic tokens ride the screens).
  *
- * Dark-only in v1: :root carries the dark palette and .dark mirrors it, so
- * adding class="dark" later is a visual no-op and a light theme stays
- * possible without retooling components.
+ * Raw-utility allowlist (mirrors the tokenHygiene.test.ts const and the
+ * Phase 9 UI-SPEC §Token Architecture): exactly 8 "bg-black/50" scrim
+ * occurrences across 7 files are the ONLY raw-palette exceptions —
+ * auth/ProfileScreen.tsx (1), admin/ModerationDialogs.tsx (2),
+ * listings/ListingFormPage.tsx (1), chats/OfferAmountDialog.tsx (1),
+ * chats/AcceptConfirmDialog.tsx (1), listings/ConfirmDeleteDialog.tsx (1),
+ * reports/ReportDialog.tsx (1). A scrim is intentionally theme-independent.
+ * Nothing else.
  */
 
 @custom-variant dark (&:is(.dark *));
@@ -63,45 +71,55 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* LIGHT — the campus-noticeboard palette (Phase 9 UI-SPEC, final values). */
 :root {
-  --background: oklch(0.129 0.042 264.695); /* slate-950 #020617 */
-  --foreground: oklch(0.968 0.007 247.896); /* slate-100 #f1f5f9 */
-  --card: oklch(0.208 0.042 265.755); /* slate-900 #0f172a */
-  --card-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --popover: oklch(0.208 0.042 265.755); /* slate-900 */
-  --popover-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --primary: oklch(0.765 0.177 163.223); /* emerald-400 #34d399 */
-  --primary-foreground: oklch(0.262 0.051 172.552); /* emerald-950 #022c22 */
-  --secondary: oklch(0.279 0.041 260.031); /* slate-800 #1e293b */
-  --secondary-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --muted: oklch(0.279 0.041 260.031); /* slate-800 */
-  --muted-foreground: oklch(0.704 0.04 256.788); /* slate-400 #94a3b8 */
-  --accent: oklch(
-    0.279 0.041 260.031
-  ); /* slate-800 — hover surfaces only, NOT the brand accent */
-  --accent-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --destructive: oklch(0.704 0.191 22.216); /* red-400 #f87171 */
-  --border: oklch(0.279 0.041 260.031); /* slate-800 #1e293b */
-  --input: oklch(0.372 0.044 257.287); /* slate-700 #334155 */
-  --ring: oklch(0.765 0.177 163.223); /* emerald-400 */
-  --chart-1: oklch(0.765 0.177 163.223); /* emerald-400 */
-  --chart-2: oklch(0.869 0.022 252.894); /* slate-300 */
-  --chart-3: oklch(0.704 0.04 256.788); /* slate-400 */
-  --chart-4: oklch(0.554 0.046 257.417); /* slate-500 */
-  --chart-5: oklch(0.446 0.043 257.281); /* slate-600 */
+  color-scheme: light;
+  --background: oklch(0.955 0.006 82); /* warm board grey */
+  --foreground: oklch(0.24 0.009 62); /* warm ink */
+  --card: oklch(0.99 0.003 90); /* paper white */
+  --card-foreground: oklch(0.24 0.009 62); /* warm ink */
+  --popover: oklch(0.995 0.002 90); /* card +0.005 L */
+  --popover-foreground: oklch(0.24 0.009 62); /* warm ink */
+  --primary: oklch(0.553 0.195 38.402); /* orange-700 — stamp ink */
+  --primary-foreground: oklch(0.985 0.002 90); /* paper white */
+  --secondary: oklch(0.93 0.006 82); /* kraft chip */
+  --secondary-foreground: oklch(0.24 0.009 62); /* warm ink */
+  --muted: oklch(0.93 0.006 82); /* kraft chip */
+  --muted-foreground: oklch(0.48 0.012 70); /* warm grey ink */
+  --accent: oklch(0.895 0.009 80); /* hover surface, NOT the brand accent */
+  --accent-foreground: oklch(0.24 0.009 62); /* warm ink */
+  --destructive: oklch(0.577 0.245 27.325); /* red-600 */
+  --border: oklch(0.885 0.008 80); /* quiet hairline */
+  --input: oklch(0.655 0.012 75); /* outline — most card-distinct, >= 3:1 */
+  --ring: oklch(0.553 0.195 38.402); /* = primary */
+  --chart-1: oklch(0.553 0.195 38.402); /* orange-700 */
+  --chart-2: oklch(0.553 0.013 58.071); /* stone-500 */
+  --chart-3: oklch(0.709 0.01 56.259); /* stone-400 */
+  --chart-4: oklch(0.869 0.005 56.366); /* stone-300 */
+  --chart-5: oklch(0.444 0.011 73.639); /* stone-600 */
   --radius: 0.625rem;
-  --sidebar: oklch(0.208 0.042 265.755); /* slate-900 */
-  --sidebar-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --sidebar-primary: oklch(0.765 0.177 163.223); /* emerald-400 */
-  --sidebar-primary-foreground: oklch(0.262 0.051 172.552); /* emerald-950 */
-  --sidebar-accent: oklch(0.279 0.041 260.031); /* slate-800 */
-  --sidebar-accent-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --sidebar-border: oklch(0.279 0.041 260.031); /* slate-800 */
-  --sidebar-ring: oklch(0.765 0.177 163.223); /* emerald-400 */
+  --success: oklch(0.527 0.154 150.069); /* green-700 — AVAILABLE ink */
+  --success-foreground: oklch(0.985 0.002 90); /* paper white */
+  --warning: oklch(0.5 0.13 60); /* darkened marigold ink */
+  --warning-foreground: oklch(0.985 0.002 90); /* paper white */
+  --sidebar: oklch(0.99 0.003 90); /* mirrors card */
+  --sidebar-foreground: oklch(0.24 0.009 62); /* mirrors foreground */
+  --sidebar-primary: oklch(0.553 0.195 38.402); /* mirrors primary */
+  --sidebar-primary-foreground: oklch(
+    0.985 0.002 90
+  ); /* mirrors primary-foreground */
+  --sidebar-accent: oklch(0.895 0.009 80); /* mirrors accent */
+  --sidebar-accent-foreground: oklch(
+    0.24 0.009 62
+  ); /* mirrors accent-foreground */
+  --sidebar-border: oklch(0.885 0.008 80); /* mirrors border */
+  --sidebar-ring: oklch(0.553 0.195 38.402); /* mirrors ring */
 }
 
-/* Identical to :root — dark-only app in v1; keeps class-based forcing a no-op. */
+/* DARK — the current Phase 1 slate set, verbatim; unit 6 re-skins to the
+   night-board direction (existing dark users see zero palette change here). */
 .dark {
+  color-scheme: dark;
   --background: oklch(0.129 0.042 264.695); /* slate-950 */
   --foreground: oklch(0.968 0.007 247.896); /* slate-100 */
   --card: oklch(0.208 0.042 265.755); /* slate-900 */

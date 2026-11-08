@@ -3,7 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#020617" />
     <title>LNMIIT Marketplace</title>
+    <script>
+      // Pre-paint theme (Phase 9 unit 2): dark on absent. Only the EXACT stored
+      // string "light" suppresses dark — whitelist check, never interpolate
+      // stored values into classList.
+      (function () {
+        try {
+          if (localStorage.getItem("theme") === "light") return;
+        } catch (e) {
+          /* storage unavailable — dark default */
+        }
+        document.documentElement.classList.add("dark");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
