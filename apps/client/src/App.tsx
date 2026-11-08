@@ -335,27 +335,29 @@ function HealthCard() {
   }, []);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
-      <div className="w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900 p-6 shadow-lg">
-        <h1 className="mb-4 text-xl font-semibold">LNMIIT Marketplace</h1>
-        {loading && <p className="text-sm text-slate-400">loading…</p>}
+    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-lg">
+        <h1 className="mb-4 font-heading text-xl font-semibold">
+          LNMIIT Marketplace
+        </h1>
+        {loading && <p className="text-sm text-muted-foreground">loading…</p>}
         {error && (
-          <p className="text-sm text-red-400">
+          <p className="text-sm text-destructive">
             error: {error.code} — {error.message}
           </p>
         )}
         {health && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-slate-400">service</dt>
+            <dt className="text-muted-foreground">service</dt>
             <dd>{health.service}</dd>
-            <dt className="text-slate-400">nodeEnv</dt>
+            <dt className="text-muted-foreground">nodeEnv</dt>
             <dd>{health.nodeEnv}</dd>
-            <dt className="text-slate-400">port</dt>
+            <dt className="text-muted-foreground">port</dt>
             <dd>{health.port}</dd>
-            <dt className="text-slate-400">db</dt>
+            <dt className="text-muted-foreground">db</dt>
             <dd
               className={
-                health.dbConnected ? "text-emerald-400" : "text-red-400"
+                health.dbConnected ? "text-success" : "text-destructive"
               }
             >
               {health.dbConnected ? "connected" : "unreachable"}
