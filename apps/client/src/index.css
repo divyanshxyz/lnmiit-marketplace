@@ -179,6 +179,13 @@
   html {
     @apply font-sans;
   }
+  /* One stroke language (UI-14, Phase 9 unit 5): CSS rules beat lucide's
+     stroke-width="2" presentation attribute (author-origin, specificity 0),
+     so this one rule governs every icon tree-wide. The per-icon escape hatch
+     is the stroke-2 utility (utilities layer > base layer). */
+  .lucide {
+    stroke-width: 1.5px;
+  }
   /* Theme-flip guard (THEME-01/THEME-02, Phase 9 unit 3): the swap is instant
      — while the store holds this class (rAF x2 releases it after one painted
      frame) every token-driven transition tree-wide is zeroed, so the flip
