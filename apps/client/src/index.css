@@ -10,10 +10,9 @@
  *
  * The project direction is the campus noticeboard: warm stone-tinted paper
  * greys (hue ≈ 60–82) with stamp-ink orange as the single accent. :root
- * carries the LIGHT palette (final from Phase 9 unit 2); .dark carries the
- * dark palette (still the Phase 1 slate set until unit 6's direction re-skin
- * lands the night-board values, which also tightens the corner radius step
- * in both blocks). Every value is the exact Tailwind v4 oklch
+ * carries the LIGHT palette; .dark carries the night-board dark palette —
+ * both final from Phase 9 unit 6, which also tightened the corner radius
+ * step in both blocks. Every value is the exact Tailwind v4 oklch
  * for its named step, so semantic tokens and raw steps never disagree — and
  * after the Phase 9 hygiene gate, raw palette utilities are contraband in
  * components anyway (only semantic tokens ride the screens).
@@ -52,6 +51,10 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -101,7 +104,7 @@
   --chart-3: oklch(0.709 0.01 56.259); /* stone-400 */
   --chart-4: oklch(0.869 0.005 56.366); /* stone-300 */
   --chart-5: oklch(0.444 0.011 73.639); /* stone-600 */
-  --radius: 0.625rem;
+  --radius: 0.5rem;
   --success: oklch(0.527 0.154 150.069); /* green-700 — AVAILABLE ink */
   --success-foreground: oklch(0.985 0.002 90); /* paper white */
   --warning: oklch(0.5 0.13 60); /* darkened marigold ink */
@@ -120,53 +123,64 @@
   --sidebar-ring: oklch(0.553 0.195 38.402); /* mirrors ring */
 }
 
-/* DARK — the current Phase 1 slate set, verbatim; unit 6 re-skins to the
-   night-board direction (existing dark users see zero palette change here). */
+/* DARK — the night-board direction (Phase 9 UI-SPEC, final values). */
 .dark {
   color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695); /* slate-950 */
-  --foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --card: oklch(0.208 0.042 265.755); /* slate-900 */
-  --card-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --popover: oklch(0.208 0.042 265.755); /* slate-900 */
-  --popover-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --primary: oklch(0.765 0.177 163.223); /* emerald-400 */
-  --primary-foreground: oklch(0.262 0.051 172.552); /* emerald-950 */
-  --secondary: oklch(0.279 0.041 260.031); /* slate-800 */
-  --secondary-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --muted: oklch(0.279 0.041 260.031); /* slate-800 */
-  --muted-foreground: oklch(0.704 0.04 256.788); /* slate-400 */
-  --accent: oklch(0.279 0.041 260.031); /* slate-800 */
-  --accent-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --destructive: oklch(0.704 0.191 22.216); /* red-400 */
-  --border: oklch(0.279 0.041 260.031); /* slate-800 */
-  --input: oklch(0.372 0.044 257.287); /* slate-700 */
-  --ring: oklch(0.765 0.177 163.223); /* emerald-400 */
-  --chart-1: oklch(0.765 0.177 163.223); /* emerald-400 */
-  --chart-2: oklch(0.869 0.022 252.894); /* slate-300 */
-  --chart-3: oklch(0.704 0.04 256.788); /* slate-400 */
-  --chart-4: oklch(0.554 0.046 257.417); /* slate-500 */
-  --chart-5: oklch(0.446 0.043 257.281); /* slate-600 */
-  --sidebar: oklch(0.208 0.042 265.755); /* slate-900 */
-  --sidebar-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --sidebar-primary: oklch(0.765 0.177 163.223); /* emerald-400 */
-  --sidebar-primary-foreground: oklch(0.262 0.051 172.552); /* emerald-950 */
-  --sidebar-accent: oklch(0.279 0.041 260.031); /* slate-800 */
-  --sidebar-accent-foreground: oklch(0.968 0.007 247.896); /* slate-100 */
-  --sidebar-border: oklch(0.279 0.041 260.031); /* slate-800 */
-  --sidebar-ring: oklch(0.765 0.177 163.223); /* emerald-400 */
+  --background: oklch(0.162 0.008 60); /* night board */
+  --foreground: oklch(0.945 0.006 85); /* warm chalk ink */
+  --card: oklch(0.232 0.009 62); /* raised panel */
+  --card-foreground: oklch(0.945 0.006 85); /* warm chalk ink */
+  --popover: oklch(0.245 0.009 62); /* card +0.005 L */
+  --popover-foreground: oklch(0.945 0.006 85); /* warm chalk ink */
+  --primary: oklch(0.705 0.213 47.604); /* orange-500 — lit stamp ink */
+  --primary-foreground: oklch(0.23 0.045 42); /* deep ink */
+  --secondary: oklch(0.27 0.009 62); /* chip */
+  --secondary-foreground: oklch(0.945 0.006 85); /* warm chalk ink */
+  --muted: oklch(0.27 0.009 62); /* chip */
+  --muted-foreground: oklch(0.709 0.01 56.259); /* stone-400 */
+  --accent: oklch(0.32 0.01 62); /* hover surface, NOT the brand accent */
+  --accent-foreground: oklch(0.945 0.006 85); /* warm chalk ink */
+  --destructive: oklch(0.704 0.191 22.216); /* red-400 (kept) */
+  --border: oklch(0.285 0.009 62); /* quiet hairline */
+  --input: oklch(0.525 0.012 62); /* outline — most card-distinct, >= 3:1 */
+  --ring: oklch(0.705 0.213 47.604); /* = primary */
+  --chart-1: oklch(0.705 0.213 47.604); /* orange-500 */
+  --chart-2: oklch(0.869 0.005 56.366); /* stone-300 */
+  --chart-3: oklch(0.709 0.01 56.259); /* stone-400 */
+  --chart-4: oklch(0.553 0.013 58.071); /* stone-500 */
+  --chart-5: oklch(0.444 0.011 73.639); /* stone-600 */
+  --radius: 0.5rem;
+  --success: oklch(0.721 0.184 149.579); /* near green-500 — AVAILABLE ink */
+  --success-foreground: oklch(0.162 0.008 60); /* night board */
+  --warning: oklch(0.828 0.189 84.429); /* amber-400 — RESERVED ink */
+  --warning-foreground: oklch(0.23 0.045 42); /* deep ink */
+  --sidebar: oklch(0.232 0.009 62); /* mirrors card */
+  --sidebar-foreground: oklch(0.945 0.006 85); /* mirrors foreground */
+  --sidebar-primary: oklch(0.705 0.213 47.604); /* mirrors primary */
+  --sidebar-primary-foreground: oklch(
+    0.23 0.045 42
+  ); /* mirrors primary-foreground */
+  --sidebar-accent: oklch(0.32 0.01 62); /* mirrors accent */
+  --sidebar-accent-foreground: oklch(
+    0.945 0.006 85
+  ); /* mirrors accent-foreground */
+  --sidebar-border: oklch(0.285 0.009 62); /* mirrors border */
+  --sidebar-ring: oklch(0.705 0.213 47.604); /* mirrors ring */
 }
 
 /*
- * Verified-badge glow — the campus-trust treatment (Phase 2 UI-SPEC).
- * Applied to the verified Badge (emerald token + BadgeCheck icon) on dark
- * surfaces; static by design (no animation), so no reduced-motion gating.
+ * Verified-badge glow — the campus-trust treatment (Phase 2 UI-SPEC, re-tinted
+ * to the accent in Phase 9 unit 6). Applied to the verified Badge (the stamp
+ * ink + BadgeCheck icon); static by design (no animation), so no
+ * reduced-motion gating. ONE theme-aware declaration: var(--primary) resolves
+ * at element scope per theme, so no per-theme override rule exists — the
+ * repo's single glow convention.
  */
 @utility badge-verified-glow {
   box-shadow:
-    0 0 0 1px oklch(0.765 0.177 163.223 / 0.35),
-    0 0 12px oklch(0.765 0.177 163.223 / 0.4),
-    0 0 28px oklch(0.765 0.177 163.223 / 0.18);
+    0 0 0 1px color-mix(in oklch, var(--primary) 35%, transparent),
+    0 0 12px color-mix(in oklch, var(--primary) 40%, transparent),
+    0 0 28px color-mix(in oklch, var(--primary) 18%, transparent);
 }
 
 @layer base {

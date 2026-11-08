@@ -40,7 +40,8 @@ describe("theme store (THEME-01)", () => {
     const meta = document.head.querySelector<HTMLMetaElement>(
       'meta[name="theme-color"]',
     );
-    expect(meta?.content).toBe("#020617");
+    // Re-pinned at unit 6: the night-board background's verified hex.
+    expect(meta?.content).toBe("#100d0a");
   });
 
   it("setPreference('light') round-trips: class removed, persisted, meta synced to light", () => {

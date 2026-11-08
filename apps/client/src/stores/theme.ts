@@ -18,9 +18,10 @@ const STORAGE_KEY = "theme";
 
 // Fixed literals per theme for the theme-color UA chrome — NEVER interpolated
 // from stored values (ASVS V5: the only content ever written to the meta comes
-// from these constants). Dark matches the CURRENT .dark palette and re-pins at
-// unit 6 when the night-board direction lands (#020617 -> #100d0a).
-const THEME_COLOR = { light: "#f2f0ec", dark: "#020617" } as const;
+// from these constants). Both constants track the live palette: dark is the
+// verified hex of the night-board background oklch(0.162 0.008 60), re-pinned
+// at unit 6; light is the warm board grey.
+const THEME_COLOR = { light: "#f2f0ec", dark: "#100d0a" } as const;
 
 // Whitelist read (Pitfall 4): only the exact literals "light" / "dark" are
 // honored — garbage, tampered, or absent values degrade to "system", so no
