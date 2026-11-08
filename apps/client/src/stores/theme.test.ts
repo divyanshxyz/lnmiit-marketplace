@@ -116,6 +116,47 @@ describe("theme store (THEME-01)", () => {
     expect(addEventListener).toHaveBeenCalledTimes(2);
   });
 
+  it("OS preference change while preference is system: resolved follows the class flip (WR-01)", () => {
+    // Controllable OS preference: the stub reads `matches` live, so flipping
+    // the variable simulates the OS changing light<->dark under a live
+    // listener (scheduled night-shift / docked-in-a-dark-room path).
+    let matches = true;
+    const handlers: Array<() => void> = [];
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((_query: string) => ({
+        matches,
+        addEventListener: vi.fn((_type: string, handler: () => void) => {
+          handlers.push(handler);
+        }),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    useTheme.getState().setPreference("system");
+    // dark system boot adopted via the stub
+    expect(useTheme.getState().resolved).toBe("dark");
+    // The OS flips to light: the registered matchMedia handler fires…
+    matches = false;
+    handlers[0]?.();
+    // …and BOTH surfaces move — the DOM re-skins (applyClass) AND the
+    // store's `resolved` follows, so the toggle icon/aria-label re-derive
+    // correctly and the first click applies the intended theme.
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(useTheme.getState().resolved).toBe("light");
+    // OS flips must not touch the persisted preference label
+    expect(useTheme.getState().preference).toBe("system");
+    const meta = document.head.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    // the meta rides the same flip path (applyClass's fixed-literal sync)
+    expect(meta?.content).toBe("#f2f0ec");
+    // And back: the same listener stays attached and drives both directions.
+    matches = true;
+    handlers[0]?.();
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(useTheme.getState().resolved).toBe("dark");
+  });
+
   it("whitelist: a bogus stored value degrades to system at boot, never a class", async () => {
     localStorage.setItem("theme", "bogus");
     vi.resetModules();

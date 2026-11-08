@@ -84,7 +84,17 @@ function applyClass(dark: boolean): void {
 let media: MediaQueryList | null = null;
 
 function onSystemChange(): void {
-  applyClass(prefersDark());
+  // WR-01: the OS flip must move the STORE too, not just the DOM — the shell
+  // toggle's icon, aria-label, and next-click computation all derive
+  // reactively from `resolved`, so a DOM-only re-skin left the toggle
+  // announcing the wrong action and burning its first click. The state write
+  // stays atomic with the class flip in this one handler (the theme-switching
+  // guard convention rides applyClass); safe at call time — listeners only
+  // exist after module init completes, so the useTheme reference is never
+  // ahead of initialization (no TDZ).
+  const dark = prefersDark();
+  applyClass(dark);
+  useTheme.setState({ resolved: dark ? "dark" : "light" });
 }
 
 function syncMediaListener(p: ThemePreference): void {
