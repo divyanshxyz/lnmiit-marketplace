@@ -175,4 +175,14 @@
   html {
     @apply font-sans;
   }
+  /* Theme-flip guard (THEME-01/THEME-02, Phase 9 unit 3): the swap is instant
+     — while the store holds this class (rAF x2 releases it after one painted
+     frame) every token-driven transition tree-wide is zeroed, so the flip
+     never animates. !important beats the utilities layer. */
+  html.theme-switching,
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition: none !important;
+  }
 }

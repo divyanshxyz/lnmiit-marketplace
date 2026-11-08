@@ -6,16 +6,28 @@
     <meta name="theme-color" content="#020617" />
     <title>LNMIIT Marketplace</title>
     <script>
-      // Pre-paint theme (Phase 9 unit 2): dark on absent. Only the EXACT stored
-      // string "light" suppresses dark — whitelist check, never interpolate
-      // stored values into classList.
+      // Pre-paint theme (Phase 9 unit 3, THEME-01): system on absent. The
+      // whitelist honors ONLY the exact literals — stored values are never
+      // interpolated into classList. This script is first-paint truth; the
+      // theme store adopts the class it applies (never re-derives).
       (function () {
+        var t = null;
         try {
-          if (localStorage.getItem("theme") === "light") return;
+          t = localStorage.getItem("theme");
         } catch (e) {
-          /* storage unavailable — dark default */
+          /* storage unavailable — follow the OS preference below */
         }
-        document.documentElement.classList.add("dark");
+        if (t === "light") return;
+        if (t === "dark") {
+          document.documentElement.classList.add("dark");
+          return;
+        }
+        if (
+          window.matchMedia &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches
+        ) {
+          document.documentElement.classList.add("dark");
+        }
       })();
     </script>
   </head>

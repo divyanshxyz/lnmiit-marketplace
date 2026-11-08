@@ -335,10 +335,16 @@ describe("App", () => {
   // min-w-0 truncate absorber). The fifth button (Chats) adds ~40px below sm on
   // top of 04-06's measured 353.3px — the brand's min-w-0 truncate is the
   // DESIGNATED absorber (it may compress to "LNMIIT…"), and this extension is
-  // the 360px re-proof per D-11: tested up front, not discovered later. jsdom
-  // performs no layout — the class list IS the contract; the 360px pixel truth
-  // is re-measured by /gsd:verify-work resuming UAT test 2 with the debug probe
-  // harness.
+  // the 360px re-proof per D-11: tested up front, not discovered later.
+  // Phase 9 unit 3 supersedes the button count (THEME-01, UI-SPEC unit 3 row):
+  // the icon-only theme toggle joins the cluster far right as its sixth member
+  // (its aria-label appends LAST to the DOM-derived names array — the indexOf
+  // order assertions are unaffected), ~32px more below sm. It is size-8 FIXED
+  // width with no padding lever, so it does NOT join the max-sm:px-2 squeeze
+  // loop below — the brand min-w-0 truncate absorber now covers SIX buttons.
+  // jsdom performs no layout — the class list IS the contract; the 360px pixel
+  // truth is re-measured by /gsd:verify-work resuming UAT test 2 with the
+  // debug probe harness.
   it("member shell collapse contract: identity hidden below sm, Verified hidden below md, sub-sm budget classes present", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
@@ -406,10 +412,17 @@ describe("App", () => {
     }
     // Brand absorber (the D-11 width-budget designated lever): under the
     // five-button squeeze the brand ellipsizes instead of wrapping to two
-    // lines or overflowing — min-w-0 truncate on the brand element.
+    // lines or overflowing — min-w-0 truncate on the brand element. Phase 9:
+    // the absorber's budget now covers the sixth (theme toggle) member too.
     const brand = header.firstElementChild as HTMLElement;
     expect(brand.className).toContain("min-w-0");
     expect(brand.className).toContain("truncate");
+    // Theme toggle presence (THEME-01, Phase 9 unit 3): exactly the two
+    // spec-pinned aria-labels, binary — the toggle renders in both shell
+    // branches (the anonymous-shell test below also exercises its branch).
+    expect(
+      screen.getByRole("button", { name: /Switch to (dark|light) theme/ }),
+    ).toBeTruthy();
     // Chats anatomy (D-11, the Saved/My-listings pattern verbatim): MessageCircle
     // icon, hidden-below-sm label span, and client-side navigation to /chats.
     const chats = screen.getByRole("button", { name: "Chats" });

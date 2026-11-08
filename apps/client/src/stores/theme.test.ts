@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useTheme } from "./theme";
+
+// THEME-01 store unit proof (renderer-free — assertions ride getState() +
+// direct DOM/localStorage reads, never render(); recentlyViewed.test.ts
+// discipline extended for the two extra environment surfaces this store
+// touches: documentElement classList and the matchMedia stub seam). jsdom
+// facts (09-PATTERNS SP-3, probe-verified 2026-11-08): matchMedia is
+// UNDEFINED here — stub via vi.stubGlobal only where a test needs it —
+// while requestAnimationFrame IS available (pretendToBeVisual default), so
+// the store's rAF x2 guard removal works unstubbed.
+
+function storedThemeLabel(): string | null {
+  return localStorage.getItem("theme");
+}
+
+describe("theme store (THEME-01)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.className = "";
+    useTheme.setState({ preference: "system", resolved: "light" });
+  });
+
+  afterEach(() => {
+    // Force-detach any attached system listener BEFORE the matchMedia stub
+    // goes away — the module-level `media` handle survives across tests, and
+    // the store's own guard would return early on an unstubbed environment,
+    // leaking the listener into the next test.
+    useTheme.getState().setPreference("light");
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("setPreference('dark') round-trips: class applied, persisted, resolved + meta synced", () => {
+    useTheme.getState().setPreference("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(storedThemeLabel()).toBe("dark");
+    expect(useTheme.getState().resolved).toBe("dark");
+    expect(useTheme.getState().preference).toBe("dark");
+    const meta = document.head.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    expect(meta?.content).toBe("#020617");
+  });
+
+  it("setPreference('light') round-trips: class removed, persisted, meta synced to light", () => {
+    useTheme.getState().setPreference("dark");
+    useTheme.getState().setPreference("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(storedThemeLabel()).toBe("light");
+    expect(useTheme.getState().resolved).toBe("light");
+    const meta = document.head.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    expect(meta?.content).toBe("#f2f0ec");
+  });
+
+  it("setPreference('system') adopts the stubbed matchMedia result", () => {
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener,
+        removeEventListener,
+      })),
+    );
+    useTheme.getState().setPreference("system");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(useTheme.getState().resolved).toBe("dark");
+    expect(useTheme.getState().preference).toBe("system");
+    // system never persists a label — the OS preference is re-read each boot
+    expect(storedThemeLabel()).toBe("system");
+  });
+
+  it("storage-unavailable degradation: the class still flips, nothing throws", () => {
+    const throwingStorage = {
+      getItem: vi.fn(() => {
+        throw new Error("denied");
+      }),
+      setItem: vi.fn(() => {
+        throw new Error("denied");
+      }),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+    };
+    vi.stubGlobal("localStorage", throwingStorage);
+    expect(() => useTheme.getState().setPreference("dark")).not.toThrow();
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(useTheme.getState().resolved).toBe("dark");
+  });
+
+  it("listener lifecycle: attaches on system, detaches on an explicit preference, never stacks", () => {
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: false,
+        addEventListener,
+        removeEventListener,
+      })),
+    );
+    useTheme.getState().setPreference("system");
+    expect(addEventListener).toHaveBeenCalledTimes(1);
+    // Repeating the same system call must NOT stack a second listener
+    // (idempotency edge: attach-only-while-absent symmetry).
+    useTheme.getState().setPreference("system");
+    expect(addEventListener).toHaveBeenCalledTimes(1);
+    useTheme.getState().setPreference("dark");
+    expect(removeEventListener).toHaveBeenCalledTimes(1);
+    // Back to system: a fresh attach on the (stubbed) media query.
+    useTheme.getState().setPreference("system");
+    expect(addEventListener).toHaveBeenCalledTimes(2);
+  });
+
+  it("whitelist: a bogus stored value degrades to system at boot, never a class", async () => {
+    localStorage.setItem("theme", "bogus");
+    vi.resetModules();
+    const { useTheme: fresh } = await import("./theme");
+    // The whitelist read resolved "system" from the garbage value…
+    expect(fresh.getState().preference).toBe("system");
+    // …and init performed NO DOM writes: classList untouched (the pre-paint
+    // script is first-paint truth — the store never re-derives or re-applies).
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(fresh.getState().resolved).toBe("light");
+  });
+
+  it("init adopts the applied class and recovers only the preference label", async () => {
+    // Simulate the pre-paint script's outcome: class applied, stored label dark.
+    document.documentElement.classList.add("dark");
+    localStorage.setItem("theme", "dark");
+    vi.resetModules();
+    const { useTheme: fresh } = await import("./theme");
+    expect(fresh.getState().resolved).toBe("dark");
+    expect(fresh.getState().preference).toBe("dark");
+    // System-preferring user (no stored key) with the class applied by the
+    // script: resolved adopts the class, preference stays system.
+    localStorage.clear();
+    vi.resetModules();
+    const { useTheme: freshSystem } = await import("./theme");
+    expect(freshSystem.getState().resolved).toBe("dark");
+    expect(freshSystem.getState().preference).toBe("system");
+  });
+});

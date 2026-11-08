@@ -5,7 +5,9 @@ import {
   Gavel,
   Heart,
   MessageCircle,
+  Moon,
   Plus,
+  Sun,
   Tags,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -30,6 +32,7 @@ import { ListingFormPage } from "./listings/ListingFormPage";
 import { MyListingsPage } from "./listings/MyListingsPage";
 import { SafetyPage } from "./safety/SafetyPage";
 import { useSession } from "./stores/session";
+import { useTheme } from "./stores/theme";
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
 // wrapper's silent refresh + one replay (the /me path is NOT excluded); only a
@@ -84,11 +87,17 @@ function AdminRoleGate({ children }: { children: ReactNode }) {
 // on the member buttons, brand min-w-0 truncate) absorbed the four-button
 // cluster at 353.3px <= 360px — the fifth button (Chats) rides the same
 // squeeze with the brand truncate as the designated absorber (re-proven by
-// App.test.tsx's collapse-contract test).
+// App.test.tsx's collapse-contract test). Phase 9 unit 3 (THEME-01) appends
+// the icon-only theme toggle far right as the cluster's last member in BOTH
+// branches — size-8 fixed width with no padding lever, so the brand truncate
+// absorber now covers six buttons (~32px more below sm); the max-sm:px-2
+// squeeze list is unchanged.
 function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const status = useSession((s) => s.status);
   const user = useSession((s) => s.user);
+  const resolved = useTheme((s) => s.resolved);
+  const setPreference = useTheme((s) => s.setPreference);
 
   async function logout() {
     try {
@@ -248,6 +257,36 @@ function AppShell({ children }: { children: ReactNode }) {
               Sign in
             </Button>
           )}
+          {/* Theme toggle (THEME-01, Phase 9 unit 3 / UI-SPEC unit 3 row): the
+              cluster's far-right member in BOTH branches — after Log out for
+              members, after Sign in for visitors (this sits after the status
+              ternary, so one copy serves both). Binary light/dark control with
+              exactly the two spec-pinned aria-labels (`system` stays a
+              store-level preference, never a third button state); Sun shows in
+              dark (click -> light), Moon in light. Icon-only size="icon" =
+              the 32px target; the svg inherits size-4 from button.tsx's base
+              selector. The flip is imperative inside the store's setPreference
+              (event-handler concern) — no effect added here (the socket bridge
+              is the root's only effect). */}
+          <Button
+            variant="ghost"
+            type="button"
+            size="icon"
+            aria-label={
+              resolved === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme"
+            }
+            onClick={() =>
+              setPreference(resolved === "dark" ? "light" : "dark")
+            }
+          >
+            {resolved === "dark" ? (
+              <Sun aria-hidden="true" />
+            ) : (
+              <Moon aria-hidden="true" />
+            )}
+          </Button>
         </div>
       </header>
       {children}
