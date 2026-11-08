@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useTheme } from "./theme";
+import { initThemeColorMeta, useTheme } from "./theme";
 
 // THEME-01 store unit proof (renderer-free — assertions ride getState() +
 // direct DOM/localStorage reads, never render(); recentlyViewed.test.ts
@@ -18,6 +18,10 @@ describe("theme store (THEME-01)", () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.className = "";
+    // Head fixture reset: prior tests' theme-color meta writes must not leak
+    // into the init-adoption assertions (they pin exact content against a
+    // simulated static markup).
+    document.head.querySelector('meta[name="theme-color"]')?.remove();
     useTheme.setState({ preference: "system", resolved: "light" });
   });
 
@@ -184,5 +188,37 @@ describe("theme store (THEME-01)", () => {
     const { useTheme: freshSystem } = await import("./theme");
     expect(freshSystem.getState().resolved).toBe("dark");
     expect(freshSystem.getState().preference).toBe("system");
+  });
+
+  it("init-adoption (WR-02): a light boot corrects the static dark theme-color meta", () => {
+    // Simulate the shipped index.html: the static meta carries the dark
+    // literal and the pre-paint script's light path returns before ever
+    // touching it. Both light-boot flavors (stored light, system-light)
+    // resolve "light" at init — the beforeEach reset provides that state.
+    const staticMeta = document.createElement("meta");
+    staticMeta.name = "theme-color";
+    staticMeta.content = "#100d0a";
+    document.head.appendChild(staticMeta);
+    initThemeColorMeta();
+    const meta = document.head.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    expect(meta?.content).toBe("#f2f0ec");
+    // Meta-only adoption: the class stays the script's business (no writes).
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
+  it("init-adoption (WR-02): a dark boot creates the meta from the fixed dark literal", () => {
+    // No meta in head (beforeEach cleared it); resolved set to dark for the
+    // dark-boot simulation (the script applied the class, init adopted it).
+    useTheme.setState({ resolved: "dark" });
+    initThemeColorMeta();
+    const meta = document.head.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    expect(meta).not.toBeNull();
+    expect(meta?.content).toBe("#100d0a");
+    // Meta-only adoption here too — no class writes on the init path.
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 });

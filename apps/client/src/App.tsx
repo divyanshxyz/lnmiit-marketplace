@@ -32,7 +32,7 @@ import { ListingFormPage } from "./listings/ListingFormPage";
 import { MyListingsPage } from "./listings/MyListingsPage";
 import { SafetyPage } from "./safety/SafetyPage";
 import { useSession } from "./stores/session";
-import { useTheme } from "./stores/theme";
+import { initThemeColorMeta, useTheme } from "./stores/theme";
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
 // wrapper's silent refresh + one replay (the /me path is NOT excluded); only a
@@ -385,6 +385,16 @@ export function App() {
   // layer server-side). Session-driven lifecycle inside: authenticated ->
   // connect, anonymous -> disconnect. The effect returns the bridge cleanup.
   useEffect(() => initSocketBridge(queryClient), [queryClient]);
+
+  // Theme-color meta boot adoption (THEME-01, WR-02 review fix): the
+  // pre-paint script owns first paint and leaves the static dark meta
+  // untouched on light boots, and the theme store's module init must stay
+  // DOM-write-free (it executes under every App test) — so the catch-up
+  // rides a second mount-once effect here (same idiom as the bridge above;
+  // supersedes SP-7's "root's single effect" for this review-directed sync).
+  // A light boot's static dark meta is corrected to the resolved theme's
+  // fixed THEME_COLOR literal right after first paint; write is idempotent.
+  useEffect(() => initThemeColorMeta(), []);
 
   // Boot gate: the splash covers EVERYTHING until the initial /me resolves —
   // never the logged-out UI, never a flash (UI-SPEC E1).

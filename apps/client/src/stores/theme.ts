@@ -136,6 +136,19 @@ export const useTheme = create<ThemeState>()((set) => ({
   },
 }));
 
+// One-shot boot adoption (WR-02): the pre-paint script owns first paint and
+// never manages the theme-color meta, so a light boot (stored light or
+// system-light) would keep the static dark `#100d0a` from index.html all
+// session. Module init above must stay DOM-write-free (this module executes
+// transitively under every App.test render), so the catch-up is an explicit
+// adoption call instead: App invokes this ONCE on mount (the initSocketBridge
+// mount-once idiom), syncing the meta from the adopted `resolved` state.
+// Fixed THEME_COLOR literals only — no stored value ever reaches the meta
+// (T-09-02/03 hold).
+export function initThemeColorMeta(): void {
+  syncThemeColorMeta(useTheme.getState().resolved === "dark");
+}
+
 // Module-level one-time: attach the system listener if booting as system
 // (the class itself was already applied by the script — do NOT re-apply).
 syncMediaListener(storedPreference());
