@@ -6,6 +6,7 @@ import {
   type ListingStatus,
 } from "@lnm/shared";
 import { Heart, ImagePlus, Images } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
@@ -71,9 +72,9 @@ const STAMP_STYLES: Record<
 // cover wrapper exists when ANY overlay renders — a stamp OR the count chip;
 // with neither, the img stays the Card's first child and the built-in
 // img:first-child rounding applies (deliveryUrl card preset, 03-07 Task 2 —
-// the 03-02 deferred link). The bg-muted square survives ONLY as the
-// null-coverPublicId defensive fallback (listings enforce >=1 image, D-01
-// image-dominant feed).
+// the 03-02 deferred link). The bg-muted square survives as the fallback for
+// BOTH a null coverPublicId and a failed cover load (listings enforce >=1
+// image, D-01 image-dominant feed — see the cover states at the img).
 //
 // D-07 heart (04-05): when the optional `onToggleSave` prop is provided, the
 // root becomes a relative wrapper holding the Link PLUS the heart as a SIBLING
@@ -151,7 +152,10 @@ export function ListingCard({
   // precedent).
   const countChip =
     listing.imageCount && listing.imageCount > 1 ? (
-      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-background px-2">
+      // Polish (critique P2): the chip carries the Card's own hairline — on a
+      // same-tone photo a tone-only pill vanishes, and the system's flat depth
+      // is a border's job, never tone alone.
+      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-background px-2 ring-1 ring-foreground/10">
         <Images aria-hidden="true" className="size-3.5" />
         <span className="font-mono text-xs">{listing.imageCount}</span>
       </span>
@@ -159,23 +163,45 @@ export function ListingCard({
   // SOLD dimming (UI-03): the cover img alone dims; the overlays stay
   // full-contrast.
   const dimmed = stampStatus === "SOLD" || moderatorRemoved;
-  const cover = listing.coverPublicId ? (
-    <img
-      src={deliveryUrl(listing.coverPublicId, "card")}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      className={`aspect-square w-full object-cover${dimmed ? "opacity-60" : ""}`}
-    />
-  ) : (
-    <div className="flex aspect-square w-full items-center justify-center bg-muted text-muted-foreground">
-      <ImagePlus aria-hidden="true" />
-    </div>
-  );
+  // Cover loading/error states (critique P1 — the feed's dominant element was
+  // its most fragile): the img IS the skeleton — bg-muted + animate-pulse
+  // until onLoad drops them (the reduced-motion kill-switch zeroes the pulse
+  // tree-wide, so nothing animates unguarded) — and onError swaps the img for
+  // the bg-muted + ImagePlus fallback, so an unavailable photo renders exactly
+  // the null-cover square instead of the browser's broken-image glyph. The
+  // swap-when-loaded design is deliberate: the img is never below full opacity
+  // (the compact strip's opacity-0→100 fade is the detector's buried-raster
+  // rule), the img stays the Card's first child (zero-churn wrapper rule
+  // untouched), and the aspect-square box reserves the cell so the grid never
+  // shifts while bytes are in flight. Failed/loaded ride the src string, so a
+  // reused instance renders a fresh cover honestly.
+  const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
+  const [loadedCoverSrc, setLoadedCoverSrc] = useState<string | null>(null);
+  const coverSrc = listing.coverPublicId
+    ? deliveryUrl(listing.coverPublicId, "card")
+    : null;
+  const cover =
+    coverSrc && failedCoverSrc !== coverSrc ? (
+      <img
+        key={coverSrc}
+        src={coverSrc}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoadedCoverSrc(coverSrc)}
+        onError={() => setFailedCoverSrc(coverSrc)}
+        className={`aspect-square w-full object-cover${loadedCoverSrc === coverSrc ? "" : "animate-pulse bg-muted"}${dimmed ? "opacity-60" : ""}`}
+      />
+    ) : (
+      <div className="flex aspect-square w-full items-center justify-center bg-muted text-muted-foreground">
+        <ImagePlus aria-hidden="true" />
+      </div>
+    );
   const body = (
     <Card className="h-full pt-0 transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:bg-accent">
-      {/* (1) image — real cover via the fixed card transform; null cover keeps
-            the defensive muted square (fallback only). The relative wrapper
+      {/* (1) image — real cover via the fixed card transform, skeleton-toned
+            until load and fallback-swapped on error; a null cover or a failed
+            load keeps the defensive muted square. The relative wrapper
             exists when ANY overlay renders (stamp OR count chip — the
             10-UI-SPEC zero-churn update); with neither, the cover stays the
             Card's first child. */}

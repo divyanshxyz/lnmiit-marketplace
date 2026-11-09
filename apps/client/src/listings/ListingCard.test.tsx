@@ -1,6 +1,6 @@
 import type { ListingCard as ListingCardData } from "@lnm/shared";
 import type { ListingStatus } from "@lnm/shared";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
@@ -14,7 +14,10 @@ import { ListingCard } from "./ListingCard";
 // tap behavior, link href, title attr, Free-at-zero, no-stamp-for-AVAILABLE/
 // absent — extended with the re-anatomy pins (mono price, merged meta row,
 // quiet negotiable, photo-count chip, stamp ink set, hover surface-step,
-// SOLD dimming). The cover link 03-02 deferred is completed here (03-07 Task 2).
+// SOLD dimming), the critique P1 wrapping policy (unbreakable suffix run,
+// uniform sub-lg time-ago line), and the critique P1 cover states
+// (skeleton-toned until load, error-swapped to the fallback). The cover link
+// 03-02 deferred is completed here (03-07 Task 2).
 
 const BASE: ListingCardData = {
   slug: "hero-sprint-pro-ab12cd34",
@@ -101,7 +104,7 @@ describe("ListingCard (D-02 lean anatomy, 10-UI-SPEC §3)", () => {
     expect(link.className).not.toContain("transition-transform");
   });
 
-  it("keeps the bg-muted + ImagePlus square ONLY for a null coverPublicId", () => {
+  it("keeps the bg-muted + ImagePlus square for a null coverPublicId (the failed-load fallback shares it — cover states below)", () => {
     renderListings(<ListingCard listing={{ ...BASE, coverPublicId: null }} />);
     expect(
       document.querySelector('[data-slot="card"] .bg-muted'),
@@ -407,6 +410,10 @@ describe("ListingCard — photo-count chip (UI-01, 10-UI-SPEC §3)", () => {
       "right-2",
       "rounded-full",
       "bg-background",
+      // Polish re-pin (critique P2): the Card's own hairline — a tone-only
+      // pill vanishes on a same-tone photo; flat depth is a border's job.
+      "ring-1",
+      "ring-foreground/10",
     ]) {
       expect(chip.className).toContain(cls);
     }
@@ -468,5 +475,64 @@ describe("ListingCard — SOLD dimming (UI-03)", () => {
     renderListings(<ListingCard listing={{ ...BASE, ...overrides }} />);
     const img = document.querySelector("img");
     expect(img?.className).not.toContain("opacity-60");
+  });
+});
+
+// Cover loading/error states (critique P1 — the feed's dominant element was
+// its most fragile): the img IS the skeleton — bg-muted + animate-pulse until
+// onLoad drops them (the reduced-motion kill-switch zeroes the pulse
+// tree-wide) — and onError swaps the img for the bg-muted + ImagePlus
+// fallback, so an unavailable photo renders the null-cover square instead of
+// the browser's broken-image glyph. Swap-when-loaded, never an opacity wash:
+// the img is never below full opacity (the strip's opacity-0→100 fade is the
+// detector's buried-raster rule), the img stays the Card's first child
+// (zero-churn untouched), and the aspect-square box reserves the cell so the
+// grid never shifts while bytes are in flight. State rides the src string, so
+// a reused instance renders a fresh cover honestly.
+describe("ListingCard — cover loading/error states (critique P1)", () => {
+  it("renders the cover as a skeleton-toned img before load — bg-muted + animate-pulse, still the Card's first child", () => {
+    renderListings(<ListingCard listing={BASE} />);
+    const img = document.querySelector(
+      '[data-slot="card"] > img:first-child',
+    ) as HTMLImageElement | null;
+    expect(img).not.toBeNull();
+    expect(img?.className).toContain("bg-muted");
+    expect(img?.className).toContain("animate-pulse");
+  });
+
+  it("drops the skeleton classes once the cover loads", () => {
+    renderListings(<ListingCard listing={BASE} />);
+    const img = document.querySelector(
+      '[data-slot="card"] > img:first-child',
+    ) as HTMLImageElement;
+    fireEvent.load(img);
+    expect(img.className).not.toContain("bg-muted");
+    expect(img.className).not.toContain("animate-pulse");
+    // The photo keeps its anatomy — the box never shifted.
+    expect(img.className).toContain("aspect-square");
+    expect(img.className).toContain("object-cover");
+  });
+
+  it("swaps a failed cover for the bg-muted + ImagePlus fallback — never the browser broken-image glyph", () => {
+    renderListings(<ListingCard listing={BASE} />);
+    const img = document.querySelector(
+      '[data-slot="card"] > img:first-child',
+    ) as HTMLImageElement;
+    fireEvent.error(img);
+    expect(document.querySelector('[data-slot="card"] img')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="card"] .bg-muted'),
+    ).not.toBeNull();
+    expect(document.querySelector('[data-slot="card"] svg')).not.toBeNull();
+  });
+
+  it("keeps the SOLD dim on both the skeleton and the loaded cover (dim is src-state-independent)", () => {
+    renderListings(<ListingCard listing={{ ...BASE, status: "SOLD" }} />);
+    const img = document.querySelector("img") as HTMLImageElement;
+    expect(img.className).toContain("opacity-60");
+    expect(img.className).toContain("animate-pulse");
+    fireEvent.load(img);
+    expect(img.className).toContain("opacity-60");
+    expect(img.className).not.toContain("animate-pulse");
   });
 });
