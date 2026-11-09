@@ -9,9 +9,10 @@ import {
 } from "@lnm/shared";
 import { Popover } from "@base-ui/react/popover";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { cn } from "cn";
 import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
@@ -219,7 +220,10 @@ export function FeedPage() {
   // tappable hearts: their taps redirect (Phase 3 D-03), they never fetch.
   const favoriteSlugs = useFavoriteSlugs();
   const favoriteToggle = useFavoriteToggle();
-  const savedSlugs = favoriteSlugs.data ?? [];
+  const savedSlugsSet = useMemo(
+    () => new Set(favoriteSlugs.data ?? []),
+    [favoriteSlugs.data],
+  );
   const heartsDisabled =
     favoriteToggle.isPending ||
     favoriteSlugs.isLoading ||
@@ -230,7 +234,7 @@ export function FeedPage() {
       favoriteToggle.reset();
       favoriteToggle.mutate({
         slug: item.slug,
-        saved: savedSlugs.includes(item.slug),
+        saved: savedSlugsSet.has(item.slug),
         // Feed payloads omit status (D-05: AVAILABLE-only) — synthesize the
         // saved shape for the items-cache insert; the onSettled invalidation
         // re-renders server truth immediately after.
@@ -307,17 +311,94 @@ export function FeedPage() {
     ? `${min ? priceBoundLabel(min) : ""}–${max ? priceBoundLabel(max) : ""}`
     : "Price";
 
+  // Mobile filters collapsible state
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Keyboard shortcut '/' to focus search input
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        event.key === "/" &&
+        !(
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement
+        )
+      ) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const activeFacetCount =
+    (hostel !== "" ? 1 : 0) +
+    (condition !== "" ? 1 : 0) +
+    (priceActive ? 1 : 0);
+  const hasRefinements = activeFacetCount > 0;
+
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6">
-      <div className="flex flex-col gap-4">
-        {/* (1) Filter/search chip row (D-04) — one horizontally scrollable row. */}
-        <div className="flex [scrollbar-width:none] flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
-          <div className="relative min-w-48 shrink-0">
+      <h1 className="sr-only">Campus Marketplace Feed</h1>
+      <div className="flex flex-col gap-5">
+        {/* Campus Noticeboard Masthead (UI-SPEC v2.0, Bolder) */}
+        <div className="flex flex-col gap-1 border-b border-border/60 pt-1 pb-4">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+            <h2 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              LNMIIT Campus Classifieds
+            </h2>
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="size-1.5 rounded-full bg-success" />
+              Verified @lnmiit.ac.in Community
+            </span>
+          </div>
+          <p className="text-sm text-pretty text-muted-foreground">
+            The student noticeboard for buying and selling textbooks, cycles,
+            room coolers, and essentials peer-to-peer.
+          </p>
+        </div>
+
+        {/* Unauthenticated visitor orientation banner (Clarify) */}
+        {status !== "authenticated" && (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-border bg-card/60 p-4 text-card-foreground sm:flex-row sm:items-center">
+            <div className="flex items-start gap-2.5">
+              <div className="mt-0.5 rounded-lg bg-primary/10 p-1.5 text-primary">
+                <ShieldCheck className="size-4" />
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <p className="text-sm font-medium">
+                  Campus-Exclusive Marketplace
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  All listings belong to verified LNMIIT students & faculty.
+                  Inspect items on campus and settle directly via cash or UPI.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => navigate("/auth")}
+            >
+              Sign in with institute email
+            </Button>
+          </div>
+        )}
+
+        {/* Filter Architecture: Decoupled Multi-Tier Layout (Layout & Adapt) */}
+        <div className="flex flex-col gap-3">
+          {/* Standalone Search Bar */}
+          <div className="relative w-full">
             <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
             <Input
+              ref={searchInputRef}
               type="text"
               value={searchInput}
               onChange={(event) =>
@@ -325,136 +406,248 @@ export function FeedPage() {
               }
               placeholder="Search listings"
               aria-label="Search listings"
-              className="pr-8 pl-8"
+              className="h-10 w-full pr-14 pl-9 text-sm"
             />
-            {rawQ && (
+            <div className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1.5">
+              {rawQ ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="after:absolute after:-inset-2.5 after:content-['']"
+                  aria-label="Clear search"
+                  onClick={clearSearch}
+                >
+                  <X />
+                </Button>
+              ) : (
+                <kbd className="pointer-events-none hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+                  /
+                </kbd>
+              )}
+            </div>
+          </div>
+
+          {/* Search helper for 1-char draft (Polish) */}
+          {searchInput.trim().length === 1 && (
+            <p className="pl-1 text-xs text-muted-foreground">
+              Type at least 2 characters to search
+            </p>
+          )}
+
+          {/* Tier 1: Categories Horizontal Strip */}
+          <div className="flex [scrollbar-width:none] flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
+            {categoryEnum.options.map((value) => (
+              <FilterChip
+                key={value}
+                label={CATEGORY_LABELS[value]}
+                active={category === value}
+                onToggle={() =>
+                  setParams({ category: category === value ? "" : value })
+                }
+              />
+            ))}
+          </div>
+
+          {/* Mobile Filter Summary Bar (visible on <sm only) */}
+          <div className="flex items-center justify-between gap-2 sm:hidden">
+            <Button
+              type="button"
+              variant={hasRefinements ? "secondary" : "outline"}
+              size="sm"
+              className="gap-1.5 rounded-full"
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              aria-expanded={mobileFiltersOpen}
+              aria-controls="refinement-facets"
+            >
+              <SlidersHorizontal className="size-3.5" />
+              <span>Filters</span>
+              {activeFacetCount > 0 && (
+                <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground">
+                  {activeFacetCount}
+                </span>
+              )}
+            </Button>
+            {hasAnyParam && (
               <Button
                 type="button"
+                size="sm"
                 variant="ghost"
-                size="icon-xs"
-                className="absolute top-1/2 right-1 -translate-y-1/2"
-                aria-label="Clear search"
-                onClick={clearSearch}
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={clearAllFilters}
               >
-                <X />
+                Clear all
               </Button>
             )}
           </div>
-          {categoryEnum.options.map((value) => (
-            <FilterChip
-              key={value}
-              label={CATEGORY_LABELS[value]}
-              active={category === value}
-              onToggle={() =>
-                setParams({ category: category === value ? "" : value })
-              }
-            />
-          ))}
-          {hostelEnum.options.map((value) => (
-            <FilterChip
-              key={value}
-              label={value}
-              active={hostel === value}
-              onToggle={() =>
-                setParams({ hostel: hostel === value ? "" : value })
-              }
-            />
-          ))}
-          {conditionEnum.options.map((value) => (
-            <FilterChip
-              key={value}
-              label={CONDITION_LABELS[value]}
-              active={condition === value}
-              onToggle={() =>
-                setParams({ condition: condition === value ? "" : value })
-              }
-            />
-          ))}
-          <Popover.Root open={priceOpen} onOpenChange={handlePriceOpenChange}>
-            <Popover.Trigger
-              render={
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={priceActive ? "secondary" : "outline"}
-                  className="shrink-0 rounded-full"
-                  aria-pressed={priceActive}
-                />
-              }
-            >
-              {priceLabel}
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Positioner align="start" sideOffset={8}>
-                <Popover.Popup className="flex w-64 flex-col gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="price-min">Min</Label>
-                    <div className="relative">
-                      <span
-                        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
-                        aria-hidden="true"
-                      >
-                        ₹
-                      </span>
-                      <Input
-                        id="price-min"
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        value={draftMin}
-                        onChange={(event) => setDraftMin(event.target.value)}
-                        className="pl-6"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="price-max">Max</Label>
-                    <div className="relative">
-                      <span
-                        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
-                        aria-hidden="true"
-                      >
-                        ₹
-                      </span>
-                      <Input
-                        id="price-max"
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        value={draftMax}
-                        onChange={(event) => setDraftMax(event.target.value)}
-                        className="pl-6"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-2">
+
+          {/* Tier 2: Refinement Facets (Hostels, Conditions, Price, Clear all) */}
+          <div
+            id="refinement-facets"
+            className={cn(
+              "rounded-xl border border-border/70 bg-card/40 px-3 py-2 text-xs",
+              mobileFiltersOpen
+                ? "flex flex-col gap-3"
+                : "hidden sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2",
+            )}
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+              {/* Hostels Group */}
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
+                <span className="font-medium text-muted-foreground">
+                  Hostel:
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {hostelEnum.options.map((value) => (
+                    <FilterChip
+                      key={value}
+                      label={value}
+                      active={hostel === value}
+                      onToggle={() =>
+                        setParams({ hostel: hostel === value ? "" : value })
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="hidden h-4 w-px bg-border sm:block" />
+
+              {/* Condition Group */}
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
+                <span className="font-medium text-muted-foreground">
+                  Condition:
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {conditionEnum.options.map((value) => (
+                    <FilterChip
+                      key={value}
+                      label={CONDITION_LABELS[value]}
+                      active={condition === value}
+                      onToggle={() =>
+                        setParams({
+                          condition: condition === value ? "" : value,
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="hidden h-4 w-px bg-border sm:block" />
+
+              {/* Price Popover */}
+              <Popover.Root
+                open={priceOpen}
+                onOpenChange={handlePriceOpenChange}
+              >
+                <Popover.Trigger
+                  render={
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
-                      onClick={clearPrice}
-                    >
-                      Clear
-                    </Button>
-                    <Button type="button" size="sm" onClick={applyPrice}>
-                      Apply
-                    </Button>
-                  </div>
-                </Popover.Popup>
-              </Popover.Positioner>
-            </Popover.Portal>
-          </Popover.Root>
-          {hasAnyParam && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="shrink-0"
-              onClick={clearAllFilters}
-            >
-              Clear all
-            </Button>
-          )}
+                      variant={priceActive ? "secondary" : "outline"}
+                      className="shrink-0 rounded-full"
+                      aria-pressed={priceActive}
+                    />
+                  }
+                >
+                  {priceLabel}
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Positioner align="start" sideOffset={8}>
+                    <Popover.Popup className="flex w-64 flex-col gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="price-min">Min</Label>
+                        <div className="relative">
+                          <span
+                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
+                            aria-hidden="true"
+                          >
+                            ₹
+                          </span>
+                          <Input
+                            id="price-min"
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            value={draftMin}
+                            onChange={(event) =>
+                              setDraftMin(event.target.value)
+                            }
+                            className="pl-6"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <Label htmlFor="price-max">Max</Label>
+                        <div className="relative">
+                          <span
+                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
+                            aria-hidden="true"
+                          >
+                            ₹
+                          </span>
+                          <Input
+                            id="price-max"
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            value={draftMax}
+                            onChange={(event) =>
+                              setDraftMax(event.target.value)
+                            }
+                            className="pl-6"
+                          />
+                        </div>
+                      </div>
+                      {draftMin &&
+                        draftMax &&
+                        Number(draftMin) > Number(draftMax) && (
+                          <p className="text-xs text-destructive">
+                            Min price cannot exceed Max
+                          </p>
+                        )}
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={clearPrice}
+                        >
+                          Clear
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={applyPrice}
+                          disabled={Boolean(
+                            draftMin &&
+                            draftMax &&
+                            Number(draftMin) > Number(draftMax),
+                          )}
+                        >
+                          Apply
+                        </Button>
+                      </div>
+                    </Popover.Popup>
+                  </Popover.Positioner>
+                </Popover.Portal>
+              </Popover.Root>
+            </div>
+
+            {hasAnyParam && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="hidden shrink-0 text-muted-foreground hover:text-foreground sm:inline-flex"
+                onClick={clearAllFilters}
+              >
+                Clear all
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* (2) My-hostel explainer (DISC-05). */}
@@ -471,7 +664,11 @@ export function FeedPage() {
         {/* (4) Search header — only when q is active; 0 results renders the
             results-empty state instead of the count. */}
         {rawQ && (
-          <div className="flex flex-col gap-0.5">
+          <div
+            className="flex flex-col gap-0.5"
+            aria-live="polite"
+            aria-atomic="true"
+          >
             <h2 className="font-heading text-xl font-semibold">
               Results for “{rawQ}”
             </h2>
@@ -568,7 +765,7 @@ export function FeedPage() {
                 <ListingCard
                   key={item.slug}
                   listing={item}
-                  saved={savedSlugs.includes(item.slug)}
+                  saved={savedSlugsSet.has(item.slug)}
                   heartDisabled={heartsDisabled}
                   onToggleSave={() => toggleSave(item)}
                 />
