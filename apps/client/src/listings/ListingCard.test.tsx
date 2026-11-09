@@ -6,11 +6,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
 import { ListingCard } from "./ListingCard";
 
-// D-02 lean-card anatomy against the UI-SPEC contract (rendered through the
-// renderListings harness — the card needs a router for its Link). The cover
-// link 03-02 deferred is completed here (03-07 Task 2): a non-null
-// coverPublicId renders the deliveryUrl card-preset img as the Card's first
-// child; null keeps the bg-muted + ImagePlus defensive square.
+// D-02 lean-card anatomy against the 10-UI-SPEC §3 contract (rendered through
+// the renderListings harness — the card needs a router for its Link). Phase 10
+// re-pins, never neuters (standing rule 1): every pre-change behavioral
+// assertion survives — stamp class lists, span-not-button, top-2 left-2, the
+// relative wrapper, img:first-child on bare payloads, heart classes, aria-pressed,
+// tap behavior, link href, title attr, Free-at-zero, no-stamp-for-AVAILABLE/
+// absent — extended with the re-anatomy pins (mono price, merged meta row,
+// quiet negotiable, photo-count chip, stamp ink set, hover surface-step,
+// SOLD dimming). The cover link 03-02 deferred is completed here (03-07 Task 2).
 
 const BASE: ListingCardData = {
   slug: "hero-sprint-pro-ab12cd34",
@@ -29,16 +33,31 @@ beforeAll(() => {
 
 afterEach(cleanup);
 
-describe("ListingCard (D-02 lean anatomy)", () => {
-  it("renders image slot, price, title, badges, and time-ago from the fixture", () => {
+describe("ListingCard (D-02 lean anatomy, 10-UI-SPEC §3)", () => {
+  it("renders image slot, price line, title, merged meta row, and time-ago from the fixture", () => {
     renderListings(<ListingCard listing={BASE} />);
-    expect(screen.getByText("₹1,500")).toBeTruthy();
+    // Price-line re-pin (10-UI-SPEC §3): the ONE ₹ format rides Geist Mono
+    // tabular figures at 16px/600 — the original "₹1,500" pin survives verbatim
+    // (the <p>'s direct text; the quiet negotiable suffix is its own span so
+    // the price text never changes shape), and the suffix asserts separately
+    // below (UI-02 — quiet text, never a badge).
+    const price = screen.getByText("₹1,500");
+    expect(price.className).toContain("font-mono");
+    expect(price.className).toContain("tabular-nums");
+    expect(price.className).toContain("text-base");
+    expect(price.className).toContain("font-semibold");
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
     expect(screen.getByText("BH1")).toBeTruthy();
     expect(screen.getByText("Good")).toBeTruthy();
-    expect(screen.getByText("Negotiable")).toBeTruthy();
+    expect(screen.getByText("· Negotiable")).toBeTruthy();
     expect(screen.getByText("just now")).toBeTruthy();
-    // Real cover: the deliveryUrl card preset img is the Card's first child.
+    // Merged meta row (10-UI-SPEC §3 — the visible density delta): the hostel
+    // chip and the time-ago share ONE row container (v1's two stacked rows).
+    expect(screen.getByText("BH1").parentElement).toBe(
+      screen.getByText("just now").parentElement,
+    );
+    // Real cover: the deliveryUrl card preset img is the Card's first child
+    // (BASE carries no stamp and no chip — the bare-payload structural rule).
     const img = document.querySelector(
       '[data-slot="card"] > img:first-child',
     ) as HTMLImageElement | null;
@@ -48,6 +67,22 @@ describe("ListingCard (D-02 lean anatomy)", () => {
     );
     expect(img?.className).toContain("aspect-square");
     expect(img?.className).toContain("object-cover");
+    // Hover surface-step (UI-15): the Card root carries the group-hover accent
+    // step riding the motion tokens — and NO scale-lift / shadow-bloom /
+    // ring-bloom class survives the Phase 10 supersession of the ad-hoc hover
+    // treatment (the Link lost its translate lift with it).
+    const card = document.querySelector('[data-slot="card"]') as HTMLElement;
+    expect(card.className).toContain("group-hover:bg-accent");
+    expect(card.className).toContain("transition-colors");
+    expect(card.className).toContain("duration-(--motion-fast)");
+    expect(card.className).toContain("ease-(--ease-standard)");
+    expect(card.className).not.toContain("translate-y");
+    expect(card.className).not.toContain("scale-");
+    expect(card.className).not.toContain("hover:ring");
+    const link = screen.getByRole("link");
+    expect(link.className).toContain("group");
+    expect(link.className).not.toContain("translate-y");
+    expect(link.className).not.toContain("transition-transform");
   });
 
   it("keeps the bg-muted + ImagePlus square ONLY for a null coverPublicId", () => {
@@ -59,16 +94,20 @@ describe("ListingCard (D-02 lean anatomy)", () => {
     expect(document.querySelector('[data-slot="card"] img')).toBeNull();
   });
 
-  it("omits the Negotiable badge when the flag is false and shows it when true", () => {
+  it("omits the quiet negotiable suffix when the flag is false and shows it when true (UI-02)", () => {
     renderListings(<ListingCard listing={{ ...BASE, negotiable: false }} />);
-    expect(screen.queryByText("Negotiable")).toBeNull();
+    expect(screen.queryByText("· Negotiable")).toBeNull();
     cleanup();
     renderListings(<ListingCard listing={{ ...BASE, negotiable: true }} />);
-    expect(screen.getByText("Negotiable")).toBeTruthy();
+    expect(screen.getByText("· Negotiable")).toBeTruthy();
   });
 
   it("renders Free for a zero price", () => {
-    renderListings(<ListingCard listing={{ ...BASE, price: 0 }} />);
+    // negotiable false keeps the price line exactly "Free" — the Free-at-zero
+    // pin verbatim (the ₹0 → Free formatPrice contract is unchanged).
+    renderListings(
+      <ListingCard listing={{ ...BASE, price: 0, negotiable: false }} />,
+    );
     expect(screen.getByText("Free")).toBeTruthy();
   });
 
@@ -94,12 +133,15 @@ describe("ListingCard (D-02 lean anatomy)", () => {
   });
 });
 
-// D-06 status stamp (04-04): the overlay renders ONLY for a present,
-// non-AVAILABLE status — AVAILABLE and absent-status payloads render no
-// overlay at all (feed zero churn), and the stamp is a non-interactive span
-// nested inside the whole-card Link, top-2 left-2 over the cover, labeled
-// from the shared STATUS_LABELS map.
-describe("ListingCard — D-06 status stamp", () => {
+// D-06 status stamp (04-04), re-pinned to the 10-UI-SPEC §3 ink set: the stamp
+// rides the Badge stamp variant (2px rounded-xs signature — pinned on every
+// stamp), SOLD is the neutral fill, RESERVED the warning ink, ARCHIVED the
+// muted ink, outline-ink stamps keep the legibility backdrop. The overlay
+// renders ONLY for a present, non-AVAILABLE status — AVAILABLE and
+// absent-status payloads render no overlay at all (feed zero churn), and the
+// stamp is a non-interactive span nested inside the whole-card Link, top-2
+// left-2 over the cover, labeled from the shared STATUS_LABELS map.
+describe("ListingCard — D-06 status stamp (10-UI-SPEC ink set)", () => {
   it("renders no stamp for an AVAILABLE payload (cover stays the Card's first child)", () => {
     renderListings(<ListingCard listing={{ ...BASE, status: "AVAILABLE" }} />);
     expect(screen.queryByText("Sold")).toBeNull();
@@ -121,11 +163,19 @@ describe("ListingCard — D-06 status stamp", () => {
   });
 
   it.each([
-    ["SOLD", "Sold", ["bg-foreground", "text-background"]],
-    ["RESERVED", "Reserved", ["backdrop-blur-sm"]],
-    ["ARCHIVED", "Archived", ["backdrop-blur-sm", "text-muted-foreground"]],
+    ["SOLD", "Sold", ["bg-foreground", "text-background", "rounded-xs"]],
+    [
+      "RESERVED",
+      "Reserved",
+      ["text-warning", "backdrop-blur-sm", "rounded-xs"],
+    ],
+    [
+      "ARCHIVED",
+      "Archived",
+      ["backdrop-blur-sm", "text-muted-foreground", "rounded-xs"],
+    ],
   ])(
-    "renders exactly one %s stamp: shared label, top-2 left-2, UI-SPEC style",
+    "renders exactly one %s stamp: shared label, top-2 left-2, 10-UI-SPEC ink",
     (status, label, styleClasses) => {
       renderListings(
         <ListingCard listing={{ ...BASE, status: status as ListingStatus }} />,
@@ -155,7 +205,7 @@ describe("ListingCard — D-06 status stamp", () => {
 // onToggleSave is provided, as a SIBLING of the whole-card Link (a button
 // nested in an anchor is invalid HTML) inside a relative wrapper, top-2
 // right-2 — the top-left corner stays free for the D-06 stamp. Unsaved =
-// stroke-only text-foreground; saved = the phase's only accent fill
+// stroke-only text-foreground; saved = the heart's accent fill
 // (fill-primary text-primary); aria-pressed reflects saved; the title rides
 // the aria-label only; disabled while the snapshot loads or a toggle is in
 // flight (E2/E14 — the card renders the state it is given).
@@ -257,13 +307,14 @@ describe("ListingCard — D-07 heart overlay (04-05)", () => {
   });
 });
 
-// D-09 "Taken down" stamp (06-05): the moderatorRemoved marker from the
-// widened /mine read owns the single stamp — the SOLD-stamp neutral fill
-// (border-transparent bg-foreground text-background, stamps stay neutral, red
-// stays actions-only), label from the shared MODERATION_ACTION_LABELS map.
-// The lifecycle status stamp is SUPPRESSED on marker rows (a tombstone has no
-// status — one stamp, not two); an absent marker renders the structurally
-// identical pre-phase card (the D-06 conditional-render rule verbatim).
+// D-09 "Taken down" stamp (06-05), re-pinned to the stamp variant: the
+// moderatorRemoved marker from the widened /mine read owns the single stamp —
+// the SOLD neutral fill (border-transparent bg-foreground text-background on
+// the 2px stamp signature, stamps stay neutral, red stays actions-only), label
+// from the shared MODERATION_ACTION_LABELS map. The lifecycle status stamp is
+// SUPPRESSED on marker rows (a tombstone has no status — one stamp, not two);
+// an absent marker renders the structurally identical pre-phase card (the
+// D-06 conditional-render rule verbatim).
 describe("ListingCard — D-09 Taken-down stamp (06-05)", () => {
   it("renders the single 'Taken down' stamp with the neutral fill on a moderatorRemoved payload — status suppressed even when present", () => {
     renderListings(
@@ -278,6 +329,7 @@ describe("ListingCard — D-09 Taken-down stamp (06-05)", () => {
       "border-transparent",
       "bg-foreground",
       "text-background",
+      "rounded-xs",
       "absolute",
       "top-2",
       "left-2",
@@ -306,5 +358,88 @@ describe("ListingCard — D-09 Taken-down stamp (06-05)", () => {
     renderListings(<ListingCard listing={{ ...BASE, status: "SOLD" }} />);
     expect(screen.queryByText("Taken down")).toBeNull();
     expect(screen.getByText("Sold")).toBeTruthy();
+  });
+});
+
+// Photo-count chip (UI-01, 10-UI-SPEC §3): the server-derived imageCount
+// renders ONLY when > 1 — a "1" chip is noise, an absent field (stale payload)
+// renders none. Count numeral only (font-mono text-xs), no word, no invented
+// total; the aria-hidden Images icon rides inside the chip, bottom-2 right-2
+// over the cover.
+describe("ListingCard — photo-count chip (UI-01, 10-UI-SPEC §3)", () => {
+  it("renders the chip when imageCount is 2: bottom-right numeral in mono + aria-hidden Images icon", () => {
+    renderListings(<ListingCard listing={{ ...BASE, imageCount: 2 }} />);
+    const numeral = screen.getByText("2");
+    expect(numeral.className).toContain("font-mono");
+    expect(numeral.className).toContain("text-xs");
+    const chip = numeral.parentElement as HTMLElement;
+    for (const cls of [
+      "absolute",
+      "bottom-2",
+      "right-2",
+      "rounded-full",
+      "bg-background/80",
+      "backdrop-blur-sm",
+    ]) {
+      expect(chip.className).toContain(cls);
+    }
+    const icon = chip.querySelector("svg");
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon?.getAttribute("class")).toContain("size-3.5");
+  });
+
+  it.each([
+    ["imageCount 1 (a '1' chip is noise)", { imageCount: 1 }],
+    ["an absent field (stale payload)", {}],
+  ])("renders no chip for %s", (_name, overrides) => {
+    renderListings(<ListingCard listing={{ ...BASE, ...overrides }} />);
+    expect(screen.queryByText("1")).toBeNull();
+    // No overlay wrapper: the bare payload keeps the img as the Card's first
+    // child (the zero-churn rule — no chip, no wrapper).
+    expect(
+      document.querySelector('[data-slot="card"] > img:first-child'),
+    ).not.toBeNull();
+  });
+
+  it("chip-only payload (imageCount 3, no status) renders the relative wrapper — zero-churn covers the chip", () => {
+    renderListings(<ListingCard listing={{ ...BASE, imageCount: 3 }} />);
+    const numeral = screen.getByText("3");
+    const wrapper = numeral.closest(".relative");
+    expect(wrapper).not.toBeNull();
+    expect(wrapper?.querySelector("img:first-child")).not.toBeNull();
+    // The bare-payload structural rule is updated, not deleted: with the
+    // wrapper present the img is nested, not the Card's direct first child.
+    expect(
+      document.querySelector('[data-slot="card"] > img:first-child'),
+    ).toBeNull();
+  });
+});
+
+// SOLD dimming (UI-03): a SOLD (or moderator-removed) listing's cover img dims
+// to opacity-60 — opacity only, transform-free; the stamp is a sibling overlay
+// and stays full-contrast. RESERVED/ARCHIVED covers stay undimmed.
+describe("ListingCard — SOLD dimming (UI-03)", () => {
+  it.each([
+    ["SOLD", { status: "SOLD" as ListingStatus }, "Sold"],
+    ["Taken down", { moderatorRemoved: true }, "Taken down"],
+  ])(
+    "dims the cover img to opacity-60 on a %s payload",
+    (_name, overrides, label) => {
+      renderListings(<ListingCard listing={{ ...BASE, ...overrides }} />);
+      const img = document.querySelector("img");
+      expect(img?.className).toContain("opacity-60");
+      // The stamp is a sibling overlay — full contrast (no opacity utility).
+      const stamp = screen.getByText(label);
+      expect(stamp.className).not.toContain("opacity-60");
+    },
+  );
+
+  it.each([
+    ["RESERVED", { status: "RESERVED" as ListingStatus }],
+    ["ARCHIVED", { status: "ARCHIVED" as ListingStatus }],
+  ])("keeps the %s cover undimmed", (_name, overrides) => {
+    renderListings(<ListingCard listing={{ ...BASE, ...overrides }} />);
+    const img = document.querySelector("img");
+    expect(img?.className).not.toContain("opacity-60");
   });
 });

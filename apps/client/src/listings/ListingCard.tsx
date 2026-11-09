@@ -5,7 +5,7 @@ import {
   STATUS_LABELS,
   type ListingStatus,
 } from "@lnm/shared";
-import { Heart, ImagePlus } from "lucide-react";
+import { Heart, ImagePlus, Images } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
@@ -14,55 +14,83 @@ import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { timeAgo } from "../lib/timeAgo";
 
-// D-06 stamp treatment per non-AVAILABLE status (UI-SPEC S2 item 1): SOLD is
-// the max-contrast neutral fill, RESERVED/ARCHIVED are outline treatments on a
-// translucent backdrop (ARCHIVED muted) so the label stays legible over
-// arbitrary cover photos — accent and destructive never enter a stamp.
+// 10-UI-SPEC §3 "ListingCard — THE anatomy mint": the semantic stamp ink set
+// (UI-03) on the Badge stamp variant (the 2px rounded-xs ink-stamp signature
+// minted in this phase's token commit). SOLD/Taken-down are the max-contrast
+// neutral FILL (the ink-drenched stamp); RESERVED/ARCHIVED are ink-on-backdrop
+// stamps (warning ink / muted ink) so the label stays legible over arbitrary
+// cover photos — accent and destructive never enter a stamp.
 const STAMP_STYLES: Record<
   Exclude<ListingStatus, "AVAILABLE">,
-  { variant: "default" | "outline"; className: string }
+  { variant: "stamp"; className: string }
 > = {
   SOLD: {
-    variant: "default",
+    variant: "stamp",
     className: "border-transparent bg-foreground text-background",
   },
   RESERVED: {
-    variant: "outline",
-    className: "bg-background/80 backdrop-blur-sm",
+    variant: "stamp",
+    className: "text-warning bg-background/80 backdrop-blur-sm",
   },
   ARCHIVED: {
-    variant: "outline",
-    className: "bg-background/80 text-muted-foreground backdrop-blur-sm",
+    variant: "stamp",
+    className: "text-muted-foreground bg-background/80 backdrop-blur-sm",
   },
 };
 
-// D-02 lean card (UI-SPEC S2, fixed 5-part anatomy): (1) aspect-square image,
-// (2) ₹ grouped price 16px/600 with 0 = "Free", (3) one-line truncated title
-// 14px/400 with the full text in the title attr, (4) hostel Badge secondary +
-// condition Badge outline + "Negotiable" Badge secondary ONLY when the flag is
-// set, (5) time-ago 14px muted. NO description snippet, NO category chip —
-// D-02 locks these out. Phase 3's deferred "status becomes semantic UI" note
-// closes HERE (04-04, D-06): an optional status stamp Badge overlays the cover
-// top-left ONLY when the payload carries a status ≠ AVAILABLE — feed payloads
-// (AVAILABLE-only, D-05) and absent-status payloads render no overlay at all,
-// and without a stamp the card is structurally identical (the relative wrapper
-// exists only when a stamp does, so the image slot stays the Card's first
-// child and the built-in img:first-child rounding applies to the real cover —
-// deliveryUrl card preset, 03-07 Task 2 — the 03-02 deferred link). The stamp
-// is a non-interactive span nested INSIDE the whole-card Link. The bg-muted
-// square survives ONLY as the null-coverPublicId defensive fallback (listings
-// enforce >=1 image, D-01 image-dominant feed). Labels come from @lnm/shared —
-// never client-invented maps.
+// D-02 lean card, re-anatomized to the 10-UI-SPEC §3 row table (G-09-2: the
+// marketplace's one bright element — the densest-contract surface, visibly
+// transformed). Fixed anatomy, top to bottom: (1) aspect-square cover, (2) the
+// ONE ₹ format in Geist Mono tabular figures at 16px/600 ("Free" at 0,
+// formatPrice unchanged) with negotiable as QUIET muted text on the same line —
+// never a badge (UI-02), (3) one-line truncated title 14px/400 with the full
+// text in the title attr, (4) ONE merged meta row — condition outline (browse
+// parity: the condition filter needs visible values) → hostel secondary (the
+// kraft chip IS the seller trust signal: the only seller-adjacent datum on the
+// wire; no per-card Verified stamp, no invented ratings) → muted time-ago
+// (the visible density delta: v1's stacked badges-row + time-ago paragraph
+// become one row), and the cover overlays: the D-06 status stamp top-left, the
+// photo-count chip (UI-01, server-derived imageCount — renders ONLY when > 1;
+// "1" is noise, an absent field renders none) bottom-right. NO description
+// snippet, NO category chip — D-02 locks these out.
+//
+// D-06 stamp treatment (04-04, D-06): the stamp overlays the cover top-left
+// ONLY when the payload carries a status ≠ AVAILABLE — feed payloads
+// (AVAILABLE-only, D-05) and absent-status payloads render no stamp at all.
+// Labels come from @lnm/shared — never client-invented maps. The stamp is a
+// non-interactive span nested INSIDE the whole-card Link.
+//
+// SOLD dimming (UI-03): a SOLD (or moderator-removed) listing's cover img dims
+// to opacity-60 — opacity only, transform-free, motion-safe, both themes. The
+// stamp and chip are sibling overlays and stay full-contrast.
+//
+// Zero-churn wrapper rule (10-UI-SPEC §3, updated from 04-04): the relative
+// cover wrapper exists when ANY overlay renders — a stamp OR the count chip;
+// with neither, the img stays the Card's first child and the built-in
+// img:first-child rounding applies (deliveryUrl card preset, 03-07 Task 2 —
+// the 03-02 deferred link). The bg-muted square survives ONLY as the
+// null-coverPublicId defensive fallback (listings enforce >=1 image, D-01
+// image-dominant feed).
 //
 // D-07 heart (04-05): when the optional `onToggleSave` prop is provided, the
 // root becomes a relative wrapper holding the Link PLUS the heart as a SIBLING
 // overlay (a button nested in an anchor is invalid HTML — the same
 // compose-route reasoning as the My Listings owner row). The 32px icon button
 // sits top-2 right-2 over the cover — the top-left corner stays free for the
-// D-06 stamp — with the saved state as the phase's only accent fill
+// D-06 stamp — with the saved state as the heart's accent fill
 // (`fill-primary text-primary`) and the title riding the aria-label only.
 // My Listings and the compact strips never pass the prop: absent = the
-// structurally identical Phase 3/04-04 card (own listings cannot be favorited).
+// structurally identical bare-Link card (own listings cannot be favorited).
+//
+// Hover (UI-15 — the milestone's first transition; the motion tokens +
+// reduced-motion kill-switch landed in this phase's token commit, so no
+// transition animates unguarded): the whole card is a color surface-step
+// bg-card → bg-accent under group-hover (the Link is the group) riding
+// transition-colors on the motion tokens. No scale, no lift, no shadow bloom,
+// no image zoom — grid rhythm arises from real content differences (dimmed
+// sold rows, count-chip presence, stamp presence), never from forced
+// uniformity. This supersedes the ad-hoc translate-lift/ring-bloom hover
+// (UI-15: a surface step, never scale-lift).
 export function ListingCard({
   listing,
   saved = false,
@@ -76,21 +104,25 @@ export function ListingCard({
    * in flight — no save races the snapshot, no double-toggle. */
   heartDisabled?: boolean;
   /** D-07: when provided, the heart overlay renders as a sibling of the card
-   * Link; absent keeps the Phase 3/04-04 card byte-identical. */
+   * Link; absent keeps the structurally identical bare-Link card. */
   onToggleSave?: () => void;
 }) {
   const stampStatus =
     listing.status && listing.status !== "AVAILABLE" ? listing.status : null;
   // D-09 tombstone stamp (06-05): the /mine widening's moderatorRemoved marker
-  // owns the single "Taken down" stamp — the SOLD-stamp neutral fill (stamps
-  // stay neutral, red stays actions-only, the 05 offer-chip precedent), label
-  // from the shared MODERATION_ACTION_LABELS map. The lifecycle status stamp
-  // is SUPPRESSED on marker rows (a tombstone has no status — one stamp, not
-  // two); an absent marker renders the structurally identical pre-phase card
-  // (the D-06 conditional-render rule: never an empty stamp shell).
+  // owns the single "Taken down" stamp — the SOLD neutral fill on the stamp
+  // variant (stamps stay neutral, red stays actions-only, the 05 offer-chip
+  // precedent), label from the shared MODERATION_ACTION_LABELS map. The
+  // lifecycle status stamp is SUPPRESSED on marker rows (a tombstone has no
+  // status — one stamp, not two); an absent marker renders the structurally
+  // identical pre-phase card (the D-06 conditional-render rule: never an empty
+  // stamp shell).
   const moderatorRemoved = listing.moderatorRemoved === true;
   const stamp = moderatorRemoved ? (
-    <Badge className="absolute top-2 left-2 border-transparent bg-foreground text-background">
+    <Badge
+      variant="stamp"
+      className="absolute top-2 left-2 border-transparent bg-foreground text-background"
+    >
       {MODERATION_ACTION_LABELS.TAKEDOWN}
     </Badge>
   ) : stampStatus ? (
@@ -101,13 +133,31 @@ export function ListingCard({
       {STATUS_LABELS[stampStatus]}
     </Badge>
   ) : null;
+  // Photo-count chip (UI-01, 10-UI-SPEC §3): the server-derived imageCount —
+  // the client computes nothing and trusts it for nothing but this chip. It
+  // renders ONLY when the count is 2 or more ("1" is noise; an absent field —
+  // stale payload or a bare row — renders none). Count numeral only: no word,
+  // no invented total. The Images icon's size-3.5 is primitive-internal (the
+  // checker-reconciled exception; the composed-surface one-size rule governs
+  // surface icons, not primitive internals — the badge [&>svg]:size-3!
+  // precedent).
+  const countChip =
+    listing.imageCount && listing.imageCount > 1 ? (
+      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-background/80 px-2 backdrop-blur-sm">
+        <Images aria-hidden="true" className="size-3.5" />
+        <span className="font-mono text-xs">{listing.imageCount}</span>
+      </span>
+    ) : null;
+  // SOLD dimming (UI-03): the cover img alone dims; the overlays stay
+  // full-contrast.
+  const dimmed = stampStatus === "SOLD" || moderatorRemoved;
   const cover = listing.coverPublicId ? (
     <img
       src={deliveryUrl(listing.coverPublicId, "card")}
       alt=""
       loading="lazy"
       decoding="async"
-      className="aspect-square w-full object-cover"
+      className={`aspect-square w-full object-cover${dimmed ? "opacity-60" : ""}`}
     />
   ) : (
     <div className="flex aspect-square w-full items-center justify-center bg-muted text-muted-foreground">
@@ -115,55 +165,61 @@ export function ListingCard({
     </div>
   );
   const body = (
-    <Card
-      size="sm"
-      className="h-full pt-0 transition-all duration-150 hover:ring-foreground/20"
-    >
+    <Card className="h-full pt-0 transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:bg-accent">
       {/* (1) image — real cover via the fixed card transform; null cover keeps
-            the defensive muted square (fallback only). The stamp renders ONLY
-            with a present overlay source (moderatorRemoved marker or a
-            non-AVAILABLE status), inside a relative wrapper; without one the
-            cover stays the Card's first child. */}
-      {stamp ? (
+            the defensive muted square (fallback only). The relative wrapper
+            exists when ANY overlay renders (stamp OR count chip — the
+            10-UI-SPEC zero-churn update); with neither, the cover stays the
+            Card's first child. */}
+      {stamp || countChip ? (
         <div className="relative">
           {cover}
           {stamp}
+          {countChip}
         </div>
       ) : (
         cover
       )}
-      <CardContent className="flex flex-1 flex-col gap-1">
-        {/* (2) price */}
-        <p className="text-base font-semibold">{formatPrice(listing.price)}</p>
-        {/* (3) title */}
+      <CardContent className="flex flex-1 flex-col gap-2">
+        {/* (2) price — mono tabular figures at 16px/600 (10-UI-SPEC
+              Typography: the single biggest card-scannability change);
+              negotiable is quiet muted text on the same line, never a badge
+              (UI-02). */}
+        <p className="font-mono text-base font-semibold tabular-nums">
+          {formatPrice(listing.price)}
+          {listing.negotiable && (
+            <span className="text-sm font-normal text-muted-foreground">
+              {" · Negotiable"}
+            </span>
+          )}
+        </p>
+        {/* (3) title — frozen (truncate + title attr). */}
         <p className="truncate text-sm" title={listing.title}>
           {listing.title}
         </p>
-        {/* (4) meta row — flex-wrap, 4px gaps, unbroken pills */}
-        <div className="flex flex-wrap items-center gap-1">
-          <Badge variant="secondary" className="whitespace-nowrap">
-            {listing.hostel}
-          </Badge>
+        {/* (4) meta row — ONE row (the visible density delta): condition
+              outline → hostel secondary (the kraft chip IS the trust signal) →
+              muted time-ago. "Negotiable" left the row (quiet price-line text,
+              UI-02). mt-auto keeps the row pinned to the bottom baseline
+              across a grid row (the 04-04 alignment intent, merged). */}
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-0.5">
           <Badge variant="outline" className="whitespace-nowrap">
             {CONDITION_LABELS[listing.condition]}
           </Badge>
-          {listing.negotiable && (
-            <Badge variant="secondary" className="whitespace-nowrap">
-              Negotiable
-            </Badge>
-          )}
+          <Badge variant="secondary" className="whitespace-nowrap">
+            {listing.hostel}
+          </Badge>
+          <span className="text-sm text-muted-foreground">
+            {timeAgo(listing.createdAt)}
+          </span>
         </div>
-        {/* (5) time-ago — pinned to bottom baseline across row */}
-        <p className="mt-auto pt-0.5 text-sm text-muted-foreground">
-          {timeAgo(listing.createdAt)}
-        </p>
       </CardContent>
     </Card>
   );
   const link = (
     <Link
       to={`/listings/${listing.slug}`}
-      className="block h-full rounded-xl transition-transform duration-150 outline-none hover:-translate-y-0.5 focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group block h-full rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       {body}
     </Link>
