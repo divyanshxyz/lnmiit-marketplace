@@ -18,13 +18,19 @@
  * components anyway (only semantic tokens ride the screens).
  *
  * Raw-utility allowlist (mirrors the tokenHygiene.test.ts const and the
- * Phase 9 UI-SPEC §Token Architecture): exactly 8 "bg-black/50" scrim
- * occurrences across 7 files are the ONLY raw-palette exceptions —
+ * Phase 10 UI-SPEC §Token Architecture & Hygiene): exactly 8 "bg-black/50"
+ * scrim occurrences across 7 files are the ONLY raw-palette exceptions —
  * auth/ProfileScreen.tsx (1), admin/ModerationDialogs.tsx (2),
  * listings/ListingFormPage.tsx (1), chats/OfferAmountDialog.tsx (1),
  * chats/AcceptConfirmDialog.tsx (1), listings/ConfirmDeleteDialog.tsx (1),
  * reports/ReportDialog.tsx (1). A scrim is intentionally theme-independent.
- * Nothing else.
+ * IN-01 (Phase 10): the exemption is the EXACT "bg-black/50" string — the
+ * same family utility at any other alpha (bg-black/40, bg-white/50, …) is a
+ * raw hit. IN-02 (Phase 10): the bare-color gate widened from bg-white /
+ * text-white / bg-black to the full color-utility family against black|white
+ * — (bg|text|border|ring|fill|stroke|from|to|via|shadow|outline|divide|
+ * accent|caret|decoration)-(black|white) — matching with or without an alpha
+ * suffix. Nothing else.
  */
 
 @custom-variant dark (&:is(.dark *));
@@ -69,6 +75,7 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --radius-xs: calc(var(--radius) * 0.25);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -121,6 +128,17 @@
   ); /* mirrors accent-foreground */
   --sidebar-border: oklch(0.885 0.008 80); /* mirrors border */
   --sidebar-ring: oklch(0.553 0.195 38.402); /* mirrors ring */
+
+  /* Motion tokens (10-UI-SPEC §Motion — the 09 contract's locked values, landing
+     with the phase's first transition-bearing commit: THEME-05 binds motion values
+     to the token scale from first use). Plain custom properties declared ONCE —
+     motion does not flip per theme, so they are never mirrored in .dark and never
+     live in a second @theme block. */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-enter: 240ms;
+  --motion-exit: 150ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* DARK — the night-board direction (Phase 9 UI-SPEC, final values). */
@@ -209,5 +227,23 @@
   html.theme-switching *::before,
   html.theme-switching *::after {
     transition: none !important;
+  }
+}
+
+/*
+ * Reduced-motion kill-switch (10-UI-SPEC §Motion): when the user prefers reduced
+ * motion, every transition and animation tree-wide is zeroed (durations forced to
+ * ~0, iterations to 1, scroll-behavior to auto) — every animation Phase 10 and
+ * later installs inherits this fallback from first use. The theme-switching guard
+ * above zeroes transitions only during a flip; this is the standing safety net.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

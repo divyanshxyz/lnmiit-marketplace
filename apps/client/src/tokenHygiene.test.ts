@@ -67,10 +67,11 @@ const ALL_SRC = collectFiles(SRC_DIR, [".ts", ".tsx", ".css"]);
 const RAW_PALETTE =
   /(bg|text|border|ring|fill|stroke|from|to|via|shadow|outline|divide|accent|caret|decoration)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]/g;
 
-// The ONLY raw exception (UI-SPEC §Token Architecture): theme-independent
-// Dialog.Backdrop scrims. Per-file expected bg-black/50 counts. Three-way
-// mirror: this const <-> the index.css header comment <-> the UI-SPEC —
-// updated together.
+// The ONLY raw exception (IN-01, 10-UI-SPEC §Token Architecture & Hygiene):
+// theme-independent Dialog.Backdrop scrims at the EXACT "bg-black/50" alpha —
+// per-file expected counts. Three-way mirror: this const <-> the index.css
+// header comment <-> the UI-SPEC — updated together. The counts are byte-stable
+// through Phase 10 (none of these 7 files opens this phase).
 const BG_BLACK_SCRIM_ALLOWLIST: Record<string, number> = {
   "auth/ProfileScreen.tsx": 1,
   "admin/ModerationDialogs.tsx": 2,
@@ -81,9 +82,15 @@ const BG_BLACK_SCRIM_ALLOWLIST: Record<string, number> = {
   "reports/ReportDialog.tsx": 1,
 };
 
-// Bare whites/black: bg-black/<alpha> scrims ride the allowlist; every other
-// bare hit (bg-white, text-white, unmodified bg-black) is contraband.
-const BARE = /\b(bg-white|text-white|bg-black)(\/[0-9.]+)?\b/g;
+// Bare whites/black — WIDENED (IN-02, 10-UI-SPEC §Token Architecture & Hygiene):
+// the full color-utility family against black|white, matching WITH or WITHOUT an
+// alpha suffix. Phase 9 scanned only bg-white/text-white/bg-black; the widened
+// family closes the gate gap (border-white, ring-black/20, shadow-white, … are
+// contraband from now on). The ONLY exception (IN-01) is the exact "bg-black/50"
+// scrim string riding the per-file allowlist below — the same family utility at
+// any other alpha (bg-black/40, bg-white/50, text-black/80) is a raw hit.
+const BARE =
+  /\b(bg|text|border|ring|fill|stroke|from|to|via|shadow|outline|divide|accent|caret|decoration)-(black|white)(\/[0-9.]+)?\b/g;
 
 interface RawHit {
   file: string;
@@ -100,7 +107,9 @@ function scanRawHits(): RawHit[] {
     }
     let scrimCount = 0;
     for (const match of source.matchAll(BARE)) {
-      if (match[1] === "bg-black" && match[2] !== undefined) {
+      // IN-01 exact-alpha: only the exact "bg-black/50" string counts toward the
+      // allowlist — any other utility/alpha combination in the family is a hit.
+      if (match[0] === "bg-black/50") {
         scrimCount += 1;
       } else {
         hits.push({ file, match: match[0] });
