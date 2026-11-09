@@ -346,7 +346,7 @@ export function FeedPage() {
         {/* Campus Noticeboard Masthead (UI-SPEC v2.0, Bolder) */}
         <div className="flex flex-col gap-1 border-b border-border/60 pt-1 pb-4">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-            <h2 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h2 className="font-heading text-2xl font-semibold tracking-tight text-balance text-foreground sm:text-3xl">
               LNMIIT Campus Classifieds
             </h2>
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -409,7 +409,7 @@ export function FeedPage() {
               className="h-10 w-full pr-14 pl-9 text-sm"
             />
             <div className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1.5">
-              {rawQ ? (
+              {searchInput ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -421,7 +421,7 @@ export function FeedPage() {
                   <X />
                 </Button>
               ) : (
-                <kbd className="pointer-events-none hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+                <kbd className="pointer-events-none hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline-block">
                   /
                 </kbd>
               )}
@@ -463,7 +463,7 @@ export function FeedPage() {
               <SlidersHorizontal className="size-3.5" />
               <span>Filters</span>
               {activeFacetCount > 0 && (
-                <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground">
+                <span className="flex size-4.5 items-center justify-center rounded-full bg-primary text-xs leading-none font-medium text-primary-foreground">
                   {activeFacetCount}
                 </span>
               )}
@@ -573,7 +573,7 @@ export function FeedPage() {
                             min={0}
                             value={draftMin}
                             onChange={(event) =>
-                              setDraftMin(event.target.value)
+                              setDraftMin(event.target.value.replace(/\D/g, ""))
                             }
                             className="pl-6"
                           />
@@ -595,7 +595,7 @@ export function FeedPage() {
                             min={0}
                             value={draftMax}
                             onChange={(event) =>
-                              setDraftMax(event.target.value)
+                              setDraftMax(event.target.value.replace(/\D/g, ""))
                             }
                             className="pl-6"
                           />
@@ -669,7 +669,7 @@ export function FeedPage() {
             aria-live="polite"
             aria-atomic="true"
           >
-            <h2 className="font-heading text-xl font-semibold">
+            <h2 className="font-heading text-xl font-semibold text-balance">
               Results for “{rawQ}”
             </h2>
             {items.length > 0 && (
@@ -725,7 +725,7 @@ export function FeedPage() {
         ) : items.length === 0 ? (
           hasAnyParam ? (
             <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <h2 className="font-heading text-xl font-semibold">
+              <h2 className="font-heading text-xl font-semibold text-balance">
                 Nothing matches your filters
               </h2>
               <p className="text-sm text-muted-foreground">
@@ -737,7 +737,7 @@ export function FeedPage() {
             </div>
           ) : (
             <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <h2 className="font-heading text-xl font-semibold">
+              <h2 className="font-heading text-xl font-semibold text-balance">
                 No listings yet
               </h2>
               <p className="max-w-sm text-sm text-muted-foreground">

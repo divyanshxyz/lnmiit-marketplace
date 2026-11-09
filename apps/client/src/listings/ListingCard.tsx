@@ -192,13 +192,19 @@ export function ListingCard({
         {/* (2) price — mono tabular figures at 16px/600 (10-UI-SPEC
               Typography: the single biggest card-scannability change);
               negotiable is quiet muted text on the same line, never a badge
-              (UI-02). */}
+              (UI-02). Adapt (critique P1): the separating space lives OUTSIDE
+              the whitespace-nowrap span, so a narrow 2-col card breaks BEFORE
+              the suffix — "₹12,499" / "· Negotiable" — and the middot can
+              never orphan onto the price line. */}
         <p className="font-mono text-base font-semibold tabular-nums">
           {formatPrice(listing.price)}
           {listing.negotiable && (
-            <span className="text-sm font-normal text-muted-foreground">
-              {" · Negotiable"}
-            </span>
+            <>
+              {" "}
+              <span className="text-sm font-normal whitespace-nowrap text-muted-foreground">
+                {"· Negotiable"}
+              </span>
+            </>
           )}
         </p>
         {/* (3) title — h3 so screen-reader users can navigate listings by
@@ -207,11 +213,18 @@ export function ListingCard({
         <h3 className="truncate text-sm" title={listing.title}>
           {listing.title}
         </h3>
-        {/* (4) meta row — ONE row (the visible density delta): condition
-              outline → hostel secondary (the kraft chip IS the trust signal) →
-              muted time-ago. "Negotiable" left the row (quiet price-line text,
-              UI-02). mt-auto keeps the row pinned to the bottom baseline
-              across a grid row (the 04-04 alignment intent, merged). */}
+        {/* (4) meta row — ONE row at lg+ (the visible density delta):
+              condition outline → hostel secondary (the kraft chip IS the trust
+              signal) → muted time-ago. "Negotiable" left the row (quiet
+              price-line text, UI-02). mt-auto keeps the row pinned to the
+              bottom baseline across a grid row (the 04-04 alignment intent,
+              merged). Adapt (critique P1): below lg the cards are 2/3-col and
+              the time-ago never fits the badge row — it wrapped mid-row on
+              some cards and not others, ragging the grid's bottom baselines.
+              The wrap is now DELIBERATE and uniform: w-full puts time-ago on
+              its own full-width line on every sub-lg card, text-xs rides the
+              badge rung (also killing the "on 12 Aug" 29-day rung shift);
+              lg+ restores the pinned one-row text-sm. */}
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-0.5">
           <Badge variant="outline" className="whitespace-nowrap">
             {CONDITION_LABELS[listing.condition]}
@@ -219,7 +232,7 @@ export function ListingCard({
           <Badge variant="secondary" className="whitespace-nowrap">
             {listing.hostel}
           </Badge>
-          <span className="text-sm text-muted-foreground">
+          <span className="w-full text-xs text-muted-foreground lg:w-auto lg:text-sm">
             {timeAgo(listing.createdAt)}
           </span>
         </div>

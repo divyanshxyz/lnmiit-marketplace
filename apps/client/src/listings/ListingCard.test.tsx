@@ -56,6 +56,22 @@ describe("ListingCard (D-02 lean anatomy, 10-UI-SPEC §3)", () => {
     expect(screen.getByText("BH1").parentElement).toBe(
       screen.getByText("just now").parentElement,
     );
+    // Adapt re-pin (critique P1): the negotiable suffix is ONE unbreakable
+    // "· Negotiable" unit — the separating space lives OUTSIDE the span, so a
+    // narrow 2-col card breaks before the suffix and the middot never orphans
+    // onto the price line ("₹5,000 ·" / "Negotiable" is structurally
+    // impossible now).
+    const suffix = screen.getByText("· Negotiable");
+    expect(suffix.className).toContain("whitespace-nowrap");
+    expect(suffix.textContent).toBe("· Negotiable");
+    // Sub-lg time-ago policy (critique P1): deliberate own-line below lg —
+    // w-full forces the wrap uniformly on every 2/3-col card (no more ragged
+    // bottom baselines), text-xs rides the badge rung (kills the "on 12 Aug"
+    // 29-day rung shift); lg+ restores the pinned one-row text-sm.
+    const timeSpan = screen.getByText("just now");
+    for (const cls of ["w-full", "text-xs", "lg:w-auto", "lg:text-sm"]) {
+      expect(timeSpan.className).toContain(cls);
+    }
     // Real cover: the deliveryUrl card preset img is the Card's first child
     // (BASE carries no stamp and no chip — the bare-payload structural rule).
     const img = document.querySelector(
