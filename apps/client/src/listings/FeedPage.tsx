@@ -16,6 +16,7 @@ import { cn } from "cn";
 import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
+import { PageHeader } from "@/components/PageHeader";
 import { Input } from "@/input";
 import { Label } from "@/label";
 import { Skeleton } from "@/skeleton";
@@ -28,14 +29,16 @@ import { useSession } from "../stores/session";
 import { CompactCardStrip } from "./compactCardStrip";
 import { ListingCard } from "./ListingCard";
 
-// Feed page (UI-SPEC S2, DISC-01/02/04/05/07): the anonymous-capable browse
-// surface — chip row (search + 9 category + 5 hostel + 4 condition chips + price
-// popover + Clear all), my-hostel explainer, the client-side recently-viewed
-// strip, search header, D-01 photo grid of D-02 lean cards, and load-more
-// pagination. Every filter/search state is URL-addressable (D-04): params
-// round-trip through useSearchParams and the ["listings", params] query key;
-// chip/param changes push history so back-button walks states. Server state
-// rides useInfiniteQuery over apiFetch (transport unchanged).
+// Feed page (UI-SPEC S2, DISC-01/02/04/05/07; restyled per 10-UI-SPEC §2 —
+// UI-05/UI-15): the anonymous-capable browse surface — the PageHeader
+// "Marketplace" masthead (the my-hostel explainer rides its meta slot when
+// shown), chip row (search + 9 category + 5 hostel + 4 condition chips + price
+// popover + Clear all), the client-side recently-viewed strip, search header,
+// D-01 photo grid of D-02 lean cards, and load-more pagination. Every
+// filter/search state is URL-addressable (D-04): params round-trip through
+// useSearchParams and the ["listings", params] query key; chip/param changes
+// push history so back-button walks states. Server state rides
+// useInfiniteQuery over apiFetch (transport unchanged).
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
@@ -78,8 +81,11 @@ function SkeletonCard() {
   );
 }
 
-// Chip = Button size=sm rounded-full; inactive outline / active secondary
-// (accent stays reserved for CTAs). Single-select per axis is the caller's job.
+// Chip = Button size=sm rounded-full; inactive outline / active default — the
+// accent fill is the 09 accent list's "active filter-chip fill" realized
+// (10-UI-SPEC §2: the v1 secondary fill is superseded; aria-pressed and the
+// shrink-0 rounded-full classes stay frozen). Single-select per axis is the
+// caller's job.
 function FilterChip({
   label,
   active,
@@ -93,7 +99,7 @@ function FilterChip({
     <Button
       type="button"
       size="sm"
-      variant={active ? "secondary" : "outline"}
+      variant={active ? "default" : "outline"}
       className="shrink-0 rounded-full"
       aria-pressed={active}
       onClick={onToggle}
@@ -344,25 +350,24 @@ export function FeedPage() {
   const hasRefinements = activeFacetCount > 0;
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-6">
-      <h1 className="sr-only">Campus Marketplace Feed</h1>
+    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <div className="flex flex-col gap-5">
-        {/* Campus Noticeboard Masthead (UI-SPEC v2.0, Bolder) */}
-        <div className="flex flex-col gap-1 border-b border-border/60 pt-1 pb-4">
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-            <h2 className="font-heading text-2xl font-semibold tracking-tight text-balance text-foreground sm:text-3xl">
-              LNMIIT Campus Classifieds
-            </h2>
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-success" />
-              Verified @lnmiit.ac.in Community
-            </span>
-          </div>
-          <p className="text-sm text-pretty text-muted-foreground">
-            The student noticeboard for buying and selling textbooks, cycles,
-            room coolers, and essentials peer-to-peer.
-          </p>
-        </div>
+        {/* (1) Marketplace masthead (UI-05, 10-UI-SPEC §2): the minted
+            PageHeader composition replaces the inline noticeboard masthead —
+            "Marketplace" is the h1 (PageHeader owns the page landmark per the
+            10-02 h1-vs-h2 discipline, so the old sr-only h1 goes with the
+            inline masthead it superseded), and the my-hostel explainer rides
+            the header's meta slot exactly when showExplainer holds (the spec's
+            sanctioned move; the standalone explainer paragraph below is gone).
+            Gutters step 16→24px across breakpoints (px-4 sm:px-6). */}
+        <PageHeader
+          title="Marketplace"
+          meta={
+            showExplainer
+              ? `Listings from your hostel (${user.hostel}) appear first.`
+              : undefined
+          }
+        />
 
         {/* Unauthenticated visitor orientation banner (Clarify) */}
         {status !== "authenticated" && (
@@ -550,7 +555,7 @@ export function FeedPage() {
                     <Button
                       type="button"
                       size="sm"
-                      variant={priceActive ? "secondary" : "outline"}
+                      variant={priceActive ? "default" : "outline"}
                       className="shrink-0 rounded-full"
                       aria-pressed={priceActive}
                     />
@@ -654,22 +659,17 @@ export function FeedPage() {
           </div>
         </div>
 
-        {/* (2) My-hostel explainer (DISC-05). */}
-        {showExplainer && (
-          <p className="text-sm text-muted-foreground">
-            Listings from your hostel ({user.hostel}) appear first.
-          </p>
-        )}
-
-        {/* (3) Recently-viewed strip (DISC-07) — client-side store; absent at
+        {/* (2) Recently-viewed strip (DISC-07) — client-side store; absent at
             zero, most-recent-first, capped at 12 by the store itself. */}
         <CompactCardStrip heading="Recently viewed" items={recentlyViewed} />
 
-        {/* (4) Search header — only when q is active; 0 results renders the
-            results-empty state instead of the count. */}
+        {/* (3) Search header — only when q is active; 0 results renders the
+            results-empty state instead of the count. The stack breathes at
+            gap-1 (10-UI-SPEC §2) and the count line is mono tabular (the
+            figures rule: "12 listings" renders in Geist Mono). */}
         {rawQ && (
           <div
-            className="flex flex-col gap-0.5"
+            className="flex flex-col gap-1"
             aria-live="polite"
             aria-atomic="true"
           >
@@ -677,14 +677,14 @@ export function FeedPage() {
               Results for “{rawQ}”
             </h2>
             {items.length > 0 && (
-              <p className="text-sm text-muted-foreground">
+              <p className="font-mono text-sm text-muted-foreground tabular-nums">
                 {items.length} {items.length === 1 ? "listing" : "listings"}
               </p>
             )}
           </div>
         )}
 
-        {/* (4.5) Favorites-snapshot failure (E2, 04-05): the destructive Alert
+        {/* (3.5) Favorites-snapshot failure (E2, 04-05): the destructive Alert
             mounts above the grid and Try again re-fires the favorites query —
             the grid itself is unaffected, hearts stay disabled-unsaved. */}
         {favoriteSlugs.isError && (
@@ -704,9 +704,9 @@ export function FeedPage() {
           </Alert>
         )}
 
-        {/* (5) Grid + documented states. */}
+        {/* (4) Grid + documented states. */}
         {feed.isPending ? (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
             {Array.from({ length: 8 }, (_, index) => (
               <SkeletonCard key={index} />
             ))}
@@ -764,7 +764,7 @@ export function FeedPage() {
           )
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
               {items.map((item) => (
                 <ListingCard
                   key={item.slug}

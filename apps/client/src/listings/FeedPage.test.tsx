@@ -220,6 +220,31 @@ describe("FeedPage — chip row and URL state (D-04)", () => {
     );
   });
 
+  it("active filter chips ride the accent fill while inactive chips stay outline (10-UI-SPEC §2)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [CARD_A], nextCursor: null })),
+    );
+    const user = userEvent.setup();
+    renderListings(<FeedPage />, { route: "/", session: "anonymous" });
+    await screen.findByText("Hero Sprint pro cycle");
+    // Inactive chip: outline variant — no accent fill on the class list
+    // (jsdom performs no layout — the class list IS the contract).
+    const cycles = screen.getByRole("button", { name: "Cycles" });
+    expect(cycles.className).not.toContain("bg-primary");
+    expect(cycles.getAttribute("aria-pressed")).toBe("false");
+    await user.click(cycles);
+    // Active chip: the accent fill (bg-primary) with aria-pressed preserved —
+    // the 09 accent list's "active filter-chip fill" realized (UI-05).
+    const active = screen.getByRole("button", { name: "Cycles" });
+    expect(active.className).toContain("bg-primary");
+    expect(active.getAttribute("aria-pressed")).toBe("true");
+    // A sibling category chip stays outline.
+    expect(
+      screen.getByRole("button", { name: "Textbooks" }).className,
+    ).not.toContain("bg-primary");
+  });
+
   it("the active price chip label is pinned — apply min 200 / max 1500 reads ₹200–₹1,500", async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
       jsonRes({ items: [CARD_A], nextCursor: null }),

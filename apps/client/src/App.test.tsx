@@ -308,7 +308,11 @@ describe("App", () => {
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
-    const header = screen.getByRole("banner");
+    // 10-04 note: the feed's PageHeader masthead (10-UI-SPEC §6) also computes
+    // the banner role under jsdom's role table — the SHELL BAR is the document's
+    // FIRST banner (App renders it before the routed page), so the shell
+    // queries scope to [0]; every assertion below is unchanged.
+    const header = screen.getAllByRole("banner")[0];
     const names = Array.from(header.querySelectorAll("button")).map(
       (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
     );
@@ -374,7 +378,11 @@ describe("App", () => {
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
-    const header = screen.getByRole("banner");
+    // 10-04 note: the feed's PageHeader masthead (10-UI-SPEC §6) also computes
+    // the banner role under jsdom's role table — the SHELL BAR is the document's
+    // FIRST banner (App renders it before the routed page), so the shell
+    // queries scope to [0]; every assertion below is unchanged.
+    const header = screen.getAllByRole("banner")[0];
     // S1 member nav order (05-04, D-11): Chats leads the group — Chats ->
     // Saved -> My listings -> the existing cluster (Sell first). The locked
     // 04-05 invariants hold (all nav links precede Sell; Saved before My
@@ -501,7 +509,11 @@ describe("App", () => {
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
-    const header = screen.getByRole("banner");
+    // 10-04 note: the feed's PageHeader masthead (10-UI-SPEC §6) also computes
+    // the banner role under jsdom's role table — the SHELL BAR is the document's
+    // FIRST banner (App renders it before the routed page), so the shell
+    // queries scope to [0]; every assertion below is unchanged.
+    const header = screen.getAllByRole("banner")[0];
     // Locked order: Chats -> Saved -> My listings -> Admin -> then Sell.
     const names = Array.from(header.querySelectorAll("button")).map(
       (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
