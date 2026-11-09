@@ -65,6 +65,12 @@ interface FeedRow {
   // — mine cards carry it (true for takedowns, false for live rows) while feed/search
   // projections omit it (Pitfall 3: the 06-05 stamp renders on the marker alone).
   moderatorRemoved?: boolean;
+  // NON-OPTIONAL (UI-01, 10-UI-SPEC §The One Sanctioned Wire Extension): ALL FOUR raw
+  // card SELECTs (browse x2, search, mine) project the correlated ListingImage COUNT,
+  // so every row carries it. The shared schema's optionality is stale-payload tolerance
+  // only — a live projection always has a count (0-image rows omit the field in toCards,
+  // matching the schema's min(1) "absent, never zero" rule).
+  imageCount: number;
 }
 
 /** Search rows carry the boundary rank for the (rank, id) keyset + cursor token. */
@@ -94,7 +100,11 @@ function encodeSearchCursor(row: SearchFeedRow): string {
 
 /** Wire cards (D-02 lean contents) — the same projection both branches return. Rows
  * that SELECTed status (mine only, 04-01) carry it; feed rows omit it (D-05). The
- * moderatorRemoved marker (mine only, 06-03) rides the same optional mechanism. */
+ * moderatorRemoved marker (mine only, 06-03) rides the same optional mechanism.
+ * imageCount (UI-01, 10-UI-SPEC §The One Sanctioned Wire Extension): every caller's
+ * SELECT projects it, so every row with images carries it; a 0-image row OMITS the
+ * field — the shared schema pins min(1) (absent, never zero) and the routes re-parse
+ * outbound payloads through it, so emitting 0 would reject the whole page. */
 function toCards(rows: FeedRow[]) {
   return rows.map((row) => ({
     slug: row.slug,
@@ -109,6 +119,7 @@ function toCards(rows: FeedRow[]) {
     ...(row.moderatorRemoved !== undefined
       ? { moderatorRemoved: Boolean(row.moderatorRemoved) }
       : {}),
+    ...(row.imageCount > 0 ? { imageCount: row.imageCount } : {}),
   }));
 }
 
@@ -149,7 +160,11 @@ export async function browseFeed(
         (SELECT li."publicId" FROM "ListingImage" li
           WHERE li."listingId" = "Listing"."id"
           ORDER BY li."sortOrder" ASC, li."id" ASC
-          LIMIT 1) AS "coverPublicId"
+          LIMIT 1) AS "coverPublicId",
+      (SELECT COUNT(*)::int FROM "ListingImage" li
+        WHERE li."listingId" = "Listing"."id") AS "imageCount",
+        (SELECT COUNT(*)::int FROM "ListingImage" li
+          WHERE li."listingId" = "Listing"."id") AS "imageCount"
       FROM "Listing"
       WHERE "Listing"."deletedAt" IS NULL
         AND "Listing".status = 'AVAILABLE'
@@ -188,7 +203,11 @@ export async function browseFeed(
         (SELECT li."publicId" FROM "ListingImage" li
           WHERE li."listingId" = "Listing"."id"
           ORDER BY li."sortOrder" ASC, li."id" ASC
-          LIMIT 1) AS "coverPublicId"
+          LIMIT 1) AS "coverPublicId",
+      (SELECT COUNT(*)::int FROM "ListingImage" li
+        WHERE li."listingId" = "Listing"."id") AS "imageCount",
+        (SELECT COUNT(*)::int FROM "ListingImage" li
+          WHERE li."listingId" = "Listing"."id") AS "imageCount"
       FROM "Listing"
       WHERE "Listing"."deletedAt" IS NULL
         AND "Listing".status = 'AVAILABLE'
@@ -273,7 +292,9 @@ export async function searchFeed(
       (SELECT li."publicId" FROM "ListingImage" li
         WHERE li."listingId" = "Listing"."id"
         ORDER BY li."sortOrder" ASC, li."id" ASC
-        LIMIT 1) AS "coverPublicId"
+        LIMIT 1) AS "coverPublicId",
+      (SELECT COUNT(*)::int FROM "ListingImage" li
+        WHERE li."listingId" = "Listing"."id") AS "imageCount"
     FROM "Listing", websearch_to_tsquery('english', ${q}) AS query
     WHERE "Listing"."deletedAt" IS NULL
       AND "Listing".status = 'AVAILABLE'
@@ -327,7 +348,10 @@ interface CardRow {
   images: { publicId: string; sortOrder: number }[];
 }
 
-/** Wire card projection — cover = first image by sortOrder (D-06), null when bare. */
+/** Wire card projection — cover = first image by sortOrder (D-06), null when bare.
+ * imageCount (UI-01, 10-UI-SPEC §The One Sanctioned Wire Extension): the images
+ * relation is already included and sortOrder-ordered, so the count is its length; a
+ * 0-image row omits the field (the schema pins min(1) — absent, never zero). */
 function toCard(row: CardRow): ListingCard {
   return {
     slug: row.slug,
@@ -338,6 +362,7 @@ function toCard(row: CardRow): ListingCard {
     hostel: row.hostel,
     coverPublicId: row.images[0]?.publicId ?? null,
     createdAt: row.createdAt.toISOString(),
+    ...(row.images.length > 0 ? { imageCount: row.images.length } : {}),
   };
 }
 
@@ -456,7 +481,9 @@ export async function getMyListings(
       (SELECT li."publicId" FROM "ListingImage" li
         WHERE li."listingId" = "Listing"."id"
         ORDER BY li."sortOrder" ASC, li."id" ASC
-        LIMIT 1) AS "coverPublicId"
+        LIMIT 1) AS "coverPublicId",
+      (SELECT COUNT(*)::int FROM "ListingImage" li
+        WHERE li."listingId" = "Listing"."id") AS "imageCount"
     FROM "Listing"
     WHERE "Listing"."sellerId" = ${userId}
       AND ("Listing"."deletedAt" IS NULL OR "Listing"."moderatedAt" IS NOT NULL)

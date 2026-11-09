@@ -3,4 +3,5 @@ dist/
 apps/server/src/generated/
 .planning/
 .zcode/
+.gsd/
 package-lock.json

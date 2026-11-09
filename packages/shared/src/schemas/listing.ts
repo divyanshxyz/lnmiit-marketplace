@@ -177,6 +177,15 @@ export const listingCardSchema = z.object({
   // projections omit it and seller-deleted rows never carry it (Pitfall 3: the
   // "Taken down" stamp renders on the marker, never on deletedAt alone).
   moderatorRemoved: z.boolean().optional(),
+  // Phase 10 (UI-01, 10-UI-SPEC §The One Sanctioned Wire Extension): the phase's ONE
+  // sanctioned wire extension — a display-only photo count projected by the feed/
+  // mine/saved/detail-card queries from the DB's ListingImage relation (COUNT subquery /
+  // images.length — server-derived, never client-computed). ADDITIVE OPTIONAL: stale
+  // payloads without it parse unchanged (zero churn), and the field is ABSENT when a row
+  // has no images — min(1) means the server never emits 0. It changes no cache key, no
+  // mutation, no route (a SELECT projection of data the DB already holds), and the
+  // client trusts it for nothing but the >1 photo-count chip.
+  imageCount: z.number().int().min(1).optional(),
 });
 
 /** The feed wire response: one page of cards + the opaque next-page cursor. */

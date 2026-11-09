@@ -270,4 +270,19 @@ describe("FAV-02 — the saved-page read", () => {
       expect.arrayContaining([keep.slug, reserved.slug, sold.slug]),
     );
   });
+
+  it("projects imageCount = the listing's image count on saved items (UI-01, 10-UI-SPEC wire extension)", async () => {
+    const items = await listFavorites(saverId!);
+    const bySlug = new Map(items.map((item) => [item.slug, item]));
+    // Server-derived truth: the saved card's count mirrors the joined ListingImage
+    // relation (each fixture creates exactly one image — the DB count is the oracle).
+    const keepCount = await prisma.listingImage.count({
+      where: { listingId: keep.id },
+    });
+    expect(keepCount).toBe(1);
+    expect(bySlug.get(keep.slug)?.imageCount).toBe(keepCount);
+    expect(bySlug.get(sold.slug)?.imageCount).toBe(
+      await prisma.listingImage.count({ where: { listingId: sold.id } }),
+    );
+  });
 });

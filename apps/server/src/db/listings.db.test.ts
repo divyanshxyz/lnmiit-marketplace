@@ -856,3 +856,72 @@ describe("getMyListings moderator-removed widening + detail seller id (06-03 D-0
     expect(detail.slug).toBe(live.slug);
   });
 });
+
+// The 10-UI-SPEC §The One Sanctioned Wire Extension (UI-01): imageCount — the
+// display-only photo count projected by EVERY card read from the DB's ListingImage
+// relation (server-derived; the client trusts it for nothing but the >1 chip).
+// Fixtures live in this describe's own beforeAll so they never disturb the exact
+// row counts asserted above.
+describe("imageCount projection (UI-01, 10-UI-SPEC wire extension)", () => {
+  let trio: { id: string; slug: string }; // 3 images — the count fixture
+
+  beforeAll(async () => {
+    trio = await createListing("trio", {
+      images: [
+        { publicId: `listings/db-trio-a-${suffix}`, sortOrder: 0 },
+        { publicId: `listings/db-trio-b-${suffix}`, sortOrder: 1 },
+        { publicId: `listings/db-trio-c-${suffix}`, sortOrder: 2 },
+      ],
+    });
+  });
+
+  it("a browseFeed card projects imageCount = the correlated ListingImage COUNT (3)", async () => {
+    // trio is this suite's newest row (the shared seq clock), so it leads page 1.
+    const feed = await browseFeed({ viewerHostel: null });
+    const card = mine(feed.items).find((item) => item.slug === trio.slug);
+    expect(card?.imageCount).toBe(3);
+  });
+
+  it("the detail payload projects imageCount on the listing and every moreFromSeller card", async () => {
+    const detail = await getListingBySlug(trio.slug, null);
+    expect(detail.imageCount).toBe(3);
+    expect(detail.moreFromSeller.length).toBeGreaterThan(0);
+    // The strip rides the same toCard projection — each card's count mirrors its own
+    // images relation. Present implies ≥ 1 (min(1) — never 0): the suite's bare
+    // slug-reuse fixture (a live AVAILABLE row with NO images) legitimately omits
+    // the field instead of emitting a zero count.
+    for (const card of detail.moreFromSeller) {
+      if (card.imageCount !== undefined) {
+        expect(card.imageCount).toBeGreaterThanOrEqual(1);
+      }
+    }
+    // At least one strip card carries a real count — the projection is not silently
+    // missing from the strip (this seller's imaged rows are newer than the bare one).
+    expect(
+      detail.moreFromSeller.some((card) => card.imageCount !== undefined),
+    ).toBe(true);
+  });
+
+  it("the mine feed's raw-SQL branch projects imageCount too (the fourth card SELECT)", async () => {
+    const all: { slug: string; imageCount?: number }[] = [];
+    let cursor: string | null = null;
+    let guard = 0;
+    do {
+      const page = await getMyListings(
+        sellerId!,
+        cursor
+          ? (() => {
+              const decoded = cursorSchema.parse(cursor);
+              return "c" in decoded ? decoded : null;
+            })()
+          : null,
+      );
+      all.push(...page.items);
+      cursor = page.nextCursor;
+      guard += 1;
+      expect(guard).toBeLessThan(50);
+    } while (cursor !== null);
+    const trioRow = all.find((row) => row.slug === trio.slug);
+    expect(trioRow?.imageCount).toBe(3);
+  });
+});

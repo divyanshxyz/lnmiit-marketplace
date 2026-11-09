@@ -77,6 +77,12 @@ export async function listFavorites(userId: string): Promise<SavedListing[]> {
       hostel: row.listing.hostel,
       coverPublicId: row.listing.images[0]?.publicId ?? null,
       createdAt: row.listing.createdAt.toISOString(),
+      // UI-01 (10-UI-SPEC §The One Sanctioned Wire Extension): the saved page's cards
+      // carry the same display-only photo count the feed cards do — the joined images
+      // relation's length (server-derived); a 0-image row omits the field (min(1)).
+      ...(row.listing.images.length > 0
+        ? { imageCount: row.listing.images.length }
+        : {}),
       status: row.listing.status, // the CURRENT status — SOLD/ARCHIVED favorites stay listed (FAV-02 literal)
       savedAt: row.createdAt.toISOString(),
     }));

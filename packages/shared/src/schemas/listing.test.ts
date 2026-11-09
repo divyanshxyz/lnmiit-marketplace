@@ -220,6 +220,48 @@ describe("cursorSchema", () => {
   });
 });
 
+describe("listingCardSchema imageCount (UI-01, 10-UI-SPEC wire extension)", () => {
+  // The same minimal card fixture the feedResponseSchema describe parses — the
+  // stale-payload zero-churn proof rides it (10-UI-SPEC: absent → the chip simply
+  // never renders).
+  const cardFixture = {
+    slug: "mountain-cycle-abc12345",
+    title: "Mountain cycle",
+    price: 150_000,
+    condition: "GOOD",
+    negotiable: true,
+    hostel: "BH1",
+    coverPublicId: null,
+    createdAt: "2026-10-30T10:00:00.000Z",
+  };
+
+  it("parses a stale payload with the field absent (additive, zero churn)", () => {
+    const card = listingCardSchema.parse(cardFixture);
+    expect(card.imageCount).toBeUndefined();
+  });
+
+  it("accepts imageCount 1 and 3 (the server-derived projection values)", () => {
+    expect(
+      listingCardSchema.parse({ ...cardFixture, imageCount: 1 }).imageCount,
+    ).toBe(1);
+    expect(
+      listingCardSchema.parse({ ...cardFixture, imageCount: 3 }).imageCount,
+    ).toBe(3);
+  });
+
+  it("rejects 0, -1, and 2.5 (int + min(1) — absent when there are no images, never zero)", () => {
+    expect(() =>
+      listingCardSchema.parse({ ...cardFixture, imageCount: 0 }),
+    ).toThrow();
+    expect(() =>
+      listingCardSchema.parse({ ...cardFixture, imageCount: -1 }),
+    ).toThrow();
+    expect(() =>
+      listingCardSchema.parse({ ...cardFixture, imageCount: 2.5 }),
+    ).toThrow();
+  });
+});
+
 describe("feedResponseSchema", () => {
   it("parses a minimal feed body with a nullable nextCursor", () => {
     const card = listingCardSchema.parse({
