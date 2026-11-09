@@ -1,7 +1,6 @@
 import type { ListingCard } from "@lnm/shared";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Label } from "@/label";
 import { Skeleton } from "@/skeleton";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
@@ -34,6 +33,8 @@ function StripImage({ publicId }: { publicId: string | null }) {
         <img
           src={deliveryUrl(publicId, "strip")}
           alt=""
+          loading="lazy"
+          decoding="async"
           onLoad={() => setLoaded(true)}
           className={`aspect-square w-full object-cover ${loaded ? "opacity-100" : "opacity-0"}`}
         />
@@ -56,9 +57,12 @@ export function CompactCardStrip({
   items: StripItem[];
 }) {
   if (items.length === 0) return null;
+  const headingId = `strip-${heading.toLowerCase().replace(/\s+/g, "-")}`;
   return (
-    <section className="flex flex-col gap-2">
-      <Label className="font-semibold">{heading}</Label>
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h2 id={headingId} className="text-sm font-semibold">
+        {heading}
+      </h2>
       {/* Horizontal scroll row — same hidden-scrollbar treatment as the feed's
           chip row (no fake scrollbar chrome). snap-x + snap-start children. */}
       <div className="flex snap-x [scrollbar-width:none] gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">

@@ -105,6 +105,8 @@ export function ListingCard({
     <img
       src={deliveryUrl(listing.coverPublicId, "card")}
       alt=""
+      loading="lazy"
+      decoding="async"
       className="aspect-square w-full object-cover"
     />
   ) : (
@@ -113,7 +115,10 @@ export function ListingCard({
     </div>
   );
   const body = (
-    <Card size="sm" className="h-full pt-0">
+    <Card
+      size="sm"
+      className="h-full pt-0 transition-all duration-150 hover:ring-foreground/20"
+    >
       {/* (1) image — real cover via the fixed card transform; null cover keeps
             the defensive muted square (fallback only). The stamp renders ONLY
             with a present overlay source (moderatorRemoved marker or a
@@ -127,21 +132,29 @@ export function ListingCard({
       ) : (
         cover
       )}
-      <CardContent className="flex flex-col gap-1">
+      <CardContent className="flex flex-1 flex-col gap-1">
         {/* (2) price */}
         <p className="text-base font-semibold">{formatPrice(listing.price)}</p>
         {/* (3) title */}
         <p className="truncate text-sm" title={listing.title}>
           {listing.title}
         </p>
-        {/* (4) meta row — flex-wrap, 4px gaps */}
-        <div className="flex flex-wrap gap-1">
-          <Badge variant="secondary">{listing.hostel}</Badge>
-          <Badge variant="outline">{CONDITION_LABELS[listing.condition]}</Badge>
-          {listing.negotiable && <Badge variant="secondary">Negotiable</Badge>}
+        {/* (4) meta row — flex-wrap, 4px gaps, unbroken pills */}
+        <div className="flex flex-wrap items-center gap-1">
+          <Badge variant="secondary" className="whitespace-nowrap">
+            {listing.hostel}
+          </Badge>
+          <Badge variant="outline" className="whitespace-nowrap">
+            {CONDITION_LABELS[listing.condition]}
+          </Badge>
+          {listing.negotiable && (
+            <Badge variant="secondary" className="whitespace-nowrap">
+              Negotiable
+            </Badge>
+          )}
         </div>
-        {/* (5) time-ago */}
-        <p className="text-sm text-muted-foreground">
+        {/* (5) time-ago — pinned to bottom baseline across row */}
+        <p className="mt-auto pt-0.5 text-sm text-muted-foreground">
           {timeAgo(listing.createdAt)}
         </p>
       </CardContent>
@@ -150,7 +163,7 @@ export function ListingCard({
   const link = (
     <Link
       to={`/listings/${listing.slug}`}
-      className="block h-full rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="block h-full rounded-xl transition-transform duration-150 outline-none hover:-translate-y-0.5 focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       {body}
     </Link>
@@ -165,7 +178,7 @@ export function ListingCard({
         type="button"
         variant="ghost"
         size="icon"
-        className="absolute top-2 right-2 rounded-full bg-background/80 backdrop-blur-sm"
+        className="absolute top-2 right-2 rounded-full bg-background/80 backdrop-blur-sm after:absolute after:-inset-1.5 after:content-['']"
         aria-pressed={saved}
         aria-label={
           saved ? `Remove ${listing.title} from saved` : `Save ${listing.title}`
