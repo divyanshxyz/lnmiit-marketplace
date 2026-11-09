@@ -74,13 +74,17 @@ function AdminRoleGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-// App chrome (UI-SPEC S1, D-03 shell swap): h-14 top bar (bg-card, border-b
-// border-border) — app name left; the right cluster swaps by session status:
-// anonymous renders a ghost "Sign in" -> /auth where the member cluster sits (no
-// Sell CTA — visitors get no dead auth-wall click); authenticated leads with the
-// emerald "Sell" CTA (Plus icon -> /listings/new, 03-08) before the Phase 2
-// cluster (display name truncated max-w-40 with full value in title, Verified
-// badge, ghost "Log out"). Sell/Sign in always visible; targets stay >= 32px.
+// App chrome (10-UI-SPEC §Surface Contracts §1 "Shell (AppShell in App.tsx)",
+// UI-04 — the Phase 10 restyle of the UI-SPEC S1, D-03 shell swap): the h-14
+// top bar (bg-card, border-b border-border) is now the scroll-anchored app
+// bar — sticky top-0 z-40 — app name left; the right cluster swaps by session
+// status: anonymous renders a ghost "Sign in" -> /auth where the member cluster
+// sits (no Sell CTA — visitors get no dead auth-wall click); authenticated
+// leads with the accent-filled "Sell an item" CTA (Plus icon -> /listings/new,
+// 03-08; label re-pinned from "Sell" per 10-UI-SPEC §Copywriting Contract)
+// before the Phase 2 cluster (display name truncated max-w-40 with full value
+// in title, the Verified badge as the ink-stamp signature, ghost "Log out").
+// Sell/Sign in always visible; targets stay >= 32px.
 // S1 collapse rules (04-06 G-04-2, §S1 line 99; extended 05-04 D-11): the
 // display-name button hides below sm (its span is the sole content) and the
 // Verified badge below md; the sub-sm width budget (cluster gap-2, max-sm:px-2
@@ -89,9 +93,15 @@ function AdminRoleGate({ children }: { children: ReactNode }) {
 // squeeze with the brand truncate as the designated absorber (re-proven by
 // App.test.tsx's collapse-contract test). Phase 9 unit 3 (THEME-01) appends
 // the icon-only theme toggle far right as the cluster's last member in BOTH
-// branches — size-8 fixed width with no padding lever, so the brand truncate
-// absorber now covers six buttons (~32px more below sm); the max-sm:px-2
-// squeeze list is unchanged.
+// branches; the max-sm:px-2 squeeze list is unchanged and the brand truncate
+// absorber covers six buttons. Phase 10 (10-UI-SPEC §1, UI-04) restyles the
+// geometry: the member nav rows ride the 09 spec's sanctioned h-9 36px lever
+// raise (member ghost buttons, the identity button, Log out, and the Sell CTA
+// at size="lg"; the toggle at size="icon-lg" = size-9) — heights only, widths
+// unchanged — and the Sell label joins the icon-only-below-sm pattern (its
+// span hides below sm, the aria-label carries the name per WCAG 2.5.3), so
+// the sub-sm cluster SHRINKS versus "Sell"-as-text: the width budget improves
+// under the same absorber.
 function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const status = useSession((s) => s.status);
@@ -116,7 +126,7 @@ function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="flex h-14 items-center justify-between border-b border-border bg-card px-4">
+      <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-card px-4">
         <span className="min-w-0 truncate font-heading font-semibold">
           LNMIIT Marketplace
         </span>
@@ -138,6 +148,7 @@ function AppShell({ children }: { children: ReactNode }) {
               <Button
                 variant="ghost"
                 type="button"
+                size="lg"
                 className="max-sm:px-2"
                 aria-label="Chats"
                 onClick={() => navigate("/chats")}
@@ -149,10 +160,12 @@ function AppShell({ children }: { children: ReactNode }) {
                   /my-listings — ordered before the Sell CTA. Ghost Buttons
                   navigating client-side; below sm the labels collapse to
                   icon-only with the aria-label carrying the visible label
-                  (WCAG 2.5.3) and the default size keeping the >= 32px target. */}
+                  (WCAG 2.5.3) and the h-9 size="lg" lever keeping the >= 32px
+                  target (10-UI-SPEC §1 nav-row geometry). */}
               <Button
                 variant="ghost"
                 type="button"
+                size="lg"
                 className="max-sm:px-2"
                 aria-label="Saved items"
                 onClick={() => navigate("/favorites")}
@@ -163,6 +176,7 @@ function AppShell({ children }: { children: ReactNode }) {
               <Button
                 variant="ghost"
                 type="button"
+                size="lg"
                 className="max-sm:px-2"
                 aria-label="My listings"
                 onClick={() => navigate("/my-listings")}
@@ -198,6 +212,7 @@ function AppShell({ children }: { children: ReactNode }) {
                 <Button
                   variant="ghost"
                   type="button"
+                  size="lg"
                   className="hidden lg:inline-flex"
                   onClick={() => navigate("/admin")}
                 >
@@ -205,16 +220,24 @@ function AppShell({ children }: { children: ReactNode }) {
                   <span>Admin</span>
                 </Button>
               )}
-              {/* S1 member cluster: the emerald Sell CTA leads — posting is the
-                  product's primary action; the Phase 2 identity cluster follows
-                  intact. Default variant = the reserved accent (03-08). */}
+              {/* S1 member cluster: the accent-filled "Sell an item" CTA leads —
+                  posting is the product's primary action; the Phase 2 identity
+                  cluster follows intact. Default variant = the accent fill
+                  (03-08); the label is re-pinned from "Sell" per 10-UI-SPEC
+                  §Copywriting Contract (verb+noun voice) and joins the
+                  icon-only-below-sm pattern — the hidden-below-sm span + the
+                  aria-label carrying the visible label per WCAG 2.5.3, so the
+                  sub-sm cluster shrinks (the sanctioned width-budget
+                  improvement); size="lg" rides the h-9 nav-row geometry. */}
               <Button
                 type="button"
+                size="lg"
                 className="max-sm:px-2"
+                aria-label="Sell an item"
                 onClick={() => navigate("/listings/new")}
               >
                 <Plus aria-hidden="true" />
-                Sell
+                <span className="hidden sm:inline">Sell an item</span>
               </Button>
               {/* Chrome display-name affordance — the E6-sanctioned profile entry
                   point (02-UAT gap G-2-1 closure): visible chrome composition
@@ -226,6 +249,7 @@ function AppShell({ children }: { children: ReactNode }) {
               <Button
                 variant="ghost"
                 type="button"
+                size="lg"
                 className="hidden cursor-pointer sm:inline-flex"
                 onClick={() => navigate("/profile")}
                 aria-label={`Edit profile: ${user?.displayName ?? user?.email}`}
@@ -237,13 +261,24 @@ function AppShell({ children }: { children: ReactNode }) {
                   {user?.displayName ?? user?.email}
                 </span>
               </Button>
-              {/* S1 rule 2: the Verified badge is hidden below md (unchanged at
-                  >=md) — part of the collapsed identity cluster budget. */}
-              <Badge className="hidden md:inline-flex">
-                <BadgeCheck />
+              {/* The Verified badge is the ink-stamp signature (10-UI-SPEC §1):
+                  variant="stamp" (the 2px rounded-xs ink stamp from plan 10-01)
+                  + badge-verified-glow + text-primary ink. S1 rule 2: hidden
+                  below md (unchanged at >=md) — part of the collapsed identity
+                  cluster budget. */}
+              <Badge
+                variant="stamp"
+                className="hidden text-primary badge-verified-glow md:inline-flex"
+              >
+                <BadgeCheck aria-hidden="true" />
                 Verified
               </Badge>
-              <Button variant="ghost" className="max-sm:px-2" onClick={logout}>
+              <Button
+                variant="ghost"
+                size="lg"
+                className="max-sm:px-2"
+                onClick={logout}
+              >
                 Log out
               </Button>
             </>
@@ -263,15 +298,16 @@ function AppShell({ children }: { children: ReactNode }) {
               ternary, so one copy serves both). Binary light/dark control with
               exactly the two spec-pinned aria-labels (`system` stays a
               store-level preference, never a third button state); Sun shows in
-              dark (click -> light), Moon in light. Icon-only size="icon" =
-              the 32px target; the svg inherits size-4 from button.tsx's base
-              selector. The flip is imperative inside the store's setPreference
-              (event-handler concern) — no effect added here (the socket bridge
-              is the root's only effect). */}
+              dark (click -> light), Moon in light. Icon-only size="icon-lg" =
+              the 36px row height aligning with the h-9 nav rows (10-UI-SPEC
+              §1; the >= 32px target contract still met); the svg inherits
+              size-4 from button.tsx's base selector. The flip is imperative
+              inside the store's setPreference (event-handler concern) — no
+              effect added here (the socket bridge is the root's only effect). */}
           <Button
             variant="ghost"
             type="button"
-            size="icon"
+            size="icon-lg"
             aria-label={
               resolved === "dark"
                 ? "Switch to light theme"

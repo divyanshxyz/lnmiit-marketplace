@@ -181,7 +181,7 @@ describe("App", () => {
     expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
     expect(useSession.getState().status).toBe("anonymous");
     const signIn = screen.getByRole("button", { name: "Sign in" });
-    expect(screen.queryByRole("button", { name: "Sell" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sell an item" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
     await user.click(signIn);
     expect(
@@ -254,9 +254,11 @@ describe("App", () => {
     expect(screen.queryByText("Sign in to LNMIIT Marketplace")).toBeNull();
   });
 
-  // 03-08 S1 member cluster: the emerald Sell CTA leads the shell for a signed-in
-  // member and opens the create form; the visitor shell's no-Sell rule is held by
-  // the anonymous test above.
+  // 03-08 S1 member cluster: the accent-filled "Sell an item" CTA leads the
+  // shell for a signed-in member and opens the create form; the visitor shell's
+  // no-Sell rule is held by the anonymous test above. The label is re-pinned
+  // from "Sell" per 10-UI-SPEC §Copywriting Contract (verb+noun voice, the
+  // hidden-below-sm span + aria-label).
   it("member shell renders the Sell CTA which opens the create form", async () => {
     localStorage.clear();
     useListingDraft.setState({
@@ -275,7 +277,7 @@ describe("App", () => {
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
-    const sell = screen.getByRole("button", { name: "Sell" });
+    const sell = screen.getByRole("button", { name: "Sell an item" });
     await user.click(sell);
     // /listings/new mounts the create form (RequireAuth passes for a member).
     expect(
@@ -316,7 +318,9 @@ describe("App", () => {
     expect(names.indexOf("Saved items")).toBeLessThan(
       names.indexOf("My listings"),
     );
-    expect(names.indexOf("My listings")).toBeLessThan(names.indexOf("Sell"));
+    expect(names.indexOf("My listings")).toBeLessThan(
+      names.indexOf("Sell an item"),
+    );
     // Saved -> /favorites mounts the S6 hub client-side (no reload).
     await user.click(screen.getByRole("button", { name: "Saved items" }));
     expect(await screen.findByText("No favorites yet")).toBeTruthy();
@@ -339,9 +343,17 @@ describe("App", () => {
   // Phase 9 unit 3 supersedes the button count (THEME-01, UI-SPEC unit 3 row):
   // the icon-only theme toggle joins the cluster far right as its sixth member
   // (its aria-label appends LAST to the DOM-derived names array — the indexOf
-  // order assertions are unaffected), ~32px more below sm. It is size-8 FIXED
-  // width with no padding lever, so it does NOT join the max-sm:px-2 squeeze
-  // loop below — the brand min-w-0 truncate absorber now covers SIX buttons.
+  // order assertions are unaffected). It is size-9 FIXED width with no padding
+  // lever, so it does NOT join the max-sm:px-2 squeeze loop below — the brand
+  // min-w-0 truncate absorber now covers SIX buttons.
+  // Phase 10 supersedes the Sell name + the sub-sm budget arithmetic
+  // (10-UI-SPEC §Surface Contracts §1 + §Copywriting Contract): the CTA
+  // re-pins to "Sell an item" and joins the icon-only-below-sm pattern (its
+  // label span hides below sm, the aria-label carries the name), so the sub-sm
+  // cluster SHRINKS ~22px versus "Sell"-as-text — the width budget improves
+  // under the same absorber; the member nav rows raise to the h-9 36px levers
+  // (size="lg" + the toggle's size="icon-lg" = size-9) — heights only, widths
+  // unchanged. The brand absorber still covers six buttons.
   // jsdom performs no layout — the class list IS the contract; the 360px pixel
   // truth is re-measured by /gsd:verify-work resuming UAT test 2 with the
   // debug probe harness.
@@ -375,7 +387,9 @@ describe("App", () => {
     expect(names.indexOf("Saved items")).toBeLessThan(
       names.indexOf("My listings"),
     );
-    expect(names.indexOf("My listings")).toBeLessThan(names.indexOf("Sell"));
+    expect(names.indexOf("My listings")).toBeLessThan(
+      names.indexOf("Sell an item"),
+    );
     // S1 rule 1: identity button hidden below sm, restored inline-flex at >=sm.
     const identity = screen.getByRole("button", {
       name: "Edit profile: Test Student",
@@ -403,12 +417,31 @@ describe("App", () => {
       "Chats",
       "Saved items",
       "My listings",
-      "Sell",
+      "Sell an item",
       "Log out",
     ]) {
       expect(screen.getByRole("button", { name }).className).toContain(
         "max-sm:px-2",
       );
+    }
+    // Phase 10 geometry re-pin (10-UI-SPEC §1, UI-04 — additive pins; the
+    // collapse/nav assertions above are preserved verbatim): the bar is the
+    // scroll-anchored app bar (sticky top-0 z-40) and the nav rows ride the
+    // h-9 36px levers — the member ghost buttons, the identity button, the
+    // Sell CTA and Log out at size="lg" (h-9 rides the rendered className
+    // from button.tsx's lg variant).
+    expect(header.className).toContain("sticky");
+    expect(header.className).toContain("top-0");
+    expect(header.className).toContain("z-40");
+    for (const name of [
+      "Chats",
+      "Saved items",
+      "My listings",
+      "Sell an item",
+      "Edit profile: Test Student",
+      "Log out",
+    ]) {
+      expect(screen.getByRole("button", { name }).className).toContain("h-9");
     }
     // Brand absorber (the D-11 width-budget designated lever): under the
     // five-button squeeze the brand ellipsizes instead of wrapping to two
@@ -419,10 +452,15 @@ describe("App", () => {
     expect(brand.className).toContain("truncate");
     // Theme toggle presence (THEME-01, Phase 9 unit 3): exactly the two
     // spec-pinned aria-labels, binary — the toggle renders in both shell
-    // branches (the anonymous-shell test below also exercises its branch).
-    expect(
-      screen.getByRole("button", { name: /Switch to (dark|light) theme/ }),
-    ).toBeTruthy();
+    // branches (the anonymous-shell test below now ASSERTS that branch — the
+    // IN-05 correction from the 09 checker ledger, ridden by the Phase 10
+    // shell commit: the comment previously claimed coverage the test lacked).
+    const toggle = screen.getByRole("button", {
+      name: /Switch to (dark|light) theme/,
+    });
+    expect(toggle).toBeTruthy();
+    // ...and rides the size-9 icon-lg lever (10-UI-SPEC §1 nav-row geometry).
+    expect(toggle.className).toContain("size-9");
     // Chats anatomy (D-11, the Saved/My-listings pattern verbatim): MessageCircle
     // icon, hidden-below-sm label span, and client-side navigation to /chats.
     const chats = screen.getByRole("button", { name: "Chats" });
@@ -472,12 +510,15 @@ describe("App", () => {
     expect(names.indexOf("Admin")).toBeGreaterThan(
       names.indexOf("My listings"),
     );
-    expect(names.indexOf("Admin")).toBeLessThan(names.indexOf("Sell"));
+    expect(names.indexOf("Admin")).toBeLessThan(names.indexOf("Sell an item"));
     // Whole-button class contract (the identity-button precedent): hidden
     // below lg, restored inline-flex at >=lg — no icon-only sub-lg collapse.
     const admin = screen.getByRole("button", { name: "Admin" });
     expect(admin.className).toContain("hidden");
     expect(admin.className).toContain("lg:inline-flex");
+    // Phase 10 geometry re-pin (10-UI-SPEC §1, UI-04): the Admin ghost rides
+    // the h-9 36px lever (size="lg") with the rest of the nav rows.
+    expect(admin.className).toContain("h-9");
     // Gavel icon + visible fixed label.
     expect(admin.querySelector("svg.lucide-gavel")).not.toBeNull();
     expect(admin.textContent).toContain("Admin");
@@ -581,8 +622,15 @@ describe("App", () => {
     expect(await screen.findByText("No listings yet")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Saved items" })).toBeNull();
     expect(screen.queryByRole("button", { name: "My listings" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Sell" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sell an item" })).toBeNull();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    // IN-05 (the 09 checker ledger): the anonymous-branch toggle coverage the
+    // member collapse-contract test's comment claims is asserted HERE — the
+    // toggle renders in both shell branches with the same two aria-labels
+    // (previously this test only rendered the branch without asserting it).
+    expect(
+      screen.getByRole("button", { name: /Switch to (dark|light) theme/ }),
+    ).toBeTruthy();
   });
 
   // 04-05 S6.1/E9: /favorites sits behind the UX-only RequireAuth guard — an
