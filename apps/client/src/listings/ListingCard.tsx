@@ -18,8 +18,11 @@ import { timeAgo } from "../lib/timeAgo";
 // (UI-03) on the Badge stamp variant (the 2px rounded-xs ink-stamp signature
 // minted in this phase's token commit). SOLD/Taken-down are the max-contrast
 // neutral FILL (the ink-drenched stamp); RESERVED/ARCHIVED are ink-on-backdrop
-// stamps (warning ink / muted ink) so the label stays legible over arbitrary
-// cover photos — accent and destructive never enter a stamp.
+// stamps (warning ink / muted ink) riding an OPAQUE bg-background backdrop —
+// the earlier bg-background/80 recipe failed WCAG 1.4.3 in dark theme over
+// bright cover photos (20% bleed converges the chip to mid-grey where the
+// light inks compute 2.40:1 / 1.60:1; light RESERVED was 4.45:1 on black).
+// Accent and destructive never enter a stamp.
 const STAMP_STYLES: Record<
   Exclude<ListingStatus, "AVAILABLE">,
   { variant: "stamp"; className: string }
@@ -30,11 +33,11 @@ const STAMP_STYLES: Record<
   },
   RESERVED: {
     variant: "stamp",
-    className: "text-warning bg-background/80 backdrop-blur-sm",
+    className: "text-warning bg-background",
   },
   ARCHIVED: {
     variant: "stamp",
-    className: "text-muted-foreground bg-background/80 backdrop-blur-sm",
+    className: "text-muted-foreground bg-background",
   },
 };
 
@@ -79,6 +82,11 @@ const STAMP_STYLES: Record<
 // sits top-2 right-2 over the cover — the top-left corner stays free for the
 // D-06 stamp — with the saved state as the heart's accent fill
 // (`fill-primary text-primary`) and the title riding the aria-label only.
+// Hardening (audit P3): the heart dims via aria-disabled, not native disabled —
+// it stays focusable/discoverable while the snapshot loads/errors, and the tap
+// gate stays the same heartDisabled flag (E2/E14 race safety unchanged). Its
+// backdrop is bg-background/90: the icon is non-text ink, and the extra 10%
+// opacity buys dark-theme worst-case margin without going fully opaque.
 // My Listings and the compact strips never pass the prop: absent = the
 // structurally identical bare-Link card (own listings cannot be favorited).
 //
@@ -143,7 +151,7 @@ export function ListingCard({
   // precedent).
   const countChip =
     listing.imageCount && listing.imageCount > 1 ? (
-      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-background/80 px-2 backdrop-blur-sm">
+      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-background px-2">
         <Images aria-hidden="true" className="size-3.5" />
         <span className="font-mono text-xs">{listing.imageCount}</span>
       </span>
@@ -193,10 +201,12 @@ export function ListingCard({
             </span>
           )}
         </p>
-        {/* (3) title — frozen (truncate + title attr). */}
-        <p className="truncate text-sm" title={listing.title}>
+        {/* (3) title — h3 so screen-reader users can navigate listings by
+              heading (audit P2); the frozen truncate + title attr + 14px/400
+              classes are unchanged. */}
+        <h3 className="truncate text-sm" title={listing.title}>
           {listing.title}
-        </p>
+        </h3>
         {/* (4) meta row — ONE row (the visible density delta): condition
               outline → hostel secondary (the kraft chip IS the trust signal) →
               muted time-ago. "Negotiable" left the row (quiet price-line text,
@@ -234,13 +244,13 @@ export function ListingCard({
         type="button"
         variant="ghost"
         size="icon"
-        className="absolute top-2 right-2 rounded-full bg-background/80 backdrop-blur-sm after:absolute after:-inset-1.5 after:content-['']"
+        className="absolute top-2 right-2 rounded-full bg-background/90 backdrop-blur-sm after:absolute after:-inset-1.5 after:content-[''] aria-disabled:opacity-50"
         aria-pressed={saved}
         aria-label={
           saved ? `Remove ${listing.title} from saved` : `Save ${listing.title}`
         }
-        disabled={heartDisabled}
-        onClick={onToggleSave}
+        aria-disabled={heartDisabled}
+        onClick={heartDisabled ? undefined : onToggleSave}
       >
         <Heart
           aria-hidden="true"

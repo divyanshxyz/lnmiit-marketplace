@@ -167,12 +167,15 @@ describe("ListingCard — D-06 status stamp (10-UI-SPEC ink set)", () => {
     [
       "RESERVED",
       "Reserved",
-      ["text-warning", "backdrop-blur-sm", "rounded-xs"],
+      // Hardening re-pin (audit P1): OPAQUE bg-background backdrop — the /80
+      // translucency failed WCAG 1.4.3 in dark theme over bright cover photos
+      // (2.40:1 / 1.60:1 worst-case computed from the tokens).
+      ["text-warning", "bg-background", "rounded-xs"],
     ],
     [
       "ARCHIVED",
       "Archived",
-      ["backdrop-blur-sm", "text-muted-foreground", "rounded-xs"],
+      ["bg-background", "text-muted-foreground", "rounded-xs"],
     ],
   ])(
     "renders exactly one %s stamp: shared label, top-2 left-2, 10-UI-SPEC ink",
@@ -207,7 +210,8 @@ describe("ListingCard — D-06 status stamp (10-UI-SPEC ink set)", () => {
 // right-2 — the top-left corner stays free for the D-06 stamp. Unsaved =
 // stroke-only text-foreground; saved = the heart's accent fill
 // (fill-primary text-primary); aria-pressed reflects saved; the title rides
-// the aria-label only; disabled while the snapshot loads or a toggle is in
+// the aria-label only; aria-disabled (never native disabled — the audit P3
+// hardening keeps it discoverable) while the snapshot loads or a toggle is in
 // flight (E2/E14 — the card renders the state it is given).
 describe("ListingCard — D-07 heart overlay (04-05)", () => {
   it("renders no heart when onToggleSave is absent — the card stays the bare Link", () => {
@@ -238,7 +242,7 @@ describe("ListingCard — D-07 heart overlay (04-05)", () => {
     for (const cls of [
       "size-8",
       "rounded-full",
-      "bg-background/80",
+      "bg-background/90",
       "backdrop-blur-sm",
       "top-2",
       "right-2",
@@ -266,15 +270,23 @@ describe("ListingCard — D-07 heart overlay (04-05)", () => {
     ).toBeNull();
   });
 
-  it("renders the state it is given and ignores taps while disabled (E2 disabled-unsaved form)", () => {
+  it("renders the state it is given and ignores taps while disabled (E2 disabled-unsaved form)", async () => {
+    const onToggleSave = vi.fn();
     renderListings(
-      <ListingCard listing={BASE} heartDisabled onToggleSave={() => {}} />,
+      <ListingCard listing={BASE} heartDisabled onToggleSave={onToggleSave} />,
     );
     const heart = screen.getByRole("button", {
       name: `Save ${BASE.title}`,
     }) as HTMLButtonElement;
-    expect(heart.disabled).toBe(true);
+    // Hardening re-pin (audit P3): aria-disabled, never native disabled — the
+    // control stays focusable/discoverable while the snapshot loads/errors.
+    expect(heart.disabled).toBe(false);
+    expect(heart.getAttribute("aria-disabled")).toBe("true");
     expect(heart.getAttribute("aria-pressed")).toBe("false");
+    // The behavioral pin survives verbatim: the tap gate is the same
+    // heartDisabled flag — a click while disabled never toggles.
+    await userEvent.click(heart);
+    expect(onToggleSave).not.toHaveBeenCalled();
   });
 
   it("taps call onToggleSave", async () => {
@@ -378,8 +390,7 @@ describe("ListingCard — photo-count chip (UI-01, 10-UI-SPEC §3)", () => {
       "bottom-2",
       "right-2",
       "rounded-full",
-      "bg-background/80",
-      "backdrop-blur-sm",
+      "bg-background",
     ]) {
       expect(chip.className).toContain(cls);
     }

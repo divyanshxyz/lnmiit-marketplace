@@ -403,22 +403,26 @@ describe("FeedPage — hearts (04-05, FAV-01)", () => {
     expect(heart.getAttribute("aria-pressed")).toBe("false");
     await userEvent.click(heart);
     // Optimistic: aria-pressed flips while the POST is still in flight, and the
-    // tapped heart disables — no double-toggle (E14).
+    // tapped heart aria-disables — no double-toggle (E14; the harden re-pin
+    // swaps native disabled for aria-disabled + the onClick gate).
     const pressed = await screen.findByRole("button", {
       name: "Remove Hero Sprint pro cycle from saved",
     });
     expect(pressed.getAttribute("aria-pressed")).toBe("true");
-    expect((pressed as HTMLButtonElement).disabled).toBe(true);
+    expect(pressed.getAttribute("aria-disabled")).toBe("true");
+    // The gate is behavioral now, not the native attr: a second tap mid-flight
+    // fires NO further POST.
+    await userEvent.click(pressed);
     expect(
-      fetchMock.mock.calls.some(
+      fetchMock.mock.calls.filter(
         ([input, init]) =>
           String(input) === `/api/favorites/${CARD_A.slug}` &&
           init?.method === "POST",
       ),
-    ).toBe(true);
+    ).toHaveLength(1);
     resolvePost(jsonRes({ ok: true }));
     await waitFor(() =>
-      expect((pressed as HTMLButtonElement).disabled).toBe(false),
+      expect(pressed.getAttribute("aria-disabled")).toBe("false"),
     );
     // The settle invalidation refetched server truth — still saved.
     expect(
@@ -510,7 +514,8 @@ describe("FeedPage — hearts (04-05, FAV-01)", () => {
     const heart = screen.getByRole("button", {
       name: "Save Hero Sprint pro cycle",
     }) as HTMLButtonElement;
-    expect(heart.disabled).toBe(true);
+    // Hardened gate re-pin: aria-disabled (discoverable), not native disabled.
+    expect(heart.getAttribute("aria-disabled")).toBe("true");
     expect(heart.getAttribute("aria-pressed")).toBe("false");
   });
 
