@@ -29,20 +29,29 @@ const favoriteAckSchema = z.object({ ok: z.literal(true) });
 
 // The light slug snapshot (FAV-02) — declared BEFORE any /:slug param route (the
 // route-order contract above); the feed/detail hearts pre-check consumes this (04-05).
+// Both read routes wrap the service's bare array in the shared contract envelope
+// ({ slugs } / { items }): the schema is z.object, so parsing the raw array
+// 422'd EVERY request — the route layer had no API test (the DB suite tests the
+// repo's array return directly, the client tests mock fetch), and the hearts
+// snapshot has been dead at the HTTP layer since 04-02 (found live during the
+// 10-01 card critique's browser verification: every feed heart disabled behind
+// the E2 error gate).
 favoritesRouter.get("/ids", requireAuth(), async (req, res) => {
   res.json(
-    favoriteIdsResponseSchema.parse(
-      await favoriteService.listSlugs(req.user!.id),
-    ),
+    favoriteIdsResponseSchema.parse({
+      slugs: await favoriteService.listSlugs(req.user!.id),
+    }),
   );
 });
 
 // The saved page (FAV-02): full fetch (campus scale — no cursor), most-recently-saved
 // first, every item carrying the listing's CURRENT status + savedAt, tombstones
-// dropped server-side.
+// dropped server-side. Same envelope wrap as /ids — same silent 422.
 favoritesRouter.get("/", requireAuth(), async (req, res) => {
   res.json(
-    savedListingsResponseSchema.parse(await favoriteService.list(req.user!.id)),
+    savedListingsResponseSchema.parse({
+      items: await favoriteService.list(req.user!.id),
+    }),
   );
 });
 
