@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
+  BadgeCheck,
   CircleCheck,
   Flag,
   Heart,
@@ -29,6 +30,8 @@ import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
 import { Label } from "@/label";
 import { Separator } from "@/separator";
 import { Skeleton } from "@/skeleton";
@@ -61,11 +64,18 @@ import { ReportDialog } from "../reports/ReportDialog";
 // non-AVAILABLE slugs serve the FULL page since 04-01, D-05) selects the
 // no-longer-available state, every other failure is retryable.
 
-// Copywriting Contract rows (binding).
+// Copywriting Contract rows (binding). 10-05 state re-housing (10-UI-SPEC
+// §Copywriting Contract + §4 States row): the PAGE-scope gone/error states
+// split their copy into heading/body constants for the L2 EmptyState/ErrorState
+// geometries (plan 10-02), while NETWORK_ERROR_COPY stays combined for the
+// ROW-level Alert consumers (Alert = row/panel scope, ErrorState = page scope —
+// the same split seam FeedPage established).
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
-const GONE_COPY =
-  "This listing is no longer available. It may have been deleted.";
+const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
+const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
+const GONE_HEADING = "This listing is no longer available";
+const GONE_BODY = "It may have been deleted.";
 // Transition-failure fallback (UI-SPEC conflict-alert row): used when the
 // failure carries no parseable server message.
 const TRANSITION_FALLBACK_COPY =
@@ -177,36 +187,40 @@ function DetailSkeleton() {
 
 // 404 (missing/tombstoned ONLY — non-AVAILABLE statuses render the FULL page
 // below since 04-01, D-05/E12): the tombstoned listing is never rendered
-// (T-03-17); the buyer gets the contract copy and a way back.
+// (T-03-17); the buyer gets the contract copy and a way back. 10-05: re-housed
+// into the EmptyState geometry (10-UI-SPEC §4 States row) with the split GONE
+// copy and the outline "Back to feed" CTA (the copy table's assignment).
 function GoneState() {
   const navigate = useNavigate();
   return (
-    <div className="flex flex-col items-center gap-3 py-16 text-center">
-      <p className="max-w-sm">{GONE_COPY}</p>
-      <Button type="button" variant="outline" onClick={() => navigate("/")}>
-        Back to feed
-      </Button>
-    </div>
+    <EmptyState
+      heading={GONE_HEADING}
+      body={GONE_BODY}
+      action={
+        <Button type="button" variant="outline" onClick={() => navigate("/")}>
+          Back to feed
+        </Button>
+      }
+    />
   );
 }
 
-// Non-404 fetch failure — destructive Alert + "Try again" re-firing the query.
+// Non-404 fetch failure — 10-05: re-housed into the page-scope ErrorState
+// (10-UI-SPEC §4 States row) with the split cause/next-step copy and the ONE
+// "Try again" re-firing the query. The ROW-level Alert consumers below (the
+// favorites snapshot, chat-CTA failure, and the mutation-failure alerts) keep
+// the combined NETWORK_ERROR_COPY Alert treatment — Alert = row/panel scope.
 function DetailError({ onRetry }: { onRetry: () => void }) {
   return (
-    <Alert variant="destructive">
-      <AlertDescription className="flex items-center justify-between gap-3">
-        <span>{NETWORK_ERROR_COPY}</span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="shrink-0"
-          onClick={onRetry}
-        >
+    <ErrorState
+      heading={NETWORK_ERROR_CAUSE}
+      body={NETWORK_ERROR_NEXT_STEP}
+      action={
+        <Button type="button" onClick={onRetry}>
           Try again
         </Button>
-      </AlertDescription>
-    </Alert>
+      }
+    />
   );
 }
 
@@ -318,7 +332,19 @@ function SellerCard({
           {initialsOf(name)}
         </div>
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="text-base font-semibold break-words">{name}</p>
+          {/* 10-05 seller trust moment (10-UI-SPEC §4 "Seller card — the trust
+              moment" row; the 09 spec's sanctioned seller-trust moment): the
+              Verified ink stamp rides BESIDE the name, rendered UNCONDITIONALLY
+              — every seller is a verified LNMIIT member (the campus-gate
+              platform guarantee, never an earned metric or a per-card stamp).
+              Name classes and the E6/E5 rules below are frozen. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-base font-semibold break-words">{name}</p>
+            <Badge variant="stamp" className="text-primary badge-verified-glow">
+              <BadgeCheck aria-hidden="true" />
+              Verified
+            </Badge>
+          </div>
           <div className="flex flex-wrap gap-1">
             {seller.hostel && <Badge variant="outline">{seller.hostel}</Badge>}
             {seller.batch !== null && (

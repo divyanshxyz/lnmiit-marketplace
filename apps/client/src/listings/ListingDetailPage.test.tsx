@@ -251,24 +251,75 @@ describe("ListingDetailPage — owner actions and the delete dialog (S3.5)", () 
 });
 
 describe("ListingDetailPage — 404 and error states", () => {
-  it("renders the no-longer-available state with 'Back to feed' for a 404 slug", async () => {
+  it("renders the EmptyState gone state with 'Back to feed' for a 404 slug", async () => {
     mountDetail(ERROR_BODY, 404);
+    // 10-05 re-pin: the gone state re-housed into the EmptyState geometry —
+    // the GONE copy split into heading + body (the combined string no longer
+    // renders anywhere), the outline "Back to feed" CTA preserved.
     expect(
-      await screen.findByText(
-        "This listing is no longer available. It may have been deleted.",
-      ),
+      await screen.findByText("This listing is no longer available"),
     ).toBeTruthy();
+    expect(screen.getByText("It may have been deleted.")).toBeTruthy();
+    expect(document.querySelector('[data-slot="empty-state"]')).not.toBeNull();
     expect(screen.getByRole("button", { name: "Back to feed" })).toBeTruthy();
   });
 
-  it("renders the destructive network alert with Try again on a non-404 failure", async () => {
+  it("renders the page-scope ErrorState with Try again on a non-404 failure", async () => {
     mountDetail(ERROR_BODY, 500);
+    // 10-05 re-pin: the page fetch failure re-housed into the ErrorState
+    // geometry — the split cause/next-step copy (the combined string stays
+    // the ROW-level Alert consumers') and the ONE "Try again".
+    expect(await screen.findByText("Can't reach the marketplace")).toBeTruthy();
     expect(
-      await screen.findByText(
-        "Can't reach the marketplace. Check your connection and try again.",
-      ),
+      screen.getByText("Check your connection and try again."),
     ).toBeTruthy();
+    expect(document.querySelector('[data-slot="error-state"]')).not.toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+describe("ListingDetailPage — seller card trust moment (10-UI-SPEC §4, UI-06)", () => {
+  it("renders the Verified stamp beside the name, unconditionally", async () => {
+    mountDetail();
+    await screen.findByText(DETAIL.title);
+    // The one sanctioned seller-trust moment (the 09 spec): every seller is a
+    // verified LNMIIT member — the platform guarantee, never an earned metric.
+    // Pin: the 2px stamp signature with the primary ink + verified glow,
+    // inside the SAME wrap row as the name.
+    const badge = screen.getByText("Verified");
+    expect(badge.className).toContain("badge-verified-glow");
+    expect(badge.className).toContain("text-primary");
+    expect(badge.className).toContain("rounded-xs");
+    const row = badge.parentElement;
+    expect(row?.textContent).toContain("Test Student");
+    cleanup();
+    // Unconditional: the owner's own seller card carries it too.
+    mountDetail({ ...DETAIL, isOwner: true });
+    await screen.findByText(DETAIL.title);
+    expect(screen.getByText("Verified")).toBeTruthy();
+  });
+
+  it("keeps the seller-card null-field omission and the Student displayName fallback (E6/E5)", async () => {
+    mountDetail({
+      ...DETAIL,
+      seller: {
+        ...DETAIL.seller,
+        displayName: null,
+        hostel: null,
+        batch: null,
+      },
+    });
+    await screen.findByText(DETAIL.title);
+    // E5: the generic campus identity fallback — never an empty name shell.
+    expect(screen.getByText("Student")).toBeTruthy();
+    // E6: null badge fields are OMITTED entirely — no placeholder chips. The
+    // facts block still renders the LISTING's hostel badge, so the omission
+    // is asserted inside the seller card (the page's only Card).
+    const card = document.querySelector('[data-slot="card"]');
+    expect(card).not.toBeNull();
+    expect(within(card as HTMLElement).queryByText("BH1")).toBeNull();
+    expect(within(card as HTMLElement).queryByText("2023–27")).toBeNull();
+    expect(within(card as HTMLElement).getByText(/Member since/)).toBeTruthy();
   });
 });
 
@@ -291,9 +342,7 @@ describe("ListingDetailPage — view recording (DISC-07)", () => {
 
   it("never records on a 404 or a failed load", async () => {
     mountDetail(ERROR_BODY, 404);
-    await screen.findByText(
-      "This listing is no longer available. It may have been deleted.",
-    );
+    await screen.findByText("This listing is no longer available");
     expect(useRecentlyViewed.getState().items).toEqual([]);
   });
 });
@@ -551,11 +600,11 @@ describe("ListingDetailPage — seller transitions (D-01/D-03, 04-04)", () => {
     await screen.findByText(DETAIL.title);
     expect(screen.getByText("Sold")).toBeTruthy();
     expect(screen.getByText("₹1,500")).toBeTruthy();
+    // The gone state's split copy is absent (both strings pinned).
     expect(
-      screen.queryByText(
-        "This listing is no longer available. It may have been deleted.",
-      ),
+      screen.queryByText("This listing is no longer available"),
     ).toBeNull();
+    expect(screen.queryByText("It may have been deleted.")).toBeNull();
   });
 });
 
@@ -832,11 +881,7 @@ describe("ListingDetailPage — Chat CTA visibility (S3 amendment, 05-04)", () =
 
   it("renders NO CTA in the error state (never a CTA from stale or missing data)", async () => {
     mountDetail(ERROR_BODY, 500);
-    expect(
-      await screen.findByText(
-        "Can't reach the marketplace. Check your connection and try again.",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText("Can't reach the marketplace")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
   });
 
@@ -1225,9 +1270,7 @@ describe("ListingDetailPage — admin Take-down block (06-05, D-03)", () => {
     // established gone state renders. That tombstone page IS the success
     // feedback on this surface.
     expect(
-      await screen.findByText(
-        "This listing is no longer available. It may have been deleted.",
-      ),
+      await screen.findByText("This listing is no longer available"),
     ).toBeTruthy();
   });
 
