@@ -213,7 +213,17 @@ function DetailError({ onRetry }: { onRetry: () => void }) {
 // Gallery (S3.1, backstop E4): ONE active-index state drives the main image AND
 // the "n / m" counter, so a thumb tap can never desync them. Thumbs are buttons
 // with accessible names "View image N"; the active thumb rings ring-primary.
-function Gallery({ images }: { images: ListingDetail["images"] }) {
+// 10-05 (10-UI-SPEC §4 Gallery row): the counter rides mono tabular figures and
+// the main image dims to opacity-60 for a SOLD listing (dimmed computed as
+// data.status === "SOLD" at the DetailBody call site) — thumbs stay undimmed
+// (navigation chrome).
+function Gallery({
+  images,
+  dimmed = false,
+}: {
+  images: ListingDetail["images"];
+  dimmed?: boolean;
+}) {
   const ordered = [...images].sort((a, b) => a.sortOrder - b.sortOrder);
   const [active, setActive] = useState(0);
   const current = ordered[active];
@@ -224,7 +234,9 @@ function Gallery({ images }: { images: ListingDetail["images"] }) {
           key={current.publicId}
           src={deliveryUrl(current.publicId, "detail")}
           alt=""
-          className="aspect-square w-full rounded-xl object-cover"
+          className={`aspect-square w-full rounded-xl object-cover ${
+            dimmed ? "opacity-60" : ""
+          }`}
         />
       ) : (
         // Defensive zero-image render — unreachable by contract (>= 1 image is
@@ -253,7 +265,10 @@ function Gallery({ images }: { images: ListingDetail["images"] }) {
           </button>
         ))}
       </div>
-      <p className="text-sm text-muted-foreground" aria-live="polite">
+      <p
+        className="font-mono text-sm text-muted-foreground tabular-nums"
+        aria-live="polite"
+      >
         {active + 1} / {ordered.length}
       </p>
     </div>
@@ -363,28 +378,42 @@ function ReportTrigger({
 }
 
 // S3.1 semantic status badge (04-04): the hardcoded "Available" chip becomes
-// status-driven — AVAILABLE secondary, RESERVED outline, SOLD the stamp fill
-// (border-transparent bg-foreground text-background, matching the D-06 stamp),
-// ARCHIVED muted outline. Label from the shared map — never client-invented.
+// status-driven. 10-05 restyle (10-UI-SPEC §Surface Contracts §4 + §Color
+// semantic stamp ink set): every status rides the 10-01 stamp variant — the
+// semantic ink set with NO legibility backdrop (detail stamps ride on paper):
+// AVAILABLE success ink, RESERVED warning ink, ARCHIVED muted ink, SOLD the
+// max-contrast neutral fill. Destructive never enters a stamp. Label from the
+// shared map — never client-invented.
 function StatusBadge({ status }: { status: ListingStatus }) {
   if (status === "SOLD") {
     return (
-      <Badge className="border-transparent bg-foreground text-background">
+      <Badge
+        variant="stamp"
+        className="border-transparent bg-foreground text-background"
+      >
         {STATUS_LABELS[status]}
       </Badge>
     );
   }
   if (status === "RESERVED") {
-    return <Badge variant="outline">{STATUS_LABELS[status]}</Badge>;
-  }
-  if (status === "ARCHIVED") {
     return (
-      <Badge variant="outline" className="text-muted-foreground">
+      <Badge variant="stamp" className="text-warning">
         {STATUS_LABELS[status]}
       </Badge>
     );
   }
-  return <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>;
+  if (status === "ARCHIVED") {
+    return (
+      <Badge variant="stamp" className="text-muted-foreground">
+        {STATUS_LABELS[status]}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="stamp" className="text-success">
+      {STATUS_LABELS[status]}
+    </Badge>
+  );
 }
 
 // The loaded detail body — facts, description, seller card, owner actions
@@ -649,14 +678,20 @@ function DetailBody({ data }: { data: ListingDetail }) {
                 re-renders this component with a different listing — without the
                 key the stale active index points past the new image list and
                 renders the placeholder + an impossible "n / m" counter. */}
-            <Gallery key={data.slug} images={data.images} />
+            <Gallery
+              key={data.slug}
+              images={data.images}
+              dimmed={data.status === "SOLD"}
+            />
           </div>
           {/* Facts block (S3.2): Display price (accent NEVER on prices) with the
               D-07 Save control on the right, two-line max title, status +
-              attribute chips, posted/edited line. */}
+              attribute chips, posted/edited/negotiable line. 10-05 (10-UI-SPEC
+              §4 Facts row): the price is THE display element — 28px Geist Mono
+              600 tabular figures; the Save control beside it is frozen. */}
           <div className="flex flex-1 flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[28px] leading-[1.2] font-semibold">
+              <p className="font-mono text-[28px] leading-[1.2] font-semibold tabular-nums">
                 {formatPrice(data.price)}
               </p>
               {/* D-07 Save control (S3.2, 04-05): outline sm Button beside the
@@ -692,13 +727,16 @@ function DetailBody({ data }: { data: ListingDetail }) {
               <Badge variant="outline">
                 {CONDITION_LABELS[data.condition]}
               </Badge>
-              {data.negotiable && <Badge variant="secondary">Negotiable</Badge>}
               <Badge variant="outline">{CATEGORY_LABELS[data.category]}</Badge>
               <Badge variant="secondary">{data.hostel}</Badge>
             </div>
+            {/* 10-05 (10-UI-SPEC §Copywriting Contract meta row + UI-02):
+                "Negotiable" left the chips row — quiet text on the muted
+                posted line (posted + edited + negotiable composed). */}
             <p className="text-sm text-muted-foreground">
               posted {timeAgo(data.createdAt)}
               {edited ? " · edited" : ""}
+              {data.negotiable ? " · Negotiable" : ""}
             </p>
           </div>
         </div>

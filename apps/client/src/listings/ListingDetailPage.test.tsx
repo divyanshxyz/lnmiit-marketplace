@@ -128,7 +128,12 @@ describe("ListingDetailPage — gallery (S3.1, backstop E4)", () => {
     // Main image starts on the first (sortOrder) image; counter "1 / 3".
     const mainImg = container.querySelector("main img");
     expect(mainImg?.getAttribute("src")).toContain("listings/cover01");
-    expect(screen.getByText("1 / 3")).toBeTruthy();
+    const counter = screen.getByText("1 / 3");
+    expect(counter).toBeTruthy();
+    // 10-05 (10-UI-SPEC §Typography figures rule): the gallery counter rides
+    // mono tabular figures.
+    expect(counter.className).toContain("font-mono");
+    expect(counter.className).toContain("tabular-nums");
     // Thumbs carry the accessible names; tap swaps main image AND counter.
     await userEvent.click(screen.getByRole("button", { name: "View image 2" }));
     expect(container.querySelector("main img")?.getAttribute("src")).toContain(
@@ -142,20 +147,52 @@ describe("ListingDetailPage — gallery (S3.1, backstop E4)", () => {
     );
   });
 
-  it("renders the facts block: price, two-line-max title, status + chips, posted/edited line", async () => {
+  it("renders the facts block: price, two-line-max title, status + chips, posted/edited/negotiable line", async () => {
     mountDetail({
       ...DETAIL,
       updatedAt: "2026-10-31T08:00:00.000Z", // differs → "· edited"
     });
     await screen.findByText(DETAIL.title);
-    expect(screen.getByText("₹1,500")).toBeTruthy();
+    const price = screen.getByText("₹1,500");
+    expect(price).toBeTruthy();
+    // 10-05 (10-UI-SPEC §Typography): the detail price is THE display element —
+    // 28px Geist Mono 600 tabular figures.
+    expect(price.className).toContain("font-mono");
+    expect(price.className).toContain("tabular-nums");
     expect(screen.getByText("Available")).toBeTruthy();
     expect(screen.getByText("Good")).toBeTruthy();
-    expect(screen.getByText("Negotiable")).toBeTruthy();
     expect(screen.getByText("Cycles")).toBeTruthy();
     // BH1 renders twice: the facts hostel badge AND the seller-card badge.
     expect(screen.getAllByText("BH1").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/posted .* · edited/)).toBeTruthy();
+    // 10-05 re-pin (UI-02 — quiet text, never a badge): "Negotiable" left the
+    // chips row; the posted line composes posted + edited + negotiable.
+    expect(screen.getByText(/· Negotiable/)).toBeTruthy();
+    cleanup();
+    mountDetail({ ...DETAIL, negotiable: false });
+    await screen.findByText(DETAIL.title);
+    // Only-when-set: no negotiable fragment on the posted line, no badge.
+    expect(screen.queryByText(/· Negotiable/)).toBeNull();
+    expect(screen.queryByText("Negotiable")).toBeNull();
+  });
+
+  it("dims the SOLD gallery main image while the thumbs stay undimmed (10-UI-SPEC §Color SOLD dimming)", async () => {
+    const { container } = mountDetail({ ...DETAIL, status: "SOLD" });
+    await screen.findByText(DETAIL.title);
+    // The main image dims to opacity-60 (opacity only — motion-safe, both
+    // themes); the stamp is a sibling overlay and stays full-contrast. The
+    // pin is TOKEN-level (className split) so a broken template concat that
+    // glues the utility onto the neighbor class can never pass as a substring.
+    const mainImg = container.querySelector("main img");
+    expect(mainImg?.className.split(/\s+/)).toContain("opacity-60");
+    // Navigation chrome stays undimmed.
+    const thumbs = container.querySelectorAll(
+      'button[aria-label^="View image"] img',
+    );
+    expect(thumbs.length).toBe(3);
+    for (const thumb of thumbs) {
+      expect(thumb.className.split(/\s+/)).not.toContain("opacity-60");
+    }
   });
 });
 
@@ -324,16 +361,20 @@ function mountTransitions(
 
 describe("ListingDetailPage — semantic status badge (S3.1, 04-04)", () => {
   it.each([
-    ["AVAILABLE", "Available", ["bg-secondary"]],
-    ["RESERVED", "Reserved", ["border-border"]],
+    ["AVAILABLE", "Available", ["text-success"]],
+    ["RESERVED", "Reserved", ["text-warning"]],
     ["SOLD", "Sold", ["bg-foreground", "text-background"]],
-    ["ARCHIVED", "Archived", ["border-border", "text-muted-foreground"]],
+    ["ARCHIVED", "Archived", ["text-muted-foreground"]],
   ])(
-    "renders the %s badge from the shared label map",
+    "renders the %s stamp from the shared label map with the semantic ink set",
     async (status, label, styleClasses) => {
       mountDetail({ ...DETAIL, status });
       await screen.findByText(DETAIL.title);
       const badge = screen.getByText(label);
+      // 10-05 re-pin (10-UI-SPEC §Color semantic stamp ink set): every stamp
+      // rides the 10-01 stamp variant — the 2px rounded-xs ink signature, no
+      // legibility backdrop on detail (detail stamps ride on paper).
+      expect(badge.className).toContain("rounded-xs");
       for (const styleClass of styleClasses) {
         expect(badge.className).toContain(styleClass);
       }
