@@ -16,6 +16,8 @@ import { cn } from "cn";
 import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
 import { PageHeader } from "@/components/PageHeader";
 import { Input } from "@/input";
 import { Label } from "@/label";
@@ -40,9 +42,15 @@ import { ListingCard } from "./ListingCard";
 // push history so back-button walks states. Server state rides
 // useInfiniteQuery over apiFetch (transport unchanged).
 
-// Copywriting Contract rows (binding).
+// Copywriting Contract rows (binding). NETWORK_ERROR_COPY is split into
+// cause + next step (10-UI-SPEC §Copywriting Contract error-state row): the
+// page-level feed failure re-houses into ErrorState with the heading/body
+// rendered separately; the row-level favorites-snapshot Alert keeps the
+// combined constant (Alert = row/panel scope, ErrorState = page scope).
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
+const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
+const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_CAMPUS_BODY =
   "The marketplace is just getting started. Be the first to post something in under a minute.";
 const EMPTY_RESULTS_BODY = "Try fewer filters or different keywords.";
@@ -69,13 +77,18 @@ function priceBoundLabel(rupees: string): string {
 
 // First-load skeleton (UI-SPEC): 8 Card-shaped placeholders in the real grid
 // positions — never a spinner-only page, never a flash of the empty state.
+// Mirrors the re-anatomized card (10-UI-SPEC §3 Skeleton row): default-size
+// Card (16px content padding — the card is off size="sm"), the cover square,
+// then the three body bars in the card's order — price h-4 w-1/3, title
+// h-4 w-3/4, meta h-3 w-1/2.
 function SkeletonCard() {
   return (
-    <Card size="sm" className="h-full pt-0" aria-hidden="true">
+    <Card className="h-full pt-0" aria-hidden="true">
       <Skeleton className="aspect-square w-full rounded-t-xl" />
       <CardContent className="flex flex-col gap-2">
+        <Skeleton className="h-4 w-1/3" />
         <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-3 w-1/2" />
       </CardContent>
     </Card>
   );
@@ -712,55 +725,62 @@ export function FeedPage() {
             ))}
           </div>
         ) : feed.isError ? (
-          <Alert variant="destructive">
-            <AlertDescription className="flex items-center justify-between gap-3">
-              <span>{NETWORK_ERROR_COPY}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                onClick={() => feed.refetch()}
-              >
+          // Page-scope failure (10-UI-SPEC §2 States row + §Copywriting
+          // Contract): ErrorState with the split cause/next-step copy and the
+          // ONE "Try again" — the favorites-snapshot failure below stays the
+          // destructive Alert (row/panel scope; grid unaffected).
+          <ErrorState
+            heading={NETWORK_ERROR_CAUSE}
+            body={NETWORK_ERROR_NEXT_STEP}
+            action={
+              <Button type="button" onClick={() => feed.refetch()}>
                 Try again
               </Button>
-            </AlertDescription>
-          </Alert>
+            }
+          />
         ) : items.length === 0 ? (
           hasAnyParam ? (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <h2 className="font-heading text-xl font-semibold text-balance">
-                Nothing matches your filters
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                {EMPTY_RESULTS_BODY}
-              </p>
-              <Button type="button" variant="outline" onClick={clearAllFilters}>
-                Clear all filters
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <h2 className="font-heading text-xl font-semibold text-balance">
-                No listings yet
-              </h2>
-              <p className="max-w-sm text-sm text-muted-foreground">
-                {EMPTY_CAMPUS_BODY}
-              </p>
-              {status === "authenticated" ? (
-                <Button type="button" onClick={() => navigate("/listings/new")}>
-                  Post a listing
-                </Button>
-              ) : (
+            // No results (locked copy, §Copywriting Contract) re-housed into
+            // the EmptyState geometry — exactly one recovery CTA.
+            <EmptyState
+              heading="Nothing matches your filters"
+              body={EMPTY_RESULTS_BODY}
+              action={
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => navigate("/auth")}
+                  onClick={clearAllFilters}
                 >
-                  Sign in to post
+                  Clear all filters
                 </Button>
-              )}
-            </div>
+              }
+            />
+          ) : (
+            // Campus empty (locked copy) re-housed into EmptyState; the CTA
+            // branch is the session rule verbatim — authenticated defaults to
+            // "Post a listing", visitors get the outline "Sign in to post".
+            <EmptyState
+              heading="No listings yet"
+              body={EMPTY_CAMPUS_BODY}
+              action={
+                status === "authenticated" ? (
+                  <Button
+                    type="button"
+                    onClick={() => navigate("/listings/new")}
+                  >
+                    Post a listing
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigate("/auth")}
+                  >
+                    Sign in to post
+                  </Button>
+                )
+              }
+            />
           )
         ) : (
           <>

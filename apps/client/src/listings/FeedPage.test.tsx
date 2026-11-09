@@ -87,6 +87,40 @@ describe("FeedPage — grid and loading states", () => {
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
   });
 
+  it("the first-load skeleton mirrors the re-anatomized card — default-size Card, cover square, price/title/meta bars in the spec widths (10-UI-SPEC §3)", async () => {
+    // Never-resolving fetch holds the first-load skeleton up for inspection.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    const cards = container.querySelectorAll('[data-slot="card"]');
+    expect(cards.length).toBe(8);
+    // Default-size card (16px --card-spacing) — the retired size="sm" rides a
+    // data-size attribute, so the mirror is provable at the class level.
+    for (const card of cards) {
+      expect(card.getAttribute("data-size")).toBe("default");
+    }
+    // 8 covers + 3 body bars per card, in the card's order: price h-4 w-1/3,
+    // title h-4 w-3/4, meta h-3 w-1/2 (jsdom class list IS the contract).
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(
+      32,
+    );
+    const bars = [...cards[0]!.querySelectorAll('[data-slot="skeleton"]')].map(
+      (bar) => bar.className,
+    );
+    expect(bars[0]).toContain("aspect-square"); // cover square
+    expect(bars[1]).toContain("h-4");
+    expect(bars[1]).toContain("w-1/3"); // price
+    expect(bars[2]).toContain("h-4");
+    expect(bars[2]).toContain("w-3/4"); // title
+    expect(bars[3]).toContain("h-3");
+    expect(bars[3]).toContain("w-1/2"); // meta
+  });
+
   it("Load more appends skeletons while the next page fetches, then the new cards", async () => {
     let resolveMore!: (res: Response) => void;
     vi.stubGlobal(
@@ -177,18 +211,24 @@ describe("FeedPage — empty and error states", () => {
     expect(screen.queryByText("Results for “zzz”")).toBeNull();
   });
 
-  it("renders the destructive network alert with Try again on fetch failure", async () => {
+  it("renders the page-scope ErrorState with Try again on fetch failure", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("{}", { status: 500 })),
     );
-    renderListings(<FeedPage />, { route: "/", session: "anonymous" });
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    // 10-UI-SPEC re-house: NETWORK_ERROR_COPY split into cause + next step,
+    // rendered by the ErrorState geometry (data-slot="error-state") — the
+    // row-level favorites-snapshot Alert below keeps the combined constant.
+    expect(await screen.findByText("Can't reach the marketplace")).toBeTruthy();
     expect(
-      await screen.findByText(
-        "Can't reach the marketplace. Check your connection and try again.",
-      ),
+      screen.getByText("Check your connection and try again."),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(container.querySelector('[data-slot="error-state"]')).toBeTruthy();
   });
 });
 

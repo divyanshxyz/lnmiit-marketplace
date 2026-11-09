@@ -5,9 +5,11 @@ import { Skeleton } from "@/skeleton";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 
-// Shared horizontal strip (UI-SPEC S2 item 3 / S3 item 6, DISC-06/07): a Label
+// Shared horizontal strip (UI-SPEC S2 item 3 / S3 item 6, DISC-06/07; restyled
+// per 10-UI-SPEC §5 — the figures rule reaches the strips: the price line is
+// Geist Mono tabular-nums at 14px/600, everything else frozen): a Label
 // heading over a horizontally scrollable snap row of fixed w-40 compact cards —
-// aspect-square image, price 14px/600, title 14px one-line ellipsis with the
+// aspect-square image, price, title 14px one-line ellipsis with the
 // full text in the title attr. Renders NOTHING at zero (no heading, no
 // container) — hidden-at-zero IS the strips' zero state; 1 item is the same
 // single card (nothing to scroll), 2+ scroll. Presentational only: items arrive
@@ -73,7 +75,7 @@ export function CompactCardStrip({
             className="w-40 flex-none snap-start"
           >
             <StripImage publicId={item.coverPublicId} />
-            <p className="mt-1 text-sm font-semibold">
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums">
               {formatPrice(item.price)}
             </p>
             <p className="truncate text-sm" title={item.title}>

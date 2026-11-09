@@ -45,6 +45,11 @@ describe("CompactCardStrip", () => {
       "/listings/hero-sprint-pro-ab12cd34",
     );
     expect(screen.getByText("₹1,500")).toBeTruthy();
+    // Figures rule (10-UI-SPEC §5): the strip price is mono tabular —
+    // jsdom performs no layout, so the class list IS the contract.
+    const stripPrice = screen.getByText("₹1,500");
+    expect(stripPrice.className).toContain("font-mono");
+    expect(stripPrice.className).toContain("tabular-nums");
   });
 
   it("renders one compact card per item with price, truncated title, and the reserved image box", () => {
