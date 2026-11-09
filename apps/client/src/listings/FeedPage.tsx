@@ -215,19 +215,23 @@ export function FeedPage() {
   // Favorites (FAV-01, 04-05): one light ids snapshot drives every feed heart;
   // the shared toggle mutation is the phase's only optimistic surface (hearts —
   // status is never optimistic). E2/E14: hearts render unsaved and ignore taps
-  // while the snapshot loads or has failed, and while any toggle is in flight —
-  // no save races the snapshot, no double-toggle. Anonymous visitors keep
-  // tappable hearts: their taps redirect (Phase 3 D-03), they never fetch.
+  // while the snapshot loads or has failed, and a card's own toggle is in
+  // flight — no save races the snapshot, no double-toggle. Anonymous visitors
+  // keep tappable hearts: their taps redirect (Phase 3 D-03), they never fetch.
   const favoriteSlugs = useFavoriteSlugs();
   const favoriteToggle = useFavoriteToggle();
   const savedSlugsSet = useMemo(
     () => new Set(favoriteSlugs.data ?? []),
     [favoriteSlugs.data],
   );
-  const heartsDisabled =
-    favoriteToggle.isPending ||
-    favoriteSlugs.isLoading ||
-    favoriteSlugs.isError;
+  // The snapshot gate (E2) is global — no save races the snapshot. The toggle
+  // gate went PER-CARD (critique P2): the mutation's variables carry the
+  // in-flight slug, so one round-trip dims its own heart only — the old global
+  // isPending grays out all 22 hearts for one toggle, which read as breakage.
+  const heartsDisabled = favoriteSlugs.isLoading || favoriteSlugs.isError;
+  const inFlightHeartSlug = favoriteToggle.isPending
+    ? (favoriteToggle.variables?.slug ?? null)
+    : null;
 
   function toggleSave(item: ListingCardData) {
     if (status === "authenticated") {
@@ -766,7 +770,9 @@ export function FeedPage() {
                   key={item.slug}
                   listing={item}
                   saved={savedSlugsSet.has(item.slug)}
-                  heartDisabled={heartsDisabled}
+                  heartDisabled={
+                    heartsDisabled || inFlightHeartSlug === item.slug
+                  }
                   onToggleSave={() => toggleSave(item)}
                 />
               ))}
