@@ -60,7 +60,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     const status = PRISMA_STATUS[err.code] ?? 500;
     // Raw ORM error detail stays server-side: the body carries the mapped code only.
     console.error("Prisma known error:", err.code, err.message);
-    sendError(res, status, `DB_${err.code}` as ErrorCode, "Database error");
+    const code: ErrorCode =
+      err.code === "P2002" || err.code === "P2025"
+        ? `DB_${err.code}`
+        : "INTERNAL";
+    sendError(res, status, code, "Database error");
     return;
   }
 

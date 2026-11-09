@@ -75,6 +75,20 @@ describe("errorHandler", () => {
     expect(() => errorResponseSchema.parse(payload)).not.toThrow();
   });
 
+  it("maps unmapped Prisma known codes (like ETIMEDOUT) to 500 INTERNAL", () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { res, json } = stubRes();
+      errorHandler(prismaError("ETIMEDOUT"), req, res, vi.fn());
+      expect(res.status).toHaveBeenCalledWith(500);
+      const payload = json.mock.calls[0][0] as ErrorResponse;
+      expect(payload.error.code).toBe("INTERNAL");
+      expect(() => errorResponseSchema.parse(payload)).not.toThrow();
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
   it("maps a body-parser SyntaxError to 400 MALFORMED_JSON (Pitfall 10)", () => {
     const { res, json } = stubRes();
     const err = new SyntaxError("Unexpected token n in JSON at position 0");
