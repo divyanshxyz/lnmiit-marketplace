@@ -358,6 +358,53 @@ describe("FeedPage — chip row and URL state (D-04)", () => {
       ).toBe(true),
     );
   });
+
+  // 5153dfc shipped the filter-row a11y semantics with no pins — this test
+  // closes the gap: named facet groups, the mobile summary's active count, and
+  // Escape-clear (a URL-writing behavior on the D-04 surface).
+  it("names the facet clusters as groups, announces the active count on the mobile summary, and Escape in the search field clears the committed q", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
+      jsonRes({ items: [CARD_A], nextCursor: null }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderListings(
+      <>
+        <FeedPage />
+        <SearchProbe />
+      </>,
+      { route: "/", session: "anonymous" },
+    );
+    await screen.findByText("Hero Sprint pro cycle");
+    // The three refinement clusters expose role=group with their aria-labels.
+    expect(
+      screen.getByRole("group", { name: "Category filters" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Hostel filters" })).toBeTruthy();
+    expect(
+      screen.getByRole("group", { name: "Condition filters" }),
+    ).toBeTruthy();
+    // Mobile summary: plain accessible name at zero facets…
+    expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy();
+    // …and "Filters, N active" once a REFINEMENT facet activates (the summary
+    // counts hostel/condition/price, not the Tier-1 category strip) — the count
+    // is announced, not just the visible badge glyph.
+    await user.click(screen.getByRole("button", { name: "BH1" }));
+    expect(
+      screen.getByRole("button", { name: "Filters, 1 active" }),
+    ).toBeTruthy();
+    // Escape inside the search field clears the committed query IMMEDIATELY —
+    // no debounce wait — removing q from the URL and emptying the input.
+    const input = screen.getByLabelText("Search listings");
+    await user.type(input, "cy");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(screen.getByTestId("search-probe").textContent).toContain("q=cy");
+    await user.type(input, "{Escape}");
+    expect(screen.getByTestId("search-probe").textContent).not.toContain("q=");
+    expect((input as HTMLInputElement).value).toBe("");
+  });
 });
 
 describe("FeedPage — my-hostel explainer (DISC-05)", () => {

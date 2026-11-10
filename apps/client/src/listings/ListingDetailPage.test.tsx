@@ -194,6 +194,46 @@ describe("ListingDetailPage — gallery (S3.1, backstop E4)", () => {
       expect(thumb.className.split(/\s+/)).not.toContain("opacity-60");
     }
   });
+
+  // 3bff26a shipped the click-to-enlarge zoom dialog test-pending — this test
+  // closes that gap: the main image is the trigger, the dialog mirrors the
+  // ACTIVE image (title counter + enlarged alt + src), and Close dismisses it.
+  it("opens the click-to-enlarge zoom dialog from the main image, mirrors the active image, and closes it (3bff26a)", async () => {
+    mountDetail();
+    await screen.findByText(DETAIL.title);
+    // No dialog before the tap: no enlarged preview, no close control.
+    expect(screen.queryByAltText(/enlarged image/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Close enlarged preview" }),
+    ).toBeNull();
+    // The main image button is the enlarge trigger.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enlarge image" }),
+    );
+    // The dialog title composes the listing title + the live position counter.
+    expect(screen.getByText("Hero Sprint pro cycle (1 / 3)")).toBeTruthy();
+    const enlarged = screen.getByAltText(
+      "Hero Sprint pro cycle - enlarged image 1 of 3",
+    );
+    expect(enlarged.getAttribute("src")).toContain("listings/cover01");
+    // Close dismisses the dialog (the portal content unmounts).
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close enlarged preview" }),
+    );
+    expect(screen.queryByAltText(/enlarged image/)).toBeNull();
+    // Re-opening after switching the active thumb mirrors the NEW image —
+    // the dialog rides the same active-index state as the main image.
+    await userEvent.click(screen.getByRole("button", { name: "View image 2" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enlarge image" }),
+    );
+    expect(screen.getByText("Hero Sprint pro cycle (2 / 3)")).toBeTruthy();
+    expect(
+      screen
+        .getByAltText("Hero Sprint pro cycle - enlarged image 2 of 3")
+        .getAttribute("src"),
+    ).toContain("listings/second02");
+  });
 });
 
 describe("ListingDetailPage — owner actions and the delete dialog (S3.5)", () => {
