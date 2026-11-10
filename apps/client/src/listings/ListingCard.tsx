@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
+import { cn } from "cn";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { timeAgo } from "../lib/timeAgo";
@@ -137,7 +138,10 @@ export function ListingCard({
   ) : stampStatus ? (
     <Badge
       variant={STAMP_STYLES[stampStatus].variant}
-      className={`absolute top-2 left-2 ${STAMP_STYLES[stampStatus].className}`}
+      className={cn(
+        "absolute top-2 left-2",
+        STAMP_STYLES[stampStatus].className,
+      )}
     >
       {STATUS_LABELS[stampStatus]}
     </Badge>
@@ -190,7 +194,11 @@ export function ListingCard({
         decoding="async"
         onLoad={() => setLoadedCoverSrc(coverSrc)}
         onError={() => setFailedCoverSrc(coverSrc)}
-        className={`aspect-square w-full object-cover${loadedCoverSrc === coverSrc ? "" : "animate-pulse bg-muted"}${dimmed ? "opacity-60" : ""}`}
+        className={cn(
+          "aspect-square w-full object-cover",
+          loadedCoverSrc !== coverSrc && "animate-pulse bg-muted",
+          dimmed && "opacity-60",
+        )}
       />
     ) : (
       <div className="flex aspect-square w-full items-center justify-center bg-muted text-muted-foreground">
