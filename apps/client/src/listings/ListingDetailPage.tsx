@@ -22,17 +22,19 @@ import {
   Tag,
   Trash2,
   Undo2,
+  X,
+  ZoomIn,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Dialog } from "@base-ui/react/dialog";
 import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
-import { Label } from "@/label";
 import { Separator } from "@/separator";
 import { Skeleton } from "@/skeleton";
 import { useCreateRoom } from "../chats/chatsApi";
@@ -233,25 +235,43 @@ function DetailError({ onRetry }: { onRetry: () => void }) {
 // (navigation chrome).
 function Gallery({
   images,
+  title = "Listing",
   dimmed = false,
 }: {
   images: ListingDetail["images"];
+  title?: string;
   dimmed?: boolean;
 }) {
-  const ordered = [...images].sort((a, b) => a.sortOrder - b.sortOrder);
+  const ordered = useMemo(
+    () => [...images].sort((a, b) => a.sortOrder - b.sortOrder),
+    [images],
+  );
   const [active, setActive] = useState(0);
+  const [zoomOpen, setZoomOpen] = useState(false);
   const current = ordered[active];
   return (
     <div className="flex flex-col gap-2">
       {current ? (
-        <img
-          key={current.publicId}
-          src={deliveryUrl(current.publicId, "detail")}
-          alt=""
-          className={`aspect-square w-full rounded-xl object-cover ${
-            dimmed ? "opacity-60" : ""
-          }`}
-        />
+        <button
+          type="button"
+          aria-label="Enlarge image"
+          onClick={() => setZoomOpen(true)}
+          className="group relative block w-full overflow-hidden rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <img
+            key={current.publicId}
+            src={deliveryUrl(current.publicId, "detail")}
+            alt={`${title} - image ${active + 1} of ${ordered.length}`}
+            fetchPriority="high"
+            className={`aspect-square w-full rounded-xl object-cover transition-transform duration-200 group-hover:scale-[1.01] ${
+              dimmed ? "opacity-60" : ""
+            }`}
+          />
+          <span className="pointer-events-none absolute right-2.5 bottom-2.5 flex items-center gap-1 rounded-md bg-card/85 px-2 py-1 text-xs font-medium text-foreground opacity-0 ring-1 ring-foreground/10 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            <ZoomIn className="size-3.5" aria-hidden="true" />
+            Zoom
+          </span>
+        </button>
       ) : (
         // Defensive zero-image render — unreachable by contract (>= 1 image is
         // enforced client + server), never a broken img.
@@ -274,6 +294,8 @@ function Gallery({
             <img
               src={deliveryUrl(image.publicId, "strip")}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="size-16 object-cover"
             />
           </button>
@@ -285,6 +307,37 @@ function Gallery({
       >
         {active + 1} / {ordered.length}
       </p>
+
+      {zoomOpen && current && (
+        <Dialog.Root open={zoomOpen} onOpenChange={setZoomOpen}>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
+            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[92vh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
+              <div className="flex w-full items-center justify-between gap-4">
+                <Dialog.Title className="text-sm font-semibold text-muted-foreground">
+                  {title} ({active + 1} / {ordered.length})
+                </Dialog.Title>
+                <Dialog.Close
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Close enlarged preview"
+                    />
+                  }
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Dialog.Close>
+              </div>
+              <img
+                src={deliveryUrl(current.publicId, "detail")}
+                alt={`${title} - enlarged image ${active + 1} of ${ordered.length}`}
+                className="max-h-[78vh] max-w-[88vw] rounded-lg object-contain"
+              />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
     </div>
   );
 }
@@ -389,14 +442,20 @@ function ReportTrigger({
         variant="ghost"
         size="sm"
         disabled
-        className="text-muted-foreground"
+        className="min-h-8 text-muted-foreground sm:min-h-7"
       >
         Reported
       </Button>
     );
   }
   return (
-    <Button type="button" variant="ghost" size="sm" onClick={onClick}>
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="min-h-8 sm:min-h-7"
+      onClick={onClick}
+    >
       <Flag aria-hidden="true" />
       {label}
     </Button>
@@ -707,6 +766,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
             <Gallery
               key={data.slug}
               images={data.images}
+              title={data.title}
               dimmed={data.status === "SOLD"}
             />
           </div>
@@ -730,7 +790,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="shrink-0"
+                  className="min-h-8 shrink-0 sm:min-h-7"
                   disabled={saveDisabled}
                   onClick={toggleSave}
                 >
@@ -743,7 +803,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
               )}
             </div>
             <h1
-              className="line-clamp-2 font-heading text-xl leading-tight font-semibold"
+              className="line-clamp-2 font-heading text-xl leading-tight font-semibold text-balance"
               title={data.title}
             >
               {data.title}
@@ -782,9 +842,15 @@ function DetailBody({ data }: { data: ListingDetail }) {
                 type="button"
                 variant="default"
                 size="sm"
+                className="min-h-8 sm:min-h-7"
+                disabled={createRoom.isPending}
                 onClick={() => void startChat()}
               >
-                <MessageCircle aria-hidden="true" />
+                {createRoom.isPending ? (
+                  <Loader2 aria-hidden="true" className="animate-spin" />
+                ) : (
+                  <MessageCircle aria-hidden="true" />
+                )}
                 Chat
               </Button>
             )}
@@ -798,8 +864,8 @@ function DetailBody({ data }: { data: ListingDetail }) {
 
         {/* Description (S3.3): full text, preserved newlines, no clamp. */}
         <section className="flex flex-col gap-2">
-          <Label className="font-semibold">Description</Label>
-          <p className="text-base break-words whitespace-pre-wrap">
+          <h2 className="text-sm font-semibold text-foreground">Description</h2>
+          <p className="max-w-[58ch] text-base break-words whitespace-pre-wrap">
             {data.description}
           </p>
         </section>
@@ -828,13 +894,24 @@ function DetailBody({ data }: { data: ListingDetail }) {
             decorative ShieldCheck; renders for everyone (anonymous, member,
             admin, owner — /safety is public) once the fetched page is
             present, never on the skeleton. */}
-        <Link
-          to="/safety"
-          className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ShieldCheck aria-hidden="true" className="size-4" />
-          Safety tips
-        </Link>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 rounded-lg bg-secondary/50 px-3 py-2 text-xs text-muted-foreground ring-1 ring-foreground/5">
+            <ShieldCheck
+              aria-hidden="true"
+              className="size-4 shrink-0 text-primary"
+            />
+            <span>
+              Campus handover only: inspect gear in person before paying.
+            </span>
+          </div>
+          <Link
+            to="/safety"
+            className="flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <ShieldCheck aria-hidden="true" className="size-4" />
+            Safety tips
+          </Link>
+        </div>
 
         {/* D-03/S-admin direct action (06-05): the admin Take-down block —
             rendered when the viewer is admin AND not the owner (a sibling
