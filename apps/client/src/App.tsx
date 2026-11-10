@@ -22,6 +22,7 @@ import { Badge } from "./badge";
 import { Button } from "./button";
 import { ChatRoomPage } from "./chats/ChatRoomPage";
 import { ChatsHubPage } from "./chats/ChatsHubPage";
+import { Logo } from "./components/Logo";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
 import { initSocketBridge } from "./lib/socket";
@@ -127,9 +128,7 @@ function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-card px-4">
-        <span className="min-w-0 truncate font-heading font-semibold">
-          LNMIIT Marketplace
-        </span>
+        <Logo />
         <div className="flex items-center gap-2 sm:gap-3">
           {status === "authenticated" ? (
             <>

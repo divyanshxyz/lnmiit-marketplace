@@ -758,4 +758,33 @@ describe("App", () => {
     );
     expect(dataCalls).toHaveLength(0);
   });
+
+  it("clicking the brand logo navigates to root / and mounts the feed", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path.startsWith("/api/listings")) {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderApp(["/safety"]);
+
+    // Starts on /safety
+    expect(await screen.findByRole("heading", { name: "Safety" })).toBeTruthy();
+
+    // Click the logo brand link
+    const logoLink = screen.getByRole("link", {
+      name: "LNMIIT Marketplace home",
+    });
+    expect(logoLink).toBeTruthy();
+    await user.click(logoLink);
+
+    // Navigates to root `/`, where FeedPage mounts the Marketplace masthead
+    expect(
+      await screen.findByRole("heading", { name: "Marketplace" }),
+    ).toBeTruthy();
+  });
 });
