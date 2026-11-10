@@ -26,14 +26,13 @@ import { SEED_LISTINGS } from "./listings";
 // SP-2 (the vitest.setup.ts discipline): load the repo-root .env BEFORE any import
 // chain can reach src/config/env (it exits the process at import when required keys
 // are missing). The path resolves from THIS file's own location — prisma/seed/ sits
-// THREE levels below the repo root (seed -> prisma -> apps/server -> root), one more
-// than vitest.setup.ts's "two levels" (that analog lives directly in apps/server).
+// FOUR levels below the repo root (seed -> prisma -> server -> apps -> root).
 // Deliberately NOT a cwd-relative path: the script must run identically from the repo
 // root and from apps/server. ESM note: static imports would hoist above this call —
 // that is exactly why the env-dependent singletons below are imported dynamically,
 // AFTER this line has executed.
 const here = dirname(fileURLToPath(import.meta.url));
-config({ path: resolve(here, "../../../.env") });
+config({ path: resolve(here, "../../../../.env") });
 
 const LISTING_TTL_DAYS = 30; // the LISTING_TTL_DAYS convention (listing.service.ts)
 const TTL_MS = LISTING_TTL_DAYS * 86_400_000;
