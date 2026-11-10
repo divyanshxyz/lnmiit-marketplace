@@ -46,8 +46,9 @@ const STAMP_STYLES: Record<
 // D-02 lean card, re-anatomized to the 10-UI-SPEC §3 row table (G-09-2: the
 // marketplace's one bright element — the densest-contract surface, visibly
 // transformed). Fixed anatomy, top to bottom: (1) aspect-square cover, (2) the
-// ONE ₹ format in Geist Mono tabular figures at 16px/600 ("Free" at 0,
-// formatPrice unchanged) with negotiable as QUIET muted text on the same line —
+// ONE ₹ format in Geist Mono tabular figures at 20px/600 (gazette bake,
+// 2026-11-11 — supersedes the 16px rung; "Free" at 0, formatPrice unchanged)
+// with negotiable as QUIET muted text on the same line —
 // never a badge (UI-02), (3) one-line truncated title 14px/400 with the full
 // text in the title attr, (4) ONE merged meta row — condition outline (browse
 // parity: the condition filter needs visible values) → hostel secondary (the
@@ -230,7 +231,7 @@ export function ListingCard({
               the whitespace-nowrap span, so a narrow 2-col card breaks BEFORE
               the suffix — "₹12,499" / "· Negotiable" — and the middot can
               never orphan onto the price line. */}
-        <p className="font-mono text-base font-semibold tabular-nums">
+        <p className="font-mono text-xl font-semibold tracking-[-0.02em] tabular-nums">
           {formatPrice(listing.price)}
           {listing.negotiable && (
             <>
@@ -247,26 +248,21 @@ export function ListingCard({
         <h3 className="truncate text-sm" title={listing.title}>
           {listing.title}
         </h3>
-        {/* (4) meta row — ONE row at lg+ (the visible density delta):
-              condition outline → hostel secondary (the kraft chip IS the trust
-              signal) → muted time-ago. "Negotiable" left the row (quiet
-              price-line text, UI-02). mt-auto keeps the row pinned to the
-              bottom baseline across a grid row (the 04-04 alignment intent,
-              merged). Adapt (critique P1): below lg the cards are 2/3-col and
-              the time-ago never fits the badge row — it wrapped mid-row on
-              some cards and not others, ragging the grid's bottom baselines.
-              The wrap is now DELIBERATE and uniform: w-full puts time-ago on
-              its own full-width line on every sub-lg card, text-xs rides the
-              badge rung (also killing the "on 12 Aug" 29-day rung shift);
-              lg+ restores the pinned one-row text-sm. */}
-        <div className="mt-auto flex flex-wrap items-center gap-2 pt-0.5">
-          <Badge variant="outline" className="whitespace-nowrap">
-            {CONDITION_LABELS[listing.condition]}
-          </Badge>
-          <Badge variant="secondary" className="whitespace-nowrap">
-            {listing.hostel}
-          </Badge>
-          <span className="w-full text-xs text-muted-foreground lg:w-auto lg:text-sm">
+        {/* (4) meta row — gazette bake (live variant 3 ACCEPTED 2026-11-11):
+              the badge pair demotes to ONE quiet text run — condition first
+              (browse parity: the condition filter still needs visible values),
+              the kraft hostel chip rides as plain text (the trust signal now
+              lives in the detail seller strip), and time-ago pins right in
+              mono tabular figures. mt-auto keeps the row pinned to the bottom
+              baseline across a grid row; flex-wrap keeps narrow 2-col cards
+              honest — when the run doesn't fit, time-ago wraps to its own
+              line uniformly instead of ragging mid-row (the critique-P1
+              intent, carried over). */}
+        <div className="mt-auto flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 pt-1 text-xs text-muted-foreground">
+          <span className="whitespace-nowrap">
+            {CONDITION_LABELS[listing.condition]} · {listing.hostel}
+          </span>
+          <span className="ml-auto font-mono tabular-nums">
             {timeAgo(listing.createdAt)}
           </span>
         </div>

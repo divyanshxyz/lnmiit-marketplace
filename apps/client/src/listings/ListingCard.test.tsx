@@ -39,24 +39,26 @@ afterEach(cleanup);
 describe("ListingCard (D-02 lean anatomy, 10-UI-SPEC §3)", () => {
   it("renders image slot, price line, title, merged meta row, and time-ago from the fixture", () => {
     renderListings(<ListingCard listing={BASE} />);
-    // Price-line re-pin (10-UI-SPEC §3): the ONE ₹ format rides Geist Mono
-    // tabular figures at 16px/600 — the original "₹1,500" pin survives verbatim
-    // (the <p>'s direct text; the quiet negotiable suffix is its own span so
-    // the price text never changes shape), and the suffix asserts separately
-    // below (UI-02 — quiet text, never a badge).
+    // Price-line re-pin (gazette bake, 2026-11-11 — supersedes the 10-UI-SPEC
+    // §3 16px rung): the ONE ₹ format rides Geist Mono tabular figures at
+    // 20px/600 — the original "₹1,500" pin survives verbatim (the <p>'s
+    // direct text; the quiet negotiable suffix is its own span so the price
+    // text never changes shape), and the suffix asserts separately below
+    // (UI-02 — quiet text, never a badge).
     const price = screen.getByText("₹1,500");
     expect(price.className).toContain("font-mono");
     expect(price.className).toContain("tabular-nums");
-    expect(price.className).toContain("text-base");
+    expect(price.className).toContain("text-xl");
     expect(price.className).toContain("font-semibold");
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
-    expect(screen.getByText("BH1")).toBeTruthy();
-    expect(screen.getByText("Good")).toBeTruthy();
+    // Meta re-pin (gazette bake): the badge pair demotes to ONE quiet text
+    // run — condition · hostel — so the fixture renders "Good · BH1".
+    expect(screen.getByText("Good · BH1")).toBeTruthy();
     expect(screen.getByText("· Negotiable")).toBeTruthy();
     expect(screen.getByText("just now")).toBeTruthy();
-    // Merged meta row (10-UI-SPEC §3 — the visible density delta): the hostel
-    // chip and the time-ago share ONE row container (v1's two stacked rows).
-    expect(screen.getByText("BH1").parentElement).toBe(
+    // Merged meta row (10-UI-SPEC §3 — the visible density delta): the text
+    // run and the time-ago share ONE row container (v1's two stacked rows).
+    expect(screen.getByText("Good · BH1").parentElement).toBe(
       screen.getByText("just now").parentElement,
     );
     // Adapt re-pin (critique P1): the negotiable suffix is ONE unbreakable
@@ -67,14 +69,18 @@ describe("ListingCard (D-02 lean anatomy, 10-UI-SPEC §3)", () => {
     const suffix = screen.getByText("· Negotiable");
     expect(suffix.className).toContain("whitespace-nowrap");
     expect(suffix.textContent).toBe("· Negotiable");
-    // Sub-lg time-ago policy (critique P1): deliberate own-line below lg —
-    // w-full forces the wrap uniformly on every 2/3-col card (no more ragged
-    // bottom baselines), text-xs rides the badge rung (kills the "on 12 Aug"
-    // 29-day rung shift); lg+ restores the pinned one-row text-sm.
+    // Time-ago re-pin (gazette bake): the quiet row rides the text-xs muted
+    // rung and time-ago pins right in mono tabular figures; flex-wrap keeps
+    // narrow 2-col cards honest (the critique-P1 uniform-wrap intent, carried
+    // over — no more per-badge rung shifts).
     const timeSpan = screen.getByText("just now");
-    for (const cls of ["w-full", "text-xs", "lg:w-auto", "lg:text-sm"]) {
+    for (const cls of ["font-mono", "tabular-nums"]) {
       expect(timeSpan.className).toContain(cls);
     }
+    expect(timeSpan.parentElement!.className).toContain("text-xs");
+    expect(timeSpan.parentElement!.className).toContain(
+      "text-muted-foreground",
+    );
     // Real cover: the deliveryUrl card preset img is the Card's first child
     // (BASE carries no stamp and no chip — the bare-payload structural rule).
     const img = document.querySelector(

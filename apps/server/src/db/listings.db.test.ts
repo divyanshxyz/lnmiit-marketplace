@@ -315,7 +315,13 @@ describe("browseFeed keyset stability (DISC-04)", () => {
     const collected: string[] = [...page1.items.map((r) => r.slug)];
     let cursor = page1.nextCursor;
     let guard = 0;
-    while (cursor && guard < 20) {
+    // Guard re-pin (2026-11-11): the loop drains EVERY AVAILABLE row in the
+    // shared Neon database — the fixed 20-page cap was calibrated to the
+    // listing volume at pin time and tripped once the seeded catalog pushed
+    // the shared DB past ~40 rows (43 real + fixtures). The behavioral
+    // assertion is "drained, not looping" (infinite-cursor detection), so the
+    // cap moves to a generous bound, not a volume estimate.
+    while (cursor && guard < 200) {
       const page = await browseFeed({
         viewerHostel: null,
         // The opaque token decodes through the same shared contract the route's
@@ -327,7 +333,7 @@ describe("browseFeed keyset stability (DISC-04)", () => {
       cursor = page.nextCursor;
       guard += 1;
     }
-    expect(guard).toBeLessThan(20); // drained, not looping
+    expect(guard).toBeLessThan(200); // drained, not looping
 
     // The mid-iteration insert never appears (above the cut).
     expect(collected).not.toContain(mid.slug);

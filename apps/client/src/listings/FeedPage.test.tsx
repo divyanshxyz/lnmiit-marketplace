@@ -104,8 +104,9 @@ describe("FeedPage — grid and loading states", () => {
     for (const card of cards) {
       expect(card.getAttribute("data-size")).toBe("default");
     }
-    // 8 covers + 3 body bars per card, in the card's order: price h-4 w-1/3,
-    // title h-4 w-3/4, meta h-3 w-1/2 (jsdom class list IS the contract).
+    // 8 covers + 3 body bars per card, in the card's order: price h-5 w-1/3
+    // (gazette bake — mirrors the 20px price rung), title h-4 w-3/4, meta
+    // h-3 w-1/2 (jsdom class list IS the contract).
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(
       32,
     );
@@ -113,7 +114,7 @@ describe("FeedPage — grid and loading states", () => {
       (bar) => bar.className,
     );
     expect(bars[0]).toContain("aspect-square"); // cover square
-    expect(bars[1]).toContain("h-4");
+    expect(bars[1]).toContain("h-5");
     expect(bars[1]).toContain("w-1/3"); // price
     expect(bars[2]).toContain("h-4");
     expect(bars[2]).toContain("w-3/4"); // title
