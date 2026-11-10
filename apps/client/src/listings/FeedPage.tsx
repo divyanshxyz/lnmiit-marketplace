@@ -291,6 +291,9 @@ export function FeedPage() {
   const [priceOpen, setPriceOpen] = useState(false);
   const [draftMin, setDraftMin] = useState(min);
   const [draftMax, setDraftMax] = useState(max);
+  const isPriceInvalid = Boolean(
+    draftMin && draftMax && Number(draftMin) > Number(draftMax),
+  );
 
   function handlePriceOpenChange(open: boolean) {
     setPriceOpen(open);
@@ -426,9 +429,21 @@ export function FeedPage() {
               onChange={(event) =>
                 setDraft({ value: event.target.value, basedOn: rawQ })
               }
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && searchInput) {
+                  event.preventDefault();
+                  clearSearch();
+                }
+              }}
               placeholder="Search listings"
               aria-label="Search listings"
-              className="h-10 w-full pr-14 pl-9 text-sm"
+              maxLength={100}
+              aria-describedby={
+                searchInput.trim().length === 1
+                  ? "search-helper-cue"
+                  : undefined
+              }
+              className="h-10 w-full pr-14 pl-9 text-base sm:text-sm"
             />
             <div className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1.5">
               {searchInput ? (
@@ -440,7 +455,7 @@ export function FeedPage() {
                   aria-label="Clear search"
                   onClick={clearSearch}
                 >
-                  <X />
+                  <X aria-hidden="true" />
                 </Button>
               ) : (
                 <kbd className="pointer-events-none hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline-block">
@@ -452,13 +467,21 @@ export function FeedPage() {
 
           {/* Search helper for 1-char draft (Polish) */}
           {searchInput.trim().length === 1 && (
-            <p className="pl-1 text-xs text-muted-foreground">
+            <p
+              id="search-helper-cue"
+              role="status"
+              className="pl-1 text-xs text-muted-foreground"
+            >
               Type at least 2 characters to search
             </p>
           )}
 
           {/* Tier 1: Categories Horizontal Strip */}
-          <div className="flex [scrollbar-width:none] flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
+          <div
+            role="group"
+            aria-label="Category filters"
+            className="flex [scrollbar-width:none] flex-nowrap items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden"
+          >
             {categoryEnum.options.map((value) => (
               <FilterChip
                 key={value}
@@ -481,11 +504,19 @@ export function FeedPage() {
               onClick={() => setMobileFiltersOpen((prev) => !prev)}
               aria-expanded={mobileFiltersOpen}
               aria-controls="refinement-facets"
+              aria-label={
+                activeFacetCount > 0
+                  ? `Filters, ${activeFacetCount} active`
+                  : undefined
+              }
             >
-              <SlidersHorizontal className="size-3.5" />
+              <SlidersHorizontal className="size-3.5" aria-hidden="true" />
               <span>Filters</span>
               {activeFacetCount > 0 && (
-                <span className="flex size-4.5 items-center justify-center rounded-full bg-primary text-xs leading-none font-medium text-primary-foreground">
+                <span
+                  aria-hidden="true"
+                  className="flex size-4.5 items-center justify-center rounded-full bg-primary text-xs leading-none font-medium text-primary-foreground"
+                >
                   {activeFacetCount}
                 </span>
               )}
@@ -515,8 +546,15 @@ export function FeedPage() {
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
               {/* Hostels Group */}
-              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
-                <span className="font-medium text-muted-foreground">
+              <div
+                role="group"
+                aria-label="Hostel filters"
+                className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5"
+              >
+                <span
+                  className="font-medium text-muted-foreground"
+                  aria-hidden="true"
+                >
                   Hostel:
                 </span>
                 <div className="flex flex-wrap items-center gap-1">
@@ -536,8 +574,15 @@ export function FeedPage() {
               <div className="hidden h-4 w-px bg-border sm:block" />
 
               {/* Condition Group */}
-              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
-                <span className="font-medium text-muted-foreground">
+              <div
+                role="group"
+                aria-label="Condition filters"
+                className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5"
+              >
+                <span
+                  className="font-medium text-muted-foreground"
+                  aria-hidden="true"
+                >
                   Condition:
                 </span>
                 <div className="flex flex-wrap items-center gap-1">
@@ -578,80 +623,103 @@ export function FeedPage() {
                 </Popover.Trigger>
                 <Popover.Portal>
                   <Popover.Positioner align="start" sideOffset={8}>
-                    <Popover.Popup className="flex w-64 flex-col gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
-                      <div className="flex flex-col gap-1">
-                        <Label htmlFor="price-min">Min</Label>
-                        <div className="relative">
-                          <span
-                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
-                            aria-hidden="true"
-                          >
-                            ₹
-                          </span>
-                          <Input
-                            id="price-min"
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            value={draftMin}
-                            onChange={(event) =>
-                              setDraftMin(event.target.value.replace(/\D/g, ""))
-                            }
-                            className="pl-6"
-                          />
+                    <Popover.Popup className="w-64 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          if (!isPriceInvalid) applyPrice();
+                        }}
+                        className="flex flex-col gap-3"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="price-min">Min</Label>
+                          <div className="relative">
+                            <span
+                              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
+                              aria-hidden="true"
+                            >
+                              ₹
+                            </span>
+                            <Input
+                              id="price-min"
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              maxLength={8}
+                              value={draftMin}
+                              onChange={(event) =>
+                                setDraftMin(
+                                  event.target.value
+                                    .replace(/\D/g, "")
+                                    .slice(0, 8),
+                                )
+                              }
+                              aria-invalid={isPriceInvalid}
+                              aria-describedby={
+                                isPriceInvalid ? "price-range-error" : undefined
+                              }
+                              className="pl-6"
+                            />
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <Label htmlFor="price-max">Max</Label>
-                        <div className="relative">
-                          <span
-                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
-                            aria-hidden="true"
-                          >
-                            ₹
-                          </span>
-                          <Input
-                            id="price-max"
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            value={draftMax}
-                            onChange={(event) =>
-                              setDraftMax(event.target.value.replace(/\D/g, ""))
-                            }
-                            className="pl-6"
-                          />
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor="price-max">Max</Label>
+                          <div className="relative">
+                            <span
+                              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-muted-foreground"
+                              aria-hidden="true"
+                            >
+                              ₹
+                            </span>
+                            <Input
+                              id="price-max"
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              maxLength={8}
+                              value={draftMax}
+                              onChange={(event) =>
+                                setDraftMax(
+                                  event.target.value
+                                    .replace(/\D/g, "")
+                                    .slice(0, 8),
+                                )
+                              }
+                              aria-invalid={isPriceInvalid}
+                              aria-describedby={
+                                isPriceInvalid ? "price-range-error" : undefined
+                              }
+                              className="pl-6"
+                            />
+                          </div>
                         </div>
-                      </div>
-                      {draftMin &&
-                        draftMax &&
-                        Number(draftMin) > Number(draftMax) && (
-                          <p className="text-xs text-destructive">
+                        {isPriceInvalid && (
+                          <p
+                            id="price-range-error"
+                            role="alert"
+                            className="text-xs text-destructive"
+                          >
                             Min price cannot exceed Max
                           </p>
                         )}
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={clearPrice}
-                        >
-                          Clear
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={applyPrice}
-                          disabled={Boolean(
-                            draftMin &&
-                            draftMax &&
-                            Number(draftMin) > Number(draftMax),
-                          )}
-                        >
-                          Apply
-                        </Button>
-                      </div>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={clearPrice}
+                          >
+                            Clear
+                          </Button>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={isPriceInvalid}
+                          >
+                            Apply
+                          </Button>
+                        </div>
+                      </form>
                     </Popover.Popup>
                   </Popover.Positioner>
                 </Popover.Portal>
@@ -686,7 +754,7 @@ export function FeedPage() {
             aria-live="polite"
             aria-atomic="true"
           >
-            <h2 className="font-heading text-xl font-semibold text-balance">
+            <h2 className="font-heading text-xl font-semibold text-balance break-words">
               Results for “{rawQ}”
             </h2>
             {items.length > 0 && (
@@ -803,7 +871,7 @@ export function FeedPage() {
                 ))}
             </div>
             {feed.hasNextPage ? (
-              <div className="flex justify-center">
+              <div className="flex flex-col items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -812,6 +880,14 @@ export function FeedPage() {
                 >
                   {feed.isFetchingNextPage ? "Loading…" : "Load more"}
                 </Button>
+                {feed.isFetchNextPageError && (
+                  <p
+                    role="alert"
+                    className="text-center text-xs text-destructive"
+                  >
+                    Failed to load more listings. Tap Load more to retry.
+                  </p>
+                )}
               </div>
             ) : (
               <p className="text-center text-sm text-muted-foreground">
