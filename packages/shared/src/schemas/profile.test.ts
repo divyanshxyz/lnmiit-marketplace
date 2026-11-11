@@ -48,9 +48,14 @@ describe("profileUpdateSchema", () => {
     ).toThrow();
   });
 
-  it("rejects batch 2027 (above the entry-year ceiling)", () => {
+  it("accepts batch 2027 (the D-10 widened ceiling) and round-trips it", () => {
+    const parsed = profileUpdateSchema.parse({ ...validFixture, batch: 2027 });
+    expect(parsed.batch).toBe(2027);
+  });
+
+  it("rejects batch 2028 (above the D-10 widened ceiling)", () => {
     expect(() =>
-      profileUpdateSchema.parse({ ...validFixture, batch: 2027 }),
+      profileUpdateSchema.parse({ ...validFixture, batch: 2028 }),
     ).toThrow();
   });
 
