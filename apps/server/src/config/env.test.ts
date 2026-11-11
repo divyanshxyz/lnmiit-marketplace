@@ -188,6 +188,20 @@ describe("envSchema", () => {
     expect(parsed.success).toBe(false);
   });
 
+  it("rejects lookalike-host ADMIN_EMAILS entries — the phase's signature lookalikes fail closed at the boot contract too (GATE-04)", () => {
+    // The gmail probe samples the non-campus reject arm; these two sample the
+    // lookalike arms the matcher table pins at the unit level — the boot refine
+    // consumes the ONE matcher, so a lookalike admin entry (an elevation lever)
+    // must crash the parse exactly like a gmail entry.
+    for (const bad of [
+      "admin@lnmiit.ac.in.evil.com",
+      "admin@evil-lnmiit.ac.in",
+    ]) {
+      const parsed = envSchema.safeParse({ ...baseFixture, ADMIN_EMAILS: bad });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
   // STATIC_ROOT (07-01, D-03 same-origin production serving): the optional host-only key
   // gating the production static mount. Absent (the normal dev state) parses to undefined
   // = statics are never mounted; a present non-empty string passes through UNCHANGED —

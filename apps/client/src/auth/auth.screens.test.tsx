@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import {
   BATCH_MAX_ENTRY_YEAR,
+  BATCH_MIN_ENTRY_YEAR,
   CAMPUS_HINT_COPY,
   SESSION_ENDED_COPY,
+  campusOtpMailCopy,
 } from "@lnm/shared";
 import {
   beforeAll,
@@ -102,6 +104,52 @@ describe("RequestOtpScreen inline campus validation", () => {
     // Re-pinned (15-02): the assertion consumes the IMPORTED D-05 constant —
     // byte-identity by construction; a re-typed string in either place turns red.
     expect(await screen.findByText(CAMPUS_HINT_COPY)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("admits a branch-subdomain address — the inline refine consumes the WIDENED matcher, so no hint renders and the request fires (GATE-01 client half)", async () => {
+    // The gmail probe above only proves rejection — which the OLD exact-root
+    // refine also did. This probe is the discriminator: a client-side re-narrow
+    // (a private exact-root gate) would wrongly hint valid branch-domain students;
+    // the widened shared matcher must let them through to the server untouched.
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          message: campusOtpMailCopy("26uad23@cse.lnmiit.ac.in"),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    await user.type(
+      screen.getByLabelText("Campus email"),
+      "26uad23@cse.lnmiit.ac.in",
+    );
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/auth/request-otp");
+    expect(screen.queryByText(CAMPUS_HINT_COPY)).toBeNull();
+  });
+
+  it("renders no gate copy for an empty submit — the format check fails before the refine, and fetch is never called", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+    // The empty string dies at z.email() — the D-05 hint must NOT render for a
+    // degenerate input (it is copy for a well-formed non-campus address only).
+    expect(screen.queryByText(CAMPUS_HINT_COPY)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -379,6 +427,37 @@ describe("CompleteProfileScreen batch dropdown (GATE-02 client proof)", () => {
         name: batchLabel(BATCH_MAX_ENTRY_YEAR),
       }),
     ).toBeTruthy();
+  });
+
+  it("offers exactly the pin-derived closed set — every year from BATCH_MIN_ENTRY_YEAR through BATCH_MAX_ENTRY_YEAR, never one past the ceiling (D-10)", async () => {
+    // The MAX-only probe above passes even if BATCH_YEARS were re-typed as a
+    // shorter or shifted array ([2024..2027] would still contain the ceiling).
+    // Deriving the expected set from BOTH shared pins closes that hole: the
+    // dropdown must equal the pins' span — the floor option included, the
+    // ceiling+1 option absent.
+    render(
+      <MemoryRouter>
+        <CompleteProfileScreen />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    const triggers = () =>
+      document.querySelectorAll<HTMLElement>('[data-slot="select-trigger"]');
+    await user.click(triggers()[1]!); // the batch Select
+    const derivedYears = Array.from(
+      { length: BATCH_MAX_ENTRY_YEAR - BATCH_MIN_ENTRY_YEAR + 1 },
+      (_, i) => BATCH_MIN_ENTRY_YEAR + i,
+    );
+    for (const year of derivedYears) {
+      expect(
+        await screen.findByRole("option", { name: batchLabel(year) }),
+      ).toBeTruthy();
+    }
+    expect(
+      screen.queryByRole("option", {
+        name: batchLabel(BATCH_MAX_ENTRY_YEAR + 1),
+      }),
+    ).toBeNull();
   });
 });
 

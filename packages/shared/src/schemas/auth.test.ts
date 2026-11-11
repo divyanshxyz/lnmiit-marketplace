@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CAMPUS_GATE_COPY,
   isCampusEmail,
   requestOtpSchema,
   requestOtpResponseSchema,
@@ -69,8 +70,36 @@ describe("requestOtpSchema", () => {
     expect(() => requestOtpSchema.parse({ email: "@lnmiit.ac.in" })).toThrow();
   });
 
+  it("rejects an empty email string at the format edge, before the gate refine (no gate copy on the issue)", () => {
+    // The degenerate "" case from the matcher table, sampled at the SCHEMA edge:
+    // z.email() fails the format check first, so the rejection is the email-format
+    // error — never the D-03 gate copy (the copy renders only for a well-formed
+    // non-campus address).
+    const result = requestOtpSchema.safeParse({ email: "" });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.message).not.toBe(CAMPUS_GATE_COPY);
+    }
+  });
+
   it("rejects a non-email string", () => {
     expect(() => requestOtpSchema.parse({ email: "not-an-email" })).toThrow();
+  });
+});
+
+describe("campusEmail refine — the D-03 gate copy contract", () => {
+  it("rejects a non-campus email and a lookalike host with the ONE shared CAMPUS_GATE_COPY (the refine is the copy's first consumer, imported — never re-typed)", () => {
+    // D-03's three-consumer invariant: the doors' 422 pins (otp.service.test.ts)
+    // cover consumers 2 and 3 — this pin closes consumer 1. A re-typed or edited
+    // refine message in auth.ts turns red here, byte-checked against the import.
+    for (const bad of ["student@gmail.com", "student@lnmiit.ac.in.evil.com"]) {
+      const result = requestOtpSchema.safeParse({ email: bad });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues).toHaveLength(1);
+        expect(result.error.issues[0]?.message).toBe(CAMPUS_GATE_COPY);
+      }
+    }
   });
 });
 

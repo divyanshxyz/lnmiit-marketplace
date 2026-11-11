@@ -141,6 +141,22 @@ describe("syncAdminRoles (D-01 boot sync)", () => {
     expect(row?.role).toBe("ADMIN");
   });
 
+  it("a root-domain allowlist entry does NOT promote the branch-domain fixture — exact-match in-leg, no suffix widening (GATE-04)", async () => {
+    // The negative arm of the exact-match pin: the branch fixture's OWN local part
+    // allowlisted on the ROOT domain must not grant it — a domain-suffix drift in
+    // the in-leg (an endsWith-style widening) would, and no existing case would
+    // notice. The twin has no User row (the absent-email no-op), so the promote leg
+    // matches nothing and the branch fixture stays STUDENT.
+    const rootTwinEmail = `admin-sync-promote2-${suffix}@lnmiit.ac.in`;
+    envMock.allowlist = [rootTwinEmail];
+    await syncAdminRoles();
+    const row = await prisma.user.findUnique({
+      where: { id: promote2Id! },
+      select: { role: true },
+    });
+    expect(row?.role).toBe("STUDENT");
+  });
+
   it("promotes an allowlisted BRANCH-DOMAIN STUDENT fixture to ADMIN (the GATE-04 boot-sync door)", async () => {
     // Exact-match `in` leg over the lowercased allowlist — the branch-domain entry
     // (legal since the D-08 refine) matches only itself; no normalization anywhere.
