@@ -25,5 +25,12 @@ apps/server/prisma/seed/photos/
 *.dump
 
 .impeccable
+.hallmark
 DESIGN.md
 PRODUCT.md
+render_comps.py
+generate_plates.py
+upscale_plates.py
+
+# Plate-render scratch output of the generators above — regenerable, unreferenced by src
+assets/
