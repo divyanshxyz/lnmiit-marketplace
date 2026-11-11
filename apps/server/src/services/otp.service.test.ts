@@ -52,6 +52,15 @@ const testEmail = (label: string) => {
   return email;
 };
 
+// Branch-subdomain variant of testEmail (GATE-01 widening): same unique-suffix
+// collision discipline, but on a branch domain — the address shape the widened
+// gate must admit end-to-end.
+const testBranchEmail = (label: string) => {
+  const email = `otp-test-${label}-${suffix}@cse.lnmiit.ac.in`;
+  usedEmails.push(email);
+  return email;
+};
+
 // Unique fake IP per call — the per-IP windows key on this, so tests never collide.
 const fakeIp = () =>
   `10.${Math.floor(Math.random() * 250) + 1}.${Math.floor(Math.random() * 250) + 1}.${Math.floor(Math.random() * 250) + 1}`;
@@ -141,6 +150,35 @@ describe("requestOtp", () => {
       status: 422,
       code: "INVALID_EMAIL_DOMAIN",
     });
+  });
+
+  it("admits a branch-subdomain address through the request door (the GATE-01 widening)", async () => {
+    const email = testBranchEmail("branch-request");
+    await expect(requestOtp(email, fakeIp())).resolves.toMatchObject({
+      message: expect.stringContaining("on its way"),
+    });
+    // The widened gate feeds the normal state machine: the hashed row exists.
+    const row = await prisma.otpCode.findFirst({
+      where: { email },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(row).not.toBeNull();
+    expect(row?.consumedAt).toBeNull();
+  });
+
+  it("admits a mixed-case branch-subdomain address — canonicalized, then accepted (CR-01 at the widened door)", async () => {
+    const canonical = testBranchEmail("branch-mixed");
+    // Byte-mixed variant whose lowercase reproduction is exactly the canonical
+    // fixture — storage must land under the canonical address, never the raw casing.
+    const mixedCase = `Otp-Test-branch-mixed-${suffix}@CSE.Lnmiit.Ac.In`;
+    await expect(requestOtp(mixedCase, fakeIp())).resolves.toMatchObject({
+      message: expect.stringContaining("on its way"),
+    });
+    const row = await prisma.otpCode.findFirst({
+      where: { email: canonical },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(row).not.toBeNull();
   });
 });
 

@@ -36,6 +36,16 @@ describe("requestOtpSchema", () => {
     ).toThrow();
   });
 
+  it("accepts a branch-subdomain email (the GATE-01 widening)", () => {
+    expect(
+      requestOtpSchema.parse({ email: "26uad23@cse.lnmiit.ac.in" }).email,
+    ).toBe("26uad23@cse.lnmiit.ac.in");
+  });
+
+  it("rejects an empty local part at the schema edge (z.email() rejects before the refine)", () => {
+    expect(() => requestOtpSchema.parse({ email: "@lnmiit.ac.in" })).toThrow();
+  });
+
   it("rejects a non-email string", () => {
     expect(() => requestOtpSchema.parse({ email: "not-an-email" })).toThrow();
   });
