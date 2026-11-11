@@ -21,7 +21,12 @@ export {
   type SessionUser,
   type SessionResponse,
 } from "./schemas/auth";
-export { profileUpdateSchema, type ProfileUpdate } from "./schemas/profile";
+export {
+  BATCH_MAX_ENTRY_YEAR,
+  BATCH_MIN_ENTRY_YEAR,
+  profileUpdateSchema,
+  type ProfileUpdate,
+} from "./schemas/profile";
 export {
   categoryEnum,
   conditionEnum,

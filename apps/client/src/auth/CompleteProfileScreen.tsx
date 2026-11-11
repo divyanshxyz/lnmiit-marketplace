@@ -1,5 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { profileUpdateSchema, type ProfileUpdate } from "@lnm/shared";
+import {
+  BATCH_MAX_ENTRY_YEAR,
+  BATCH_MIN_ENTRY_YEAR,
+  profileUpdateSchema,
+  type ProfileUpdate,
+} from "@lnm/shared";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -46,7 +51,13 @@ const NETWORK_ERROR_COPY =
 const profileFormSchema = profileForm;
 
 const HOSTELS = profileUpdateSchema.shape.hostel.options;
-const BATCH_YEARS = [2023, 2024, 2025, 2026] as const;
+// Option VALUES derive from the shared batch contract (A8 precedent — the HOSTELS
+// derivation one line above is the same discipline): the shared pins stay the sole
+// year owners (D-10), so the annual bump never touches this file.
+const BATCH_YEARS = Array.from(
+  { length: BATCH_MAX_ENTRY_YEAR - BATCH_MIN_ENTRY_YEAR + 1 },
+  (_, i) => BATCH_MIN_ENTRY_YEAR + i,
+);
 const BATCH_ITEMS = Object.fromEntries(
   BATCH_YEARS.map((y) => [String(y), batchLabel(y)]),
 ) as Record<string, string>;
