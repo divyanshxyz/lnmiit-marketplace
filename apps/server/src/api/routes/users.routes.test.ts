@@ -112,11 +112,11 @@ describe("PUT /api/users/me", () => {
     expect(second.body).toEqual(first.body);
   });
 
-  it("returns 422 contract-parsed errors for hostel BH5, batch 2027, and a 41-char displayName", async () => {
+  it("returns 422 contract-parsed errors for hostel BH5, batch 2028, and a 41-char displayName", async () => {
     const cookie = await signIn(email);
     for (const payload of [
       { ...completePayload, hostel: "BH5" },
-      { ...completePayload, batch: 2027 },
+      { ...completePayload, batch: 2028 },
       { ...completePayload, displayName: "x".repeat(41) },
     ]) {
       const res = await request(app)
@@ -127,6 +127,23 @@ describe("PUT /api/users/me", () => {
       const body = errorResponseSchema.parse(res.body);
       expect(body.error.code).toBe("VALIDATION_ERROR");
     }
+  });
+
+  // Re-pinned (15-02, D-10): the old ceiling probe asserted batch 2027 -> 422;
+  // the shared bound moved to BATCH_MAX_ENTRY_YEAR=2027, so the assertion flips
+  // aim — 2028 is the rejected ceiling now, and 2027 passes at the API edge
+  // (the schema-edge counterpart is profile.test.ts's accepts-2027 probe).
+  it("accepts the widened 2027 entry batch at the API edge and persists it (D-10)", async () => {
+    const cookie = await signIn(email);
+    const res = await request(app)
+      .put("/api/users/me")
+      .set("Cookie", cookie)
+      .send({ ...completePayload, batch: 2027 });
+    expect(res.status).toBe(200);
+    const body = sessionResponseSchema.parse(res.body);
+    expect(body.user.batch).toBe(2027);
+    const row = await prisma.user.findUnique({ where: { email } });
+    expect(row?.batch).toBe(2027);
   });
 
   it("accepts two rapid parallel PUTs from the same user without conflict errors", async () => {
