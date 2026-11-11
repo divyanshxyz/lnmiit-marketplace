@@ -104,3 +104,63 @@ describe("syncAdminRoles (D-01 boot sync)", () => {
     expect(row?.role).toBe("ADMIN");
   });
 });
+
+// D-08 (15-03): demote-leg observability — a sweep that strips >0 ADMIN rows logs
+// the count with the [boot] marker (the house console shape from index.ts), so a
+// misconfigured rotation (or the empty-allowlist strip-all) is visible in boot
+// output. Observability ONLY: the exact-match notIn semantics are byte-unchanged
+// (GATE-04) — the log rides the captured updateMany result.
+describe("syncAdminRoles demote-count observability (D-08)", () => {
+  /** Finds the demote-count boot line among captured console.log calls. */
+  const demoteLine = (calls: Parameters<typeof console.log>[][])=>
+    calls.find((call) =>
+      call.some(
+        (arg) =>
+          typeof arg === "string" &&
+          arg.includes("[boot] admin sync: demoted"),
+      ),
+    );
+
+  it("logs the demoted count with the [boot] marker when the sweep strips rows", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      // Guarantee the demote leg strips >= 1 row deterministically: the demote
+      // fixture (stripped to STUDENT by the earlier cases) is re-promoted first,
+      // then left out of the allowlist — exactly one row for the sweep to strip.
+      await prisma.user.update({
+        where: { id: demoteId! },
+        data: { role: "ADMIN" },
+      });
+      envMock.allowlist = [promoteEmail]; // demoteEmail deliberately absent
+      await syncAdminRoles();
+      const line = demoteLine(logSpy.mock.calls);
+      expect(line).toBeDefined();
+      expect(
+        line?.some(
+          (arg) =>
+            typeof arg === "string" &&
+            /\[boot\] admin sync: demoted [1-9]\d* ADMIN row/.test(arg),
+        ),
+      ).toBe(true);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("logs nothing when the demote sweep strips zero rows", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      // Allowlist every current ADMIN email — the notIn leg matches nothing.
+      envMock.allowlist = (
+        await prisma.user.findMany({
+          where: { role: "ADMIN" },
+          select: { email: true },
+        })
+      ).map((row) => row.email);
+      await syncAdminRoles();
+      expect(demoteLine(logSpy.mock.calls)).toBeUndefined();
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+});

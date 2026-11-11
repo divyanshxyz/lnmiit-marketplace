@@ -151,6 +151,43 @@ describe("envSchema", () => {
     }
   });
 
+  // GATE-04/D-08 (15-03): the campus refine — every ADMIN_EMAILS entry must be a
+  // campus address, checked with the ONE shared matcher (isCampusEmail from the
+  // @lnm/shared barrel). Branch-domain admin entries are legal (the 15-01 widening);
+  // a typo'd or non-campus entry fails the parse at boot — the fail-fast env contract
+  // every other key already follows (IN-01 closure). The refine is every(), vacuously
+  // true for []: the two empty-allowlist pins above are the tripwire that the empty
+  // allowlist STAYS legal (no min(1), the key stays optional).
+  it("parses a branch-domain ADMIN_EMAILS entry to itself — branch admins are legal (GATE-04/D-08)", () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      ADMIN_EMAILS: "admin@cse.lnmiit.ac.in",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.ADMIN_EMAILS).toEqual(["admin@cse.lnmiit.ac.in"]);
+    }
+  });
+
+  it("parses a mixed-case branch-domain ADMIN_EMAILS entry lowercased — the transform runs before the refine (CR-01)", () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      ADMIN_EMAILS: "Admin@CSE.Lnmiit.Ac.In",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.ADMIN_EMAILS).toEqual(["admin@cse.lnmiit.ac.in"]);
+    }
+  });
+
+  it("rejects a non-campus ADMIN_EMAILS entry — a typo'd allowlist fails fast at boot (GATE-04/D-08)", () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      ADMIN_EMAILS: "admin@gmail.com",
+    });
+    expect(parsed.success).toBe(false);
+  });
+
   // STATIC_ROOT (07-01, D-03 same-origin production serving): the optional host-only key
   // gating the production static mount. Absent (the normal dev state) parses to undefined
   // = statics are never mounted; a present non-empty string passes through UNCHANGED —
