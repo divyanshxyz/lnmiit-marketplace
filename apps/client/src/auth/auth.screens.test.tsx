@@ -2,6 +2,11 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import {
+  BATCH_MAX_ENTRY_YEAR,
+  CAMPUS_HINT_COPY,
+  SESSION_ENDED_COPY,
+} from "@lnm/shared";
+import {
   beforeAll,
   afterEach,
   beforeEach,
@@ -94,11 +99,9 @@ describe("RequestOtpScreen inline campus validation", () => {
     );
     await user.type(screen.getByLabelText("Campus email"), "student@gmail.com");
     await user.click(screen.getByRole("button", { name: "Send code" }));
-    expect(
-      await screen.findByText(
-        "Use your @lnmiit.ac.in email — the marketplace is campus-only.",
-      ),
-    ).toBeTruthy();
+    // Re-pinned (15-02): the assertion consumes the IMPORTED D-05 constant —
+    // byte-identity by construction; a re-typed string in either place turns red.
+    expect(await screen.findByText(CAMPUS_HINT_COPY)).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -335,11 +338,8 @@ describe("session-ended recovery (E7)", () => {
         <RequestOtpScreen />
       </MemoryRouter>,
     );
-    expect(
-      screen.getByText(
-        "Your session ended. Sign in again with your @lnmiit.ac.in email.",
-      ),
-    ).toBeTruthy();
+    // Re-pinned (15-02): the D-06 constant imported from shared — never re-typed.
+    expect(screen.getByText(SESSION_ENDED_COPY)).toBeTruthy();
   });
 
   it("mounts the neutral signed-out-everywhere notice after logout-all", () => {
@@ -357,6 +357,27 @@ describe("session-ended recovery (E7)", () => {
     );
     expect(
       screen.getByText("You have been signed out on all devices."),
+    ).toBeTruthy();
+  });
+});
+
+describe("CompleteProfileScreen batch dropdown (GATE-02 client proof)", () => {
+  it("offers the widened entry-batch option derived from the shared pins", async () => {
+    render(
+      <MemoryRouter>
+        <CompleteProfileScreen />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    const triggers = () =>
+      document.querySelectorAll<HTMLElement>('[data-slot="select-trigger"]');
+    await user.click(triggers()[1]!); // the batch Select
+    // The option name derives from the shared BATCH_MAX_ENTRY_YEAR import —
+    // never a re-typed year literal (D-10).
+    expect(
+      await screen.findByRole("option", {
+        name: batchLabel(BATCH_MAX_ENTRY_YEAR),
+      }),
     ).toBeTruthy();
   });
 });
