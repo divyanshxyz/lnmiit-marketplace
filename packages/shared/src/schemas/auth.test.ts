@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isCampusEmail,
   requestOtpSchema,
   requestOtpResponseSchema,
   sessionResponseSchema,
@@ -18,6 +19,28 @@ const validSessionUser = {
   hostel: "BH1",
   batch: 2023,
 };
+
+// GATE-01: the ONE dot-anchored campus gate (D-01), closed-set table per the house
+// idiom. Accepts the exact root and branch subdomains (plain, multi-label,
+// mixed-case); rejects lookalike hosts, plus-tags (D-02), non-campus domains, and
+// degenerate inputs — everything fails closed at this one function.
+describe.each([
+  ["student@lnmiit.ac.in", true],
+  ["26uad23@cse.lnmiit.ac.in", true],
+  ["26uai353@ai-ds.lnmiit.ac.in", true],
+  ["Student@Lnmiit.Ac.In", true],
+  ["user@lnmiit.ac.in.evil.com", false],
+  ["user@evil-lnmiit.ac.in", false],
+  ["user@xlnmiit.ac.in", false],
+  ["user+tag@lnmiit.ac.in", false],
+  ["student@gmail.com", false],
+  ["@lnmiit.ac.in", false],
+  ["", false],
+])("isCampusEmail(%s)", (email, expected) => {
+  it(`returns ${expected}`, () => {
+    expect(isCampusEmail(email)).toBe(expected);
+  });
+});
 
 describe("requestOtpSchema", () => {
   it("accepts a campus email", () => {

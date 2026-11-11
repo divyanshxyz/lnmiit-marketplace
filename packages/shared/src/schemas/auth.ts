@@ -25,12 +25,83 @@ import { z } from "zod";
  */
 export const CAMPUS_DOMAIN = "@lnmiit.ac.in";
 
+// Derived from the ONE raw literal above — this file holds exactly one copy of the
+// domain in code (GATE-01's single-literal invariant), so widening or narrowing the
+// gate later is a matcher-body edit, never a tree-wide sweep (D-01 reversibility).
+const CAMPUS_DOMAIN_BARE = CAMPUS_DOMAIN.slice(1); // "lnmiit.ac.in"
+const CAMPUS_SUBDOMAIN_SUFFIX = `.${CAMPUS_DOMAIN_BARE}`; // ".lnmiit.ac.in"
+
+/**
+ * THE campus gate (GATE-01 / D-01): a lowercased address whose domain part is the
+ * exact root (`@lnmiit.ac.in`) or any dot-anchored `*.lnmiit.ac.in` branch subdomain.
+ * Plus-addressing fails closed (D-02): every `+tag` alias is a distinct email that
+ * would evade the D-12 ban keyed on canonical identity — the check lives INSIDE the
+ * matcher so every present and future consumer inherits it, riding the same
+ * non-enumerable gate error (no special-case copy).
+ *
+ * SHAPE WARNING (the widening's signature bug, D-01): bare `endsWith("lnmiit.ac.in")`
+ * is FORBIDDEN — lookalike-host exploitable (`user@evil-lnmiit.ac.in` and
+ * `user@lnmiit.ac.in.evil.com` both pass it). Testing the dot-anchored suffix against
+ * the FULL email is equally wrong — the char before `lnmiit` in an exact-domain email
+ * is `@`, not `.`, so `student@lnmiit.ac.in` would be rejected. Split at the last `@`
+ * and test the domain part only.
+ *
+ * Canonical casing (CR-01): the input is lowercased FIRST, so the decision is
+ * order-invariant to caller casing — `Student@Lnmiit.Ac.In` is accepted exactly as
+ * its lowercase form is.
+ */
+export function isCampusEmail(email: string): boolean {
+  const normalized = email.toLowerCase();
+  const at = normalized.lastIndexOf("@");
+  if (at === -1) return false;
+  const local = normalized.slice(0, at);
+  if (local.length === 0 || local.includes("+")) return false;
+  const domain = normalized.slice(at + 1);
+  return (
+    domain === CAMPUS_DOMAIN_BARE || domain.endsWith(CAMPUS_SUBDOMAIN_SUFFIX)
+  );
+}
+
+/**
+ * The gate-copy contract (D-03, byte-identical): ONE message consumed by the
+ * `campusEmail` refine below AND BOTH otp.service.ts AppErrors (the requestOtp and
+ * verifyOtp doors) — the three can never drift, and no consumer re-types a private
+ * copy. Non-enumerability rides on it: the copy branches only on the address shape
+ * the caller supplied, never on registration status.
+ */
+export const CAMPUS_GATE_COPY =
+  "Only institute addresses can sign in — @lnmiit.ac.in or a branch domain like @cse.lnmiit.ac.in";
+
+/**
+ * The request-OTP success copy (D-04, byte-identical template) — the ONLY
+ * interpolating gate constant. otp.service.ts's requestOtp returns it verbatim (the
+ * private successMessage retires); the email argument is the caller's OWN canonical
+ * input, so the copy stays byte-identical whether or not the address is registered
+ * (02-03 non-enumerability) and reveals nothing about account state.
+ */
+export function campusOtpMailCopy(email: string): string {
+  return `If ${email} is an institute address (@lnmiit.ac.in or a branch domain), a 6-digit code is on its way. It expires in 10 minutes.`;
+}
+
+/**
+ * The request-screen hint copy (D-05, byte-identical) — the client copy row for the
+ * RequestOtpScreen form-schema refine; migrates from the screen's private constants
+ * in 15-02. Same campus-shape wording as CAMPUS_GATE_COPY, phrased as guidance.
+ */
+export const CAMPUS_HINT_COPY =
+  "Use your institute email — @lnmiit.ac.in or a branch domain like @cse.lnmiit.ac.in. The marketplace is campus-only.";
+
+/**
+ * The session-ended copy (D-06, byte-identical) — RequestOtpScreen's recovery-path
+ * Alert; migrates from the screen's private constant in 15-02.
+ */
+export const SESSION_ENDED_COPY =
+  "Your session ended. Sign in again with your institute email.";
+
 const campusEmail = z
   .email()
   .transform((v) => v.toLowerCase())
-  .refine((e) => e.endsWith(CAMPUS_DOMAIN), {
-    message: `Only ${CAMPUS_DOMAIN} addresses can sign in`,
-  });
+  .refine(isCampusEmail, { message: CAMPUS_GATE_COPY });
 
 /** POST /api/auth/request-otp body — rejected inline for non-campus domains. */
 export const requestOtpSchema = z.object({

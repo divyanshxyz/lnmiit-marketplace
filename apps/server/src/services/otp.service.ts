@@ -1,4 +1,5 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { CAMPUS_GATE_COPY, isCampusEmail } from "@lnm/shared";
 import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
 import { mailQueue } from "../workers/queues";
@@ -61,12 +62,8 @@ export async function requestOtp(
   // D-12 door-1 banned lookup keys on exact string equality against storage whose
   // casing is canonical (campusEmail's contract transform + the lowercase backfill).
   const canonical = email.toLowerCase();
-  if (!canonical.endsWith(CAMPUS_SUFFIX)) {
-    throw new AppError(
-      422,
-      "INVALID_EMAIL_DOMAIN",
-      "Only @lnmiit.ac.in addresses can sign in",
-    );
+  if (!isCampusEmail(canonical)) {
+    throw new AppError(422, "INVALID_EMAIL_DOMAIN", CAMPUS_GATE_COPY);
   }
 
   await limitOtpSend(canonical, ip);

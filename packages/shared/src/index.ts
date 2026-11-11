@@ -8,6 +8,11 @@ export { echoRequestSchema, echoResponseSchema } from "./schemas/echo";
 export { healthResponseSchema, type HealthResponse } from "./schemas/health";
 export {
   CAMPUS_DOMAIN,
+  CAMPUS_GATE_COPY,
+  CAMPUS_HINT_COPY,
+  SESSION_ENDED_COPY,
+  campusOtpMailCopy,
+  isCampusEmail,
   requestOtpSchema,
   requestOtpResponseSchema,
   verifyOtpSchema,
