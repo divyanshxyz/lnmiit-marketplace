@@ -1,5 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { requestOtpResponseSchema, requestOtpSchema } from "@lnm/shared";
+import {
+  CAMPUS_HINT_COPY,
+  SESSION_ENDED_COPY,
+  isCampusEmail,
+  requestOtpResponseSchema,
+  requestOtpSchema,
+} from "@lnm/shared";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -20,10 +26,9 @@ import { Input } from "@/input";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 
-// Copywriting Contract rows — binding copy, defined once, rendered verbatim.
-const CAMPUS_DOMAIN = "@lnmiit.ac.in";
-const CAMPUS_EMAIL_COPY =
-  "Use your @lnmiit.ac.in email — the marketplace is campus-only.";
+// Copywriting Contract row (client networking) — binding copy, rendered verbatim.
+// The gate rows (D-05 hint, D-06 session) are user-approved VERBATIM constants in
+// @lnm/shared — imported above, never re-typed here (15-02 copy migration).
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
 
@@ -31,8 +36,8 @@ const NETWORK_ERROR_COPY =
 // copy so the non-campus rejection renders the contract row (not the schema's wire
 // message). The server re-checks the domain at its own edge regardless.
 const requestOtpFormSchema = requestOtpSchema.extend({
-  email: zod.email().refine((e) => e.endsWith(CAMPUS_DOMAIN), {
-    message: CAMPUS_EMAIL_COPY,
+  email: zod.email().refine(isCampusEmail, {
+    message: CAMPUS_HINT_COPY,
   }),
 });
 
@@ -48,9 +53,7 @@ interface RouterState {
   from?: unknown;
 }
 
-// Copywriting Contract rows for the recovery paths (Task 3 behaviors).
-const SESSION_ENDED_COPY =
-  "Your session ended. Sign in again with your @lnmiit.ac.in email.";
+// Recovery-path copy row (Task 3 behaviors) — D-06's session row lives in @lnm/shared.
 const SIGNED_OUT_EVERYWHERE_COPY = "You have been signed out on all devices.";
 
 // E2 (UI-SPEC): centered Card max-w-sm, campus email Field, "Send code" CTA.
