@@ -1,0 +1,11 @@
+:root {
+  --space-nav-clear: 6rem;
+
+  --board-paper: var(--background);
+  --board-ink: var(--foreground);
+  --board-muted: var(--muted-foreground);
+  --board-accent: var(--primary);
+  --board-focus: var(--ring);
+  --board-success: var(--success);
+  --board-error: var(--destructive);
+}

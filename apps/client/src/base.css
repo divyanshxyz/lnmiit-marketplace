@@ -1,0 +1,75 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+html {
+  scrollbar-color: var(--board-muted) var(--board-paper);
+  scroll-padding-top: var(--space-nav-clear);
+}
+
+body {
+  caret-color: var(--board-accent);
+}
+
+::selection {
+  background: color-mix(in oklab, var(--board-accent) 22%, transparent);
+  color: var(--board-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--board-focus);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.listing-dossier a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.16em;
+}
+
+.listing-dossier h1,
+.listing-dossier h2,
+.listing-dossier h3 {
+  font-synthesis: none;
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
+}
+
+.listing-dossier p {
+  text-wrap: pretty;
+}
+
+.listing-dossier p:not([class]) {
+  max-width: 65ch;
+}
+
+.listing-dossier .num,
+.listing-dossier .figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.listing-dossier button:focus-visible,
+.listing-dossier a:focus-visible {
+  transition: none;
+}
+
+.listing-dossier button:not(:disabled):active {
+  opacity: 0.88;
+}
+
+.listing-dossier button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

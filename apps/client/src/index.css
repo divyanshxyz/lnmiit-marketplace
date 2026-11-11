@@ -1,9 +1,13 @@
+/* Hallmark · theme: Campus-Noticeboard (by request, pinned to DESIGN.md) · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, item gallery echoes standard square box; stepped thumb rail with paper plate and sticky right dossier rail */
+/* Hallmark · finish-review: subagent · 8 findings · 7 resolved 1 constrained by existing tests · gap: render tier skipped (no puppeteer-core) */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/fraunces";
 @import "@fontsource-variable/geist-mono";
+@import "./tokens.css";
+@import "./base.css" layer(base);
 
 /*
  * LNMIIT Marketplace — token architecture (Phase 9 UI-SPEC, light/dark).
