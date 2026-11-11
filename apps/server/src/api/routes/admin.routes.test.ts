@@ -35,12 +35,22 @@ const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const adminEmail = `admin-route-admin-${suffix}@lnmiit.ac.in`;
 const studentEmail = `admin-route-student-${suffix}@lnmiit.ac.in`;
 const otherAdminEmail = `admin-route-other-admin-${suffix}@lnmiit.ac.in`;
-const usedEmails = [adminEmail, studentEmail, otherAdminEmail];
+// Branch-domain admin fixture (GATE-04, 15-03): the address shape the widened D-08
+// refine makes legal — requireAdmin must admit it on the role check alone.
+const branchAdminEmail = `admin-route-branch-admin-${suffix}@cse.lnmiit.ac.in`;
+const usedEmails = [
+  adminEmail,
+  studentEmail,
+  otherAdminEmail,
+  branchAdminEmail,
+];
 let adminId: string;
 let studentId: string;
 let otherAdminId: string;
+let branchAdminId: string;
 let adminCookie: string;
 let studentCookie: string;
+let branchAdminCookie: string;
 
 let listingAId: string;
 let listingASlug: string;
@@ -71,7 +81,7 @@ async function signIn(asEmail: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  const [admin, student, otherAdmin] = await Promise.all(
+  const [admin, student, otherAdmin, branchAdmin] = await Promise.all(
     [
       { email: adminEmail, role: "ADMIN" as const, displayName: "Admin Ada" },
       {
@@ -84,6 +94,11 @@ beforeAll(async () => {
         role: "ADMIN" as const,
         displayName: "Admin Bea",
       },
+      {
+        email: branchAdminEmail,
+        role: "ADMIN" as const,
+        displayName: "Admin Cee",
+      },
     ].map(({ email, role, displayName }) =>
       prisma.user.create({
         data: { email, role, displayName },
@@ -94,6 +109,7 @@ beforeAll(async () => {
   adminId = admin.id;
   studentId = student.id;
   otherAdminId = otherAdmin.id;
+  branchAdminId = branchAdmin.id;
 
   // Listing A: still live when the queue is read — the takedown test flips it later.
   const listingA = await prisma.listing.create({
@@ -168,6 +184,7 @@ beforeAll(async () => {
 
   adminCookie = await signIn(adminEmail);
   studentCookie = await signIn(studentEmail);
+  branchAdminCookie = await signIn(branchAdminEmail);
 });
 
 afterAll(async () => {
@@ -185,7 +202,7 @@ afterAll(async () => {
     });
     await prisma.listing.deleteMany({ where: { sellerId: studentId } });
   }
-  const userIds = [adminId, studentId, otherAdminId].filter(
+  const userIds = [adminId, studentId, otherAdminId, branchAdminId].filter(
     (id) => typeof id === "string",
   );
   if (userIds.length > 0) {
@@ -228,6 +245,17 @@ describe("the admin guard chain (SAFE-02/D-02, T-06-04)", () => {
     const res = await request(app).get("/api/admin/reports");
     expect(res.status).toBe(401);
     expect(errorResponseSchema.parse(res.body).error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("admits an ADMIN whose email is a BRANCH-DOMAIN address (GATE-04) — requireAdmin is a role-only gate on the fresh DB row, no email logic", async () => {
+    // The fresh-row check (requireAuth re-reads the user on every request) sees an
+    // ADMIN role on a @cse.lnmiit.ac.in row; the gate must pass it exactly like any
+    // other ADMIN — no domain literal ever enters the middleware (requireAdmin.ts).
+    const res = await request(app)
+      .get("/api/admin/reports")
+      .set("Cookie", branchAdminCookie);
+    expect(res.status).toBe(200);
+    expect(() => z.array(adminQueueRowSchema).parse(res.body)).not.toThrow();
   });
 });
 

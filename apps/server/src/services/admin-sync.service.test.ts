@@ -8,11 +8,18 @@ import { syncAdminRoles } from "./admin-sync.service";
 // file's prisma import keeps its live DATABASE_URL), and ADMIN_EMAILS becomes a getter
 // over a hoisted holder that each case mutates to control the allowlist per test.
 //
-// Shared-branch note: the demote leg is intentionally GLOBAL (every ADMIN not in the
-// allowlist returns to STUDENT — that IS the documented boot semantic). The server
-// suite runs --no-file-parallelism, so sibling suites' ADMIN fixtures are already torn
-// down when this file runs; any remaining ADMIN rows are dev data for which a demote
-// on sync is exactly what a server restart does.
+// Shared-branch note (D-09 snapshot/restore, 15-03): the demote leg is intentionally
+// GLOBAL (every ADMIN not in the allowlist returns to STUDENT — that IS the documented
+// boot semantic), and this suite runs against the shared Neon dev branch that carries
+// the owner's REAL admin row — which an earlier version of this suite stripped on every
+// run (BR-06-2, observed mid-UAT 2026-11-06). The discipline now: beforeAll snapshots
+// every real ADMIN id BEFORE any syncAdminRoles() call (the first demote leg of the
+// suite must never touch an unrestored real row), and afterAll restores them (role
+// ADMIN) AFTER the guarded fixture cleanup — fixture rows are deleted first, so no
+// promoted fixture can resurrect as a phantom admin, and the restore's updateMany
+// in-filter matches nothing on an empty snapshot (inherently guarded, unlike
+// deleteMany). The server suite runs --no-file-parallelism, so sibling suites' ADMIN
+// fixtures are already torn down when this file runs.
 const envMock = vi.hoisted(() => ({ allowlist: [] as string[] }));
 vi.mock("../config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/env")>();
@@ -30,10 +37,23 @@ const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const promoteEmail = `admin-sync-promote-${suffix}@lnmiit.ac.in`;
 const demoteEmail = `admin-sync-demote-${suffix}@lnmiit.ac.in`;
 const absentEmail = `admin-sync-absent-${suffix}@lnmiit.ac.in`;
+// Branch-domain promote fixture (GATE-04, 15-03): the allowlist entry shape the
+// widened D-08 refine makes legal — the boot-sync door must grant it identically.
+const promote2Email = `admin-sync-promote2-${suffix}@cse.lnmiit.ac.in`;
 let promoteId: string;
 let demoteId: string;
+let promote2Id: string;
+let realAdminIds: string[] = [];
 
 beforeAll(async () => {
+  // D-09 snapshot: capture every REAL admin BEFORE any syncAdminRoles() call — this
+  // must precede the suite's first demote leg (no sync has run yet in beforeAll).
+  realAdminIds = (
+    await prisma.user.findMany({
+      where: { role: "ADMIN" },
+      select: { id: true },
+    })
+  ).map((row) => row.id);
   const promote = await prisma.user.create({
     // Schema default role STUDENT — the pre-boot state of a signed-up non-admin.
     data: { email: promoteEmail },
@@ -45,15 +65,32 @@ beforeAll(async () => {
     select: { id: true },
   });
   demoteId = demote.id;
+  const promote2 = await prisma.user.create({
+    // Same pre-boot state, on a branch-domain address (GATE-04 boot-sync door).
+    data: { email: promote2Email },
+    select: { id: true },
+  });
+  promote2Id = promote2.id;
 });
 
 afterAll(async () => {
   // Cleanup guard (01-REVIEW CRITICAL CR-01, copied verbatim): a failed beforeAll
   // leaves the ids unset — Prisma deleteMany ignores `undefined` filters, so an
   // unguarded cleanup here would wipe every User row on the shared Neon dev branch.
-  const ids = [promoteId, demoteId].filter((id) => typeof id === "string");
+  const ids = [promoteId, demoteId, promote2Id].filter(
+    (id) => typeof id === "string",
+  );
   if (ids.length > 0) {
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
+  }
+  // D-09 restore: runs AFTER fixture deletion (no phantom-admin resurrection — only
+  // ids captured in beforeAll are re-promoted), and the in-filter is inherently safe
+  // on an empty snapshot.
+  if (realAdminIds.length > 0) {
+    await prisma.user.updateMany({
+      where: { id: { in: realAdminIds } },
+      data: { role: "ADMIN" },
+    });
   }
   await prisma.$disconnect();
 });
@@ -99,6 +136,18 @@ describe("syncAdminRoles (D-01 boot sync)", () => {
     await syncAdminRoles();
     const row = await prisma.user.findUnique({
       where: { id: promoteId! },
+      select: { role: true },
+    });
+    expect(row?.role).toBe("ADMIN");
+  });
+
+  it("promotes an allowlisted BRANCH-DOMAIN STUDENT fixture to ADMIN (the GATE-04 boot-sync door)", async () => {
+    // Exact-match `in` leg over the lowercased allowlist — the branch-domain entry
+    // (legal since the D-08 refine) matches only itself; no normalization anywhere.
+    envMock.allowlist = [promote2Email];
+    await syncAdminRoles();
+    const row = await prisma.user.findUnique({
+      where: { id: promote2Id! },
       select: { role: true },
     });
     expect(row?.role).toBe("ADMIN");

@@ -491,4 +491,25 @@ describe("verifyOtp allowlist role stamp (06-03 D-01/Pitfall 8)", () => {
     const result = await verifyOtp(email, lastOtpCodeFor(email), fakeIp());
     expect(result.user.role).toBe("STUDENT");
   });
+
+  it("stamps ADMIN through a BRANCH-DOMAIN allowlist entry (the GATE-04 OTP door)", async () => {
+    const email = testBranchEmail("stamp-branch-admin");
+    // Directly-seeded code (the upsert-test idiom) instead of a requestOtp round-trip:
+    // the pin targets the verifyOtp upsert's allowlist consultation, so no send-path
+    // budget is spent on the shared Upstash window.
+    await prisma.otpCode.create({
+      data: {
+        email,
+        codeHash: sha256("666666"),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+      select: { id: true },
+    });
+    // Exact-match includes() over the allowlist — the branch-domain entry (legal since
+    // the D-08 refine) matches only the canonical address; no normalization here.
+    envMock.allowlist = [email];
+    const result = await verifyOtp(email, "666666", fakeIp());
+    expect(result.user.role).toBe("ADMIN");
+    envMock.allowlist = []; // restore the inert default (the stamp-admin case's discipline)
+  });
 });
