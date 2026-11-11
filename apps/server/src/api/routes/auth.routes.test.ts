@@ -1,6 +1,7 @@
 import request from "supertest";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
+  campusOtpMailCopy,
   errorResponseSchema,
   requestOtpResponseSchema,
   sessionResponseSchema,
@@ -54,10 +55,10 @@ function lastOtpCodeFor(email: string): string {
   return call[1].code;
 }
 
-// The exact UI-SPEC success copy (email is the caller's own input — it reveals
-// nothing about registration status).
-const template = (email: string) =>
-  `If ${email} is an @lnmiit.ac.in address, a 6-digit code is on its way. It expires in 10 minutes.`;
+// Success-copy assertions consume the shared D-04 constant (campusOtpMailCopy,
+// imported from the barrel — never a re-typed template). The email is the caller's
+// own input, so the copy reveals nothing about registration status; a re-typed
+// string here would let route-level and service-level copy drift apart.
 
 afterAll(async () => {
   // Child-first cleanup: OtpCode/RefreshToken rows reference Users.
@@ -85,7 +86,7 @@ describe("POST /api/auth/request-otp", () => {
       .send({ email: campusEmail });
     expect(res.status).toBe(200);
     const body = requestOtpResponseSchema.parse(res.body);
-    expect(body.message).toBe(template(campusEmail));
+    expect(body.message).toBe(campusOtpMailCopy(campusEmail));
   });
 
   it("is byte-identical (modulo the caller's own email) across two different addresses", async () => {
@@ -96,9 +97,9 @@ describe("POST /api/auth/request-otp", () => {
     const body = requestOtpResponseSchema.parse(res.body);
     // Normalizing out the caller-supplied email must leave byte-identical copy —
     // no response may branch on registration status (plan prohibition).
-    expect(body.message).toBe(template(otherCampusEmail));
+    expect(body.message).toBe(campusOtpMailCopy(otherCampusEmail));
     expect(body.message.replaceAll(otherCampusEmail, "<email>")).toBe(
-      template(campusEmail).replaceAll(campusEmail, "<email>"),
+      campusOtpMailCopy(campusEmail).replaceAll(campusEmail, "<email>"),
     );
   });
 });
@@ -183,7 +184,7 @@ describe("POST /api/auth/verify-otp", () => {
       text.replaceAll(email, "<email>");
     expect(norm(resA.text, withUser)).toBe(norm(resB.text, withoutUser));
     expect(norm(resA.text, withUser)).toBe(
-      norm(JSON.stringify({ message: template(withUser) }), withUser),
+      norm(JSON.stringify({ message: campusOtpMailCopy(withUser) }), withUser),
     );
   });
 });

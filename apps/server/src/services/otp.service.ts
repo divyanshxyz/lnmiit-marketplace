@@ -1,5 +1,9 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
-import { CAMPUS_GATE_COPY, isCampusEmail } from "@lnm/shared";
+import {
+  CAMPUS_GATE_COPY,
+  campusOtpMailCopy,
+  isCampusEmail,
+} from "@lnm/shared";
 import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
 import { mailQueue } from "../workers/queues";
@@ -18,7 +22,6 @@ import { AppError } from "../api/middleware/appError";
 // every failure mode. Mail is enqueued from HERE and nowhere else (WORK-01): exactly
 // one producer call, after the OtpCode row write, never inside a Prisma transaction.
 
-const CAMPUS_SUFFIX = "@lnmiit.ac.in";
 const OTP_TTL_MS = 10 * 60 * 1000; // 10-minute TTL
 const RESEND_COOLDOWN_MS = 60 * 1000; // 60s resend cooldown — enforced in Postgres (A3), zero Redis
 
@@ -32,11 +35,6 @@ const RESEND_COOLDOWN_MS = 60 * 1000; // 60s resend cooldown — enforced in Pos
  */
 export const BANNED_OTP_COPY =
   "This account has been suspended and can't receive a sign-in code. If you think this is a mistake, contact the marketplace moderators.";
-
-/** The UI-SPEC success copy — identical for every campus address, registered or not. */
-function successMessage(email: string): string {
-  return `If ${email} is an @lnmiit.ac.in address, a 6-digit code is on its way. It expires in 10 minutes.`;
-}
 
 export const sha256 = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
@@ -108,7 +106,7 @@ export async function requestOtp(
   // interactive transactions). The plaintext code exists only in the transient job.
   await mailQueue.add("otp", { kind: "otp", to: canonical, code: raw });
 
-  return { message: successMessage(canonical) };
+  return { message: campusOtpMailCopy(canonical) };
 }
 
 // --- verify-otp (Task 3) ---------------------------------------------------------------
@@ -155,12 +153,8 @@ export async function verifyOtp(
   // requestOtp — the canonical value feeds EVERY email-keyed statement below, so a
   // mixed-case variant of a stored address cannot split the identity.
   const canonical = email.toLowerCase();
-  if (!canonical.endsWith(CAMPUS_SUFFIX)) {
-    throw new AppError(
-      422,
-      "INVALID_EMAIL_DOMAIN",
-      "Only @lnmiit.ac.in addresses can sign in",
-    );
+  if (!isCampusEmail(canonical)) {
+    throw new AppError(422, "INVALID_EMAIL_DOMAIN", CAMPUS_GATE_COPY);
   }
 
   await limitOtpVerify(ip);
