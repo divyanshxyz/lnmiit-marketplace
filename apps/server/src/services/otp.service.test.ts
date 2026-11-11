@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { CAMPUS_GATE_COPY } from "@lnm/shared";
 import { prisma } from "../lib/prisma";
 import {
   BANNED_OTP_COPY,
@@ -149,6 +150,7 @@ describe("requestOtp", () => {
     ).rejects.toMatchObject({
       status: 422,
       code: "INVALID_EMAIL_DOMAIN",
+      message: CAMPUS_GATE_COPY, // D-03: door 1 pins the ONE shared gate copy (imported, never re-typed)
     });
   });
 
@@ -296,7 +298,16 @@ describe("verifyOtp", () => {
     ).rejects.toMatchObject({
       status: 422,
       code: "INVALID_EMAIL_DOMAIN",
+      message: CAMPUS_GATE_COPY, // D-03: door 2 pins the ONE shared gate copy (imported, never re-typed)
     });
+  });
+
+  it("admits a branch-subdomain address through the verify door (the GATE-01 widening)", async () => {
+    const email = testBranchEmail("branch-verify");
+    await requestOtp(email, fakeIp());
+    const result = await verifyOtp(email, lastOtpCodeFor(email), fakeIp());
+    expect(result.user.email).toBe(email);
+    expect(result.profileComplete).toBe(false);
   });
 });
 
