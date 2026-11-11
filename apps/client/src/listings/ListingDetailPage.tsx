@@ -10,7 +10,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   BadgeCheck,
+  ChevronLeft,
+  ChevronRight,
   CircleCheck,
   Flag,
   Heart,
@@ -169,19 +172,37 @@ const DETAIL_TRANSITIONS: Record<
   ],
 };
 
-// First-load skeleton (UI-SPEC loading row): a gallery-sized square + 3 text
-// bars matching the facts layout — never a spinner-only page.
+// First-load skeleton (UI-SPEC loading row): noticeboard split-dossier shape
+// matching the loaded 12-column grid — never a spinner-only page.
 function DetailSkeleton() {
   return (
-    <div
-      className="flex flex-col gap-6 md:flex-row md:items-start"
-      aria-hidden="true"
-    >
-      <Skeleton className="aspect-square w-full rounded-xl md:w-1/2" />
-      <div className="flex flex-1 flex-col gap-3">
-        <Skeleton className="h-8 w-1/3" />
-        <Skeleton className="h-5 w-3/4" />
-        <Skeleton className="h-4 w-1/2" />
+    <div className="flex flex-col gap-6" aria-hidden="true">
+      <div className="border-b border-border pb-3">
+        <Skeleton className="h-5 w-28" />
+      </div>
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:items-start">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[4rem_minmax(0,1fr)] md:col-span-7">
+          <div className="sm:col-start-2 sm:row-start-1">
+            <Skeleton className="aspect-square w-full rounded-xl" />
+          </div>
+          <div className="flex gap-2 sm:col-start-1 sm:row-start-1 sm:flex-col">
+            <Skeleton className="size-16 rounded-lg" />
+            <Skeleton className="size-16 rounded-lg" />
+          </div>
+        </div>
+        <div className="flex flex-col gap-4 md:col-span-5">
+          <Skeleton className="h-8 w-5/6" />
+          <div className="flex gap-2">
+            <Skeleton className="h-6 w-20 rounded-full" />
+            <Skeleton className="h-6 w-16 rounded-full" />
+            <Skeleton className="h-6 w-16 rounded-full" />
+          </div>
+          <div className="border-t border-border pt-4">
+            <Skeleton className="h-9 w-1/3" />
+          </div>
+          <Skeleton className="h-10 w-full rounded-lg" />
+          <Skeleton className="h-28 w-full rounded-xl" />
+        </div>
       </div>
     </div>
   );
@@ -249,37 +270,49 @@ function Gallery({
   const [active, setActive] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
   const current = ordered[active];
+  const hasMultiple = ordered.length > 1;
   return (
-    <div className="flex flex-col gap-2">
-      {current ? (
-        <button
-          type="button"
-          aria-label="Enlarge image"
-          onClick={() => setZoomOpen(true)}
-          className="group relative block w-full overflow-hidden rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <img
-            key={current.publicId}
-            src={deliveryUrl(current.publicId, "detail")}
-            alt={`${title} - image ${active + 1} of ${ordered.length}`}
-            fetchPriority="high"
-            className={`aspect-square w-full rounded-xl object-cover transition-transform duration-200 group-hover:scale-[1.01] ${
-              dimmed ? "opacity-60" : ""
-            }`}
-          />
-          <span className="pointer-events-none absolute right-2.5 bottom-2.5 flex items-center gap-1 rounded-md bg-card/85 px-2 py-1 text-xs font-medium text-foreground opacity-0 ring-1 ring-foreground/10 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-            <ZoomIn className="size-3.5" aria-hidden="true" />
-            Zoom
-          </span>
-        </button>
-      ) : (
-        // Defensive zero-image render — unreachable by contract (>= 1 image is
-        // enforced client + server), never a broken img.
-        <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-muted text-muted-foreground">
-          <ImagePlus aria-hidden="true" />
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[4rem_minmax(0,1fr)] sm:items-start">
+      <div className="flex min-w-0 flex-col gap-2.5 sm:col-start-2 sm:row-start-1">
+        {current ? (
+          <button
+            type="button"
+            aria-label="Enlarge image"
+            onClick={() => setZoomOpen(true)}
+            className="group relative block w-full overflow-hidden rounded-xl bg-card p-1.5 text-left ring-1 ring-foreground/10 transition-colors hover:ring-foreground/25"
+          >
+            <img
+              key={current.publicId}
+              src={deliveryUrl(current.publicId, "detail")}
+              alt={`${title} - image ${active + 1} of ${ordered.length}`}
+              fetchPriority="high"
+              className={`aspect-square w-full rounded-md object-cover ${
+                dimmed ? "opacity-60" : ""
+              }`}
+            />
+            <span className="pointer-events-none absolute right-3.5 bottom-3.5 flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 sm:opacity-0">
+              <ZoomIn className="size-3.5" aria-hidden="true" />
+              Zoom
+            </span>
+          </button>
+        ) : (
+          // Defensive zero-image render — unreachable by contract (>= 1 image is
+          // enforced client + server), never a broken img.
+          <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-muted text-muted-foreground ring-1 ring-foreground/10">
+            <ImagePlus aria-hidden="true" />
+          </div>
+        )}
+        <div className="flex items-center justify-end px-1">
+          <p
+            className="font-mono text-sm text-muted-foreground tabular-nums"
+            aria-live="polite"
+          >
+            {active + 1} / {ordered.length}
+          </p>
         </div>
-      )}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      </div>
+
+      <div className="-m-1 flex gap-2 overflow-x-auto p-1 pb-2 sm:col-start-1 sm:row-start-1 sm:m-0 sm:flex-col sm:overflow-visible sm:p-0">
         {ordered.map((image, index) => (
           <button
             key={image.publicId}
@@ -287,8 +320,10 @@ function Gallery({
             aria-label={`View image ${index + 1}`}
             aria-pressed={index === active}
             onClick={() => setActive(index)}
-            className={`size-16 flex-none overflow-hidden rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-              index === active ? "ring-2 ring-primary" : ""
+            className={`size-16 flex-none overflow-hidden rounded-lg bg-card p-0.5 transition-colors ${
+              index === active
+                ? "ring-2 ring-primary"
+                : "opacity-75 ring-1 ring-foreground/10 hover:opacity-100"
             }`}
           >
             <img
@@ -296,43 +331,69 @@ function Gallery({
               alt=""
               loading="lazy"
               decoding="async"
-              className="size-16 object-cover"
+              className="size-full rounded-md object-cover"
             />
           </button>
         ))}
       </div>
-      <p
-        className="font-mono text-sm text-muted-foreground tabular-nums"
-        aria-live="polite"
-      >
-        {active + 1} / {ordered.length}
-      </p>
 
       {zoomOpen && current && (
         <Dialog.Root open={zoomOpen} onOpenChange={setZoomOpen}>
           <Dialog.Portal>
-            <Dialog.Backdrop className="fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
-            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[92vh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
+            <Dialog.Backdrop className="fixed inset-0 z-50 bg-background/95" />
+            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[92dvh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/15">
               <div className="flex w-full items-center justify-between gap-4">
-                <Dialog.Title className="text-sm font-semibold text-muted-foreground">
+                <Dialog.Title className="min-w-0 truncate font-heading text-base font-semibold text-foreground">
                   {title} ({active + 1} / {ordered.length})
                 </Dialog.Title>
-                <Dialog.Close
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label="Close enlarged preview"
-                    />
-                  }
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </Dialog.Close>
+                <div className="flex shrink-0 items-center gap-1">
+                  {hasMultiple && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-lg"
+                        aria-label="Previous image"
+                        onClick={() =>
+                          setActive((prev) =>
+                            prev === 0 ? ordered.length - 1 : prev - 1,
+                          )
+                        }
+                      >
+                        <ChevronLeft className="size-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-lg"
+                        aria-label="Next image"
+                        onClick={() =>
+                          setActive((prev) =>
+                            prev === ordered.length - 1 ? 0 : prev + 1,
+                          )
+                        }
+                      >
+                        <ChevronRight className="size-4" aria-hidden="true" />
+                      </Button>
+                    </>
+                  )}
+                  <Dialog.Close
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-lg"
+                        aria-label="Close enlarged preview"
+                      />
+                    }
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </Dialog.Close>
+                </div>
               </div>
               <img
                 src={deliveryUrl(current.publicId, "detail")}
                 alt={`${title} - enlarged image ${active + 1} of ${ordered.length}`}
-                className="max-h-[78vh] max-w-[88vw] rounded-lg object-contain"
+                className="max-h-[78dvh] max-w-[88vw] rounded-lg object-contain"
               />
             </Dialog.Popup>
           </Dialog.Portal>
@@ -413,7 +474,9 @@ function SellerCard({
           avatar/name/badges/member-since rows above are untouched; the card's
           own flex-col gap separates the new right-aligned report row. */}
       {footerAction && (
-        <CardContent className="flex justify-end">{footerAction}</CardContent>
+        <CardContent className="flex justify-end border-t border-border pt-3">
+          {footerAction}
+        </CardContent>
       )}
     </Card>
   );
@@ -709,10 +772,30 @@ function DetailBody({ data }: { data: ListingDetail }) {
   });
 
   const edited = data.updatedAt !== data.createdAt;
+  const reportListingTrigger = (
+    <ReportTrigger
+      label="Report listing"
+      reported={listingReported}
+      onClick={() => openReport("LISTING", data.id, "Report listing")}
+    />
+  );
 
   return (
-    <main className="mx-auto w-full max-w-lg px-4 py-6 md:max-w-4xl">
+    <main className="listing-dossier mx-auto w-full max-w-6xl px-4 pt-6 pb-16 sm:px-6 sm:pt-8 sm:pb-20">
       <div className="flex flex-col gap-6">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center justify-between border-b border-border pb-3"
+        >
+          <Link
+            to="/"
+            className="inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            All listings
+          </Link>
+        </nav>
+
         {deleteMutation.isError && (
           <Alert variant="destructive">
             <AlertDescription>
@@ -757,8 +840,8 @@ function DetailBody({ data }: { data: ListingDetail }) {
           </Alert>
         )}
 
-        <div className="flex flex-col gap-6 md:flex-row md:items-start">
-          <div className="md:w-1/2">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:items-start">
+          <div className="min-w-0 md:col-span-7 md:row-start-1">
             {/* key=slug (WR-01): a cached navigation via "More from this seller"
                 re-renders this component with a different listing — without the
                 key the stale active index points past the new image list and
@@ -770,271 +853,290 @@ function DetailBody({ data }: { data: ListingDetail }) {
               dimmed={data.status === "SOLD"}
             />
           </div>
-          {/* Facts block (S3.2): Display price (accent NEVER on prices) with the
-              D-07 Save control on the right, two-line max title, status +
-              attribute chips, posted/edited/negotiable line. 10-05 (10-UI-SPEC
-              §4 Facts row): the price is THE display element — 28px Geist Mono
-              600 tabular figures; the Save control beside it is frozen. */}
-          <div className="flex flex-1 flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-mono text-[28px] leading-[1.2] font-semibold tabular-nums">
-                {formatPrice(data.price)}
-              </p>
-              {/* D-07 Save control (S3.2, 04-05): outline sm Button beside the
-                  price, HIDDEN for the owner (own listings cannot be favorited).
-                  "Save listing" (stroke heart) / "Saved" (accent-filled heart —
-                  a state indicator, not an action label); NO busy label swap —
-                  the optimistic state IS the feedback (E3/E14). */}
-              {!data.isOwner && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="min-h-8 shrink-0 sm:min-h-7"
-                  disabled={saveDisabled}
-                  onClick={toggleSave}
-                >
-                  <Heart
-                    aria-hidden="true"
-                    className={saved ? "fill-primary text-primary" : undefined}
-                  />
-                  {saved ? "Saved" : "Save listing"}
-                </Button>
-              )}
-            </div>
-            <h1
-              className="line-clamp-2 font-heading text-xl leading-tight font-semibold text-balance"
-              title={data.title}
-            >
-              {data.title}
-            </h1>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge status={data.status} />
-              <Badge variant="outline">
-                {CONDITION_LABELS[data.condition]}
-              </Badge>
-              <Badge variant="outline">{CATEGORY_LABELS[data.category]}</Badge>
-              <Badge variant="secondary">{data.hostel}</Badge>
-            </div>
-            {/* 10-05 (10-UI-SPEC §Copywriting Contract meta row + UI-02):
-                "Negotiable" left the chips row — quiet text on the muted
-                posted line (posted + edited + negotiable composed). */}
-            <p className="text-sm text-muted-foreground">
-              posted {timeAgo(data.createdAt)}
-              {edited ? " · edited" : ""}
-              {data.negotiable ? " · Negotiable" : ""}
-            </p>
-          </div>
-        </div>
 
-        {/* D-09/S3 amendment (05-04) + D-05/S-report (06-04): the ONE buyer
-            action row — the Chat CTA (when its visibility rule holds) then
-            the "Report listing" trigger, directly after the facts block,
-            before Description. Hidden entirely for the owner (an owner has
-            Delete, not a self-report). The fixed label is "Chat"
-            (MessageCircle aria-hidden) / "Report listing" (Flag
-            aria-hidden) — no interpolation; identities live in the surfaces.
-            Visitors see the triggers; the tap redirects (D-07). */}
-        {!data.isOwner && (
-          <div className="flex flex-wrap items-center gap-2">
-            {ctaVisible && (
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="min-h-8 sm:min-h-7"
-                disabled={createRoom.isPending}
-                onClick={() => void startChat()}
+          {/* Right dossier rail (15-split-studio): sticky purchase, trust,
+              safety, and owner/admin control column paired against the gallery
+              + description column on md+; keeps Chat before Description in DOM
+              order without empty trailing grid rows. */}
+          <div className="flex min-w-0 flex-col gap-5 md:sticky md:top-20 md:col-span-5 md:col-start-8 md:row-span-2 md:row-start-1">
+            {/* Facts block (S3.2): item headline first, status + classification
+                badges underneath, tabular price + Save control, and quiet
+                posted/edited/negotiable line separated cleanly by hairlines. */}
+            <div className="flex flex-col gap-3">
+              <h1
+                className="font-heading text-2xl leading-[1.15] font-semibold tracking-tight break-words sm:text-[1.75rem]"
+                title={data.title}
               >
-                {createRoom.isPending ? (
-                  <Loader2 aria-hidden="true" className="animate-spin" />
-                ) : (
-                  <MessageCircle aria-hidden="true" />
-                )}
-                Chat
-              </Button>
-            )}
-            <ReportTrigger
-              label="Report listing"
-              reported={listingReported}
-              onClick={() => openReport("LISTING", data.id, "Report listing")}
-            />
-          </div>
-        )}
-
-        {/* Description (S3.3): full text, preserved newlines, no clamp. */}
-        <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Description</h2>
-          <p className="max-w-[58ch] text-base break-words whitespace-pre-wrap">
-            {data.description}
-          </p>
-        </section>
-
-        {/* D-05/S-report (06-04): the "Report seller" trigger rides a new
-            right-aligned footer row inside the seller card (additive anatomy),
-            hidden for the owner — target = the 06-03 widened seller.id. */}
-        <SellerCard
-          seller={data.seller}
-          footerAction={
-            !data.isOwner ? (
-              <ReportTrigger
-                label="Report seller"
-                reported={sellerReported}
-                onClick={() =>
-                  openReport("USER", data.seller.id, "Report seller")
-                }
-              />
-            ) : undefined
-          }
-        />
-
-        {/* D-15/S3 (06-04): the Safety link anchors the risk moment — the
-            meetup context directly under the seller card, before the
-            owner/admin separator region. Muted 14px inline link with the
-            decorative ShieldCheck; renders for everyone (anonymous, member,
-            admin, owner — /safety is public) once the fetched page is
-            present, never on the skeleton. */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2 rounded-lg bg-secondary/50 px-3 py-2 text-xs text-muted-foreground ring-1 ring-foreground/5">
-            <ShieldCheck
-              aria-hidden="true"
-              className="size-4 shrink-0 text-primary"
-            />
-            <span>
-              Campus handover only: inspect gear in person before paying.
-            </span>
-          </div>
-          <Link
-            to="/safety"
-            className="flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <ShieldCheck aria-hidden="true" className="size-4" />
-            Safety tips
-          </Link>
-        </div>
-
-        {/* D-03/S-admin direct action (06-05): the admin Take-down block —
-            rendered when the viewer is admin AND not the owner (a sibling
-            condition alongside isOwner; the two are mutually exclusive by
-            construction — an admin-owner has Delete). Its own Separator in
-            the visual slot of the owner-actions block, which it never
-            competes with. One destructive button opening the SAME Take-down
-            confirm dialog the queue uses; report triggers stay visible to
-            admins above (they are members — no special-casing). */}
-        {isAdmin && !data.isOwner && (
-          <>
-            <Separator />
-            {/* Page-level slot for a failure whose dialog was closed (the
-                in-dialog alert carries it while open — never both). */}
-            {takedownMutation.isError && !takeDownOpen && (
-              <Alert variant="destructive">
-                <AlertDescription>
-                  {takedownMutation.error instanceof Error
-                    ? takedownMutation.error.message
-                    : NETWORK_ERROR_COPY}
-                </AlertDescription>
-              </Alert>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={takedownMutation.isPending}
-                onClick={() => {
-                  takedownMutation.reset();
-                  setTakeDownOpen(true);
-                }}
-              >
-                {takedownMutation.isPending
-                  ? "Taking down…"
-                  : "Take down listing"}
-              </Button>
+                {data.title}
+              </h1>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge status={data.status} />
+                <Badge variant="outline">
+                  {CONDITION_LABELS[data.condition]}
+                </Badge>
+                <Badge variant="outline">
+                  {CATEGORY_LABELS[data.category]}
+                </Badge>
+                <Badge variant="secondary">{data.hostel}</Badge>
+              </div>
             </div>
-          </>
-        )}
 
-        {/* Owner actions (S3.5/D-01): only the seller sees them, after a
-            Separator. The block LEADS with the transition buttons (the full
-            legal edge set per the lifecycle table — illegal edges never
-            render), then Edit (hidden when SOLD, D-04), then Delete. The
-            buyer Chat CTA lives above the Description (05-04's S3 amendment)
-            — owners never see it (D-09). Non-AVAILABLE payloads render this
-            whole page normally (D-05/E12). */}
-        {data.isOwner && (
-          <>
-            <Separator />
-            {/* Transition-failure alert (E5/E10/E11): mounted ABOVE the owner
-                actions — the server message verbatim via parseApiError, the
-                fixed fallback when none; a 409 additionally invalidated in
-                onError so the badge/buttons re-render server truth. The
-                listing is never optimistically flipped. */}
-            {transitionMutation.isError && (
-              <Alert variant="destructive">
-                <AlertDescription>
-                  {transitionMutation.error instanceof Error
-                    ? transitionMutation.error.message
-                    : TRANSITION_FALLBACK_COPY}
-                </AlertDescription>
-              </Alert>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {DETAIL_TRANSITIONS[data.status].map((action) => {
-                const pending =
-                  transitionMutation.isPending &&
-                  transitionMutation.variables === action.target;
-                return (
+            <div className="flex flex-col gap-2 border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-mono text-[28px] leading-[1.15] font-semibold tabular-nums">
+                  {formatPrice(data.price)}
+                </p>
+                {/* D-07 Save control (S3.2, 04-05): outline sm Button beside the
+                    price, HIDDEN for the owner (own listings cannot be favorited).
+                    "Save listing" (stroke heart) / "Saved" (accent-filled heart —
+                    a state indicator, not an action label); NO busy label swap —
+                    the optimistic state IS the feedback (E3/E14). */}
+                {!data.isOwner && (
                   <Button
-                    key={action.target}
                     type="button"
                     variant="outline"
-                    disabled={transitionMutation.isPending}
-                    onClick={() => {
-                      transitionMutation.reset();
-                      transitionMutation.mutate(action.target);
-                    }}
+                    size="sm"
+                    className="min-h-8 shrink-0 sm:min-h-7"
+                    disabled={saveDisabled}
+                    onClick={toggleSave}
                   >
-                    {pending ? (
+                    <Heart
+                      aria-hidden="true"
+                      className={
+                        saved ? "fill-primary text-primary" : undefined
+                      }
+                    />
+                    {saved ? "Saved" : "Save listing"}
+                  </Button>
+                )}
+              </div>
+              {/* 10-05 (10-UI-SPEC §Copywriting Contract meta row + UI-02):
+                  "Negotiable" left the chips row — quiet text on the muted
+                  posted line (posted + edited + negotiable composed). */}
+              <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+                <span>
+                  posted {timeAgo(data.createdAt)}
+                  {edited ? " · edited" : ""}
+                </span>
+                {data.negotiable && <span>· Negotiable</span>}
+              </p>
+            </div>
+
+            {/* D-09/S3 amendment (05-04) + D-05/S-report (06-04): the ONE buyer
+                action row — the Chat CTA (when its visibility rule holds) then
+                the "Report listing" trigger, directly after the facts block,
+                before Description. Hidden entirely for the owner (an owner has
+                Delete, not a self-report). The fixed label is "Chat"
+                (MessageCircle aria-hidden) / "Report listing" (Flag
+                aria-hidden) — no interpolation; identities live in the surfaces.
+                Visitors see the triggers; the tap redirects (D-07). */}
+            {!data.isOwner && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                {ctaVisible && (
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="default"
+                    className="min-h-10 flex-1"
+                    disabled={createRoom.isPending}
+                    onClick={() => void startChat()}
+                  >
+                    {createRoom.isPending ? (
                       <Loader2 aria-hidden="true" className="animate-spin" />
                     ) : (
-                      <action.Icon aria-hidden="true" />
+                      <MessageCircle aria-hidden="true" />
                     )}
-                    {pending ? action.busyLabel : action.label}
+                    Chat
                   </Button>
-                );
-              })}
-              {/* D-04: Edit hidden when SOLD — the server rejects edits after
-                  SOLD; the UI never offers the dead click. */}
-              {data.status !== "SOLD" && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => navigate(`/listings/${data.slug}/edit`)}
-                >
-                  <Pencil aria-hidden="true" />
-                  Edit listing
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => {
-                  deleteMutation.reset();
-                  setConfirmOpen(true);
-                }}
+                )}
+                {reportListingTrigger}
+              </div>
+            )}
+
+            {/* D-05/S-report (06-04): the "Report seller" trigger rides a new
+                right-aligned footer row inside the seller card (additive anatomy),
+                hidden for the owner — target = the 06-03 widened seller.id. */}
+            <SellerCard
+              seller={data.seller}
+              footerAction={
+                !data.isOwner ? (
+                  <ReportTrigger
+                    label="Report seller"
+                    reported={sellerReported}
+                    onClick={() =>
+                      openReport("USER", data.seller.id, "Report seller")
+                    }
+                  />
+                ) : undefined
+              }
+            />
+
+            {/* D-15/S3 (06-04): the Safety link anchors the risk moment — the
+                meetup context directly under the seller card, before the
+                owner/admin separator region. Muted 14px inline link with the
+                decorative ShieldCheck; renders for everyone (anonymous, member,
+                admin, owner — /safety is public) once the fetched page is
+                present, never on the skeleton. */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-start gap-2.5 rounded-xl bg-secondary/45 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                <ShieldCheck
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-primary"
+                />
+                <span>
+                  Campus handover only: inspect gear in person before paying.
+                </span>
+              </div>
+              <Link
+                to="/safety"
+                className="inline-flex w-fit items-center rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
-                <Trash2 aria-hidden="true" />
-                Delete listing
-              </Button>
+                Safety tips
+              </Link>
             </div>
-          </>
-        )}
+
+            {/* D-03/S-admin direct action (06-05): the admin Take-down block —
+                rendered when the viewer is admin AND not the owner (a sibling
+                condition alongside isOwner; the two are mutually exclusive by
+                construction — an admin-owner has Delete). Its own Separator in
+                the visual slot of the owner-actions block, which it never
+                competes with. One destructive button opening the SAME Take-down
+                confirm dialog the queue uses; report triggers stay visible to
+                admins above (they are members — no special-casing). */}
+            {isAdmin && !data.isOwner && (
+              <>
+                <Separator />
+                {/* Page-level slot for a failure whose dialog was closed (the
+                    in-dialog alert carries it while open — never both). */}
+                {takedownMutation.isError && !takeDownOpen && (
+                  <Alert variant="destructive">
+                    <AlertDescription>
+                      {takedownMutation.error instanceof Error
+                        ? takedownMutation.error.message
+                        : NETWORK_ERROR_COPY}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={takedownMutation.isPending}
+                    onClick={() => {
+                      takedownMutation.reset();
+                      setTakeDownOpen(true);
+                    }}
+                  >
+                    {takedownMutation.isPending
+                      ? "Taking down…"
+                      : "Take down listing"}
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {/* Owner actions (S3.5/D-01): only the seller sees them, after a
+                Separator. The block LEADS with the transition buttons (the full
+                legal edge set per the lifecycle table — illegal edges never
+                render), then Edit (hidden when SOLD, D-04), then Delete. The
+                buyer Chat CTA lives above the Description (05-04's S3 amendment)
+                — owners never see it (D-09). Non-AVAILABLE payloads render this
+                whole page normally (D-05/E12). */}
+            {data.isOwner && (
+              <>
+                <Separator />
+                {/* Transition-failure alert (E5/E10/E11): mounted ABOVE the owner
+                    actions — the server message verbatim via parseApiError, the
+                    fixed fallback when none; a 409 additionally invalidated in
+                    onError so the badge/buttons re-render server truth. The
+                    listing is never optimistically flipped. */}
+                {transitionMutation.isError && (
+                  <Alert variant="destructive">
+                    <AlertDescription>
+                      {transitionMutation.error instanceof Error
+                        ? transitionMutation.error.message
+                        : TRANSITION_FALLBACK_COPY}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {DETAIL_TRANSITIONS[data.status].map((action) => {
+                    const pending =
+                      transitionMutation.isPending &&
+                      transitionMutation.variables === action.target;
+                    return (
+                      <Button
+                        key={action.target}
+                        type="button"
+                        variant="outline"
+                        disabled={transitionMutation.isPending}
+                        onClick={() => {
+                          transitionMutation.reset();
+                          transitionMutation.mutate(action.target);
+                        }}
+                      >
+                        {pending ? (
+                          <Loader2
+                            aria-hidden="true"
+                            className="animate-spin"
+                          />
+                        ) : (
+                          <action.Icon aria-hidden="true" />
+                        )}
+                        {pending ? action.busyLabel : action.label}
+                      </Button>
+                    );
+                  })}
+                  {/* D-04: Edit hidden when SOLD — the server rejects edits after
+                      SOLD; the UI never offers the dead click. */}
+                  {data.status !== "SOLD" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => navigate(`/listings/${data.slug}/edit`)}
+                    >
+                      <Pencil aria-hidden="true" />
+                      Edit listing
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => {
+                      deleteMutation.reset();
+                      setConfirmOpen(true);
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Delete listing
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Description (S3.3): full text, preserved newlines, no clamp,
+              aligned beneath the gallery on md+. */}
+          <section className="flex min-w-0 flex-col gap-3 border-t border-border pt-6 md:col-span-7 md:row-start-2">
+            <h2 className="font-heading text-lg font-semibold text-foreground">
+              Description
+            </h2>
+            <p className="max-w-[65ch] text-base leading-relaxed break-words whitespace-pre-wrap text-foreground">
+              {data.description}
+            </p>
+          </section>
+        </div>
 
         {/* More from this seller (DISC-06): the server embeds up to 6 other
-            AVAILABLE listings; the strip is hidden entirely at zero. */}
-        <CompactCardStrip
-          heading="More from this seller"
-          items={data.moreFromSeller}
-        />
+            AVAILABLE listings; the strip and its top rule hide at zero. */}
+        {data.moreFromSeller.length > 0 && (
+          <div className="border-t border-border pt-8">
+            <CompactCardStrip
+              heading="More from this seller"
+              items={data.moreFromSeller}
+            />
+          </div>
+        )}
       </div>
 
       <ConfirmDeleteDialog
@@ -1126,14 +1228,14 @@ export function ListingDetailPage() {
 
   if (detail.isPending) {
     return (
-      <main className="mx-auto w-full max-w-lg px-4 py-6 md:max-w-4xl">
+      <main className="listing-dossier mx-auto w-full max-w-6xl px-4 pt-6 pb-16 sm:px-6 sm:pt-8 sm:pb-20">
         <DetailSkeleton />
       </main>
     );
   }
   if (detail.isError) {
     return (
-      <main className="mx-auto w-full max-w-lg px-4 py-6 md:max-w-4xl">
+      <main className="listing-dossier mx-auto w-full max-w-6xl px-4 pt-6 pb-16 sm:px-6 sm:pt-8 sm:pb-20">
         {detail.error instanceof DetailFetchError &&
         detail.error.status === 404 ? (
           <GoneState />
