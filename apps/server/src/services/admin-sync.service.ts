@@ -2,8 +2,9 @@ import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
 
 // D-01 (06-03): the boot-time role sync over the ADMIN_EMAILS env allowlist — the ONE
-// levers-to-roles bridge. Runs ONCE at boot, immediately before server.listen
-// (index.ts); shutdown order is untouched (no new worker exists). The allowlist is the
+// levers-to-roles bridge. Runs ONCE at boot, fire-and-forget AFTER server.listen
+// (index.ts — BR-06-1: the sync must never gate startup); shutdown order is untouched
+// (no new worker exists). The allowlist is the
 // single admin lever: promote every email in it, demote every ADMIN not in it. Users
 // not yet signed up are simply absent from the User table — the verifyOtp role stamp
 // (Pitfall 8, otp.service.ts) promotes them at their first correct OTP entry WITHOUT a
@@ -31,8 +32,17 @@ export async function syncAdminRoles(): Promise<void> {
     data: { role: "ADMIN" },
   });
   // Demote: every ADMIN whose email is no longer allowlisted returns to STUDENT.
-  await prisma.user.updateMany({
+  // Exact-match notIn semantics are byte-unchanged (GATE-04) — the result is only
+  // captured for observability (D-08, 15-03): a sweep that strips >0 rows logs the
+  // count with the [boot] marker so a misconfigured rotation (or the empty-allowlist
+  // strip-all) is visible in boot output instead of silently landing.
+  const demoted = await prisma.user.updateMany({
     where: { role: "ADMIN", email: { notIn: [...allow] } },
     data: { role: "STUDENT" },
   });
+  if (demoted.count > 0) {
+    console.log(
+      `[boot] admin sync: demoted ${demoted.count} ADMIN row(s) not in the allowlist`,
+    );
+  }
 }

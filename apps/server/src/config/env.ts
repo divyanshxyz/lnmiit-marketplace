@@ -1,3 +1,4 @@
+import { isCampusEmail } from "@lnm/shared";
 import { z } from "zod";
 
 // Zod-validated environment, parsed once at boot (Pattern 2, SC1).
@@ -42,6 +43,12 @@ export const envSchema = z.object({
   // an inert dashboard — expected, never a boot failure. Rotation = edit .env + restart
   // (the SWEEP_DRY_RUN discipline). Consumers normalize with Set semantics
   // (admin-sync.service.ts boot sync + the verifyOtp role stamp).
+  // GATE-04/D-08 (15-03): every entry is campus-verified at this parse via the ONE
+  // shared matcher (isCampusEmail, @lnm/shared barrel) — branch-domain admin entries
+  // are legal (the 15-01 widening); a typo'd or non-campus entry fails the parse at
+  // boot, the fail-fast contract every other key here follows (IN-01 closure). The
+  // refine is every(): vacuously true for [], so the empty allowlist stays legal —
+  // no min(1), the key stays optional.
   ADMIN_EMAILS: z
     .string()
     .default("")
@@ -50,7 +57,10 @@ export const envSchema = z.object({
         .split(",")
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean),
-    ),
+    )
+    .refine((list) => list.every(isCampusEmail), {
+      message: "every ADMIN_EMAILS entry must be an institute address",
+    }),
   // Dry-run-first gate for the 04-03 maintenance sweeps (WORK-02/03). STRING-BACKED on
   // purpose — NOT z.coerce.boolean(), which is verified against the installed zod to
   // parse "false" as true (Boolean("false") is true) and would make the documented

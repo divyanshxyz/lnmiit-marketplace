@@ -112,12 +112,11 @@ describe("syncAdminRoles (D-01 boot sync)", () => {
 // (GATE-04) — the log rides the captured updateMany result.
 describe("syncAdminRoles demote-count observability (D-08)", () => {
   /** Finds the demote-count boot line among captured console.log calls. */
-  const demoteLine = (calls: Parameters<typeof console.log>[][])=>
+  const demoteLine = (calls: unknown[][]): unknown[] | undefined =>
     calls.find((call) =>
       call.some(
         (arg) =>
-          typeof arg === "string" &&
-          arg.includes("[boot] admin sync: demoted"),
+          typeof arg === "string" && arg.includes("[boot] admin sync: demoted"),
       ),
     );
 
