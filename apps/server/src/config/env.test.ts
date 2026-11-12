@@ -230,4 +230,68 @@ describe("envSchema", () => {
     const parsed = envSchema.safeParse({ ...baseFixture, STATIC_ROOT: "" });
     expect(parsed.success).toBe(false);
   });
+
+  // GOOGLE_* trio (16-01, D-03/Pitfall 8): the OAuth door keys join the GMAIL_* optional
+  // shape — absent is the NORMAL state (the inert door: /google/start 302s to
+  // /auth?oauth=unavailable, boot never crashes). A REQUIRED GOOGLE_* key would kill
+  // every server suite on machines without them: env.ts exits(1) at import on a required
+  // miss. The three absent pins mirror the STATIC_ROOT idiom; the passthrough pin proves
+  // the values reach the exchanger byte-unchanged once the human pastes them (D-08).
+  it("parses an absent GOOGLE_CLIENT_ID to undefined — the Google door is inert (D-03)", () => {
+    const parsed = envSchema.safeParse(baseFixture);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(
+        (parsed.data as Record<string, unknown>).GOOGLE_CLIENT_ID,
+      ).toBeUndefined();
+    }
+  });
+
+  it("parses an absent GOOGLE_CLIENT_SECRET to undefined — never boot-required (Pitfall 8)", () => {
+    const parsed = envSchema.safeParse(baseFixture);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(
+        (parsed.data as Record<string, unknown>).GOOGLE_CLIENT_SECRET,
+      ).toBeUndefined();
+    }
+  });
+
+  it("parses an absent GOOGLE_REDIRECT_URI to undefined — the door stays closed (D-03)", () => {
+    const parsed = envSchema.safeParse(baseFixture);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(
+        (parsed.data as Record<string, unknown>).GOOGLE_REDIRECT_URI,
+      ).toBeUndefined();
+    }
+  });
+
+  it("passes the GOOGLE_* trio through unchanged (the OAuth door is armed)", () => {
+    const parsed = envSchema.safeParse({
+      ...baseFixture,
+      GOOGLE_CLIENT_ID: "fixture-client-id.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "fixture-client-secret",
+      GOOGLE_REDIRECT_URI: "http://localhost:5173/api/auth/google/callback",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect((parsed.data as Record<string, unknown>).GOOGLE_CLIENT_ID).toBe(
+        "fixture-client-id.apps.googleusercontent.com",
+      );
+      expect(
+        (parsed.data as Record<string, unknown>).GOOGLE_CLIENT_SECRET,
+      ).toBe("fixture-client-secret");
+      expect((parsed.data as Record<string, unknown>).GOOGLE_REDIRECT_URI).toBe(
+        "http://localhost:5173/api/auth/google/callback",
+      );
+    }
+  });
+
+  it("still parses with each OPTIONAL key removed — the trio addition tightened nothing", () => {
+    for (const key of ["GMAIL_USER", "GMAIL_APP_PASSWORD"] as const) {
+      const parsed = envSchema.safeParse({ ...baseFixture, [key]: undefined });
+      expect(parsed.success).toBe(true);
+    }
+  });
 });
