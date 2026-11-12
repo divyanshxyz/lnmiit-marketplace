@@ -25,6 +25,7 @@ export {
   type SessionUser,
   type SessionResponse,
 } from "./schemas/auth";
+export { isSafeReturnPath } from "./schemas/returnPath";
 export {
   BATCH_MAX_ENTRY_YEAR,
   BATCH_MIN_ENTRY_YEAR,
