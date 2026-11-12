@@ -19,6 +19,14 @@ export const envSchema = z.object({
   MAIL_TRANSPORT: z.enum(["console", "gmail"]).default("console"), // D-02: console = OTP printed in terminal (dev); production forces gmail
   GMAIL_USER: z.email().optional(), // Gmail SMTP sender — absent → console transport per D-02 (collected at 02-02's gate)
   GMAIL_APP_PASSWORD: z.string().optional(), // 16-digit Gmail app password — never the account password
+  // Google OAuth door trio (16-01, AUTH-07) — OPTIONAL, mirroring the GMAIL_* shapes:
+  // absent means the Google door is INERT (D-03 — /google/start 302s to
+  // /auth?oauth=unavailable), never a boot failure. A required key here would kill every
+  // server suite on machines/CI without them (env.ts exits(1) at import — Pitfall 8).
+  // Values land in repo-root .env only (D-08), consumed solely by the Google exchanger.
+  GOOGLE_CLIENT_ID: z.string().min(1).optional(), // GCP OAuth client ID (Web application) — pasted from Google Auth Platform
+  GOOGLE_CLIENT_SECRET: z.string().min(1).optional(), // GCP OAuth client secret — server-only, never logged, never committed
+  GOOGLE_REDIRECT_URI: z.url().optional(), // must byte-match the client's registered redirect URI (http://localhost:5173/api/auth/google/callback)
   MAIL_FROM: z.string().default("LNMIIT Marketplace"), // From header for all transactional mail
   OTP_SEND_PER_EMAIL: z.coerce.number().int().positive().default(5), // rate limit: request-otp per-email window (02-RESEARCH Pitfall 4 / A7)
   OTP_SEND_PER_IP: z.coerce.number().int().positive().default(30), // rate limit: request-otp per-IP window

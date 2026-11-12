@@ -241,9 +241,7 @@ describe("envSchema", () => {
     const parsed = envSchema.safeParse(baseFixture);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(
-        (parsed.data as Record<string, unknown>).GOOGLE_CLIENT_ID,
-      ).toBeUndefined();
+      expect(parsed.data.GOOGLE_CLIENT_ID).toBeUndefined();
     }
   });
 
@@ -251,9 +249,7 @@ describe("envSchema", () => {
     const parsed = envSchema.safeParse(baseFixture);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(
-        (parsed.data as Record<string, unknown>).GOOGLE_CLIENT_SECRET,
-      ).toBeUndefined();
+      expect(parsed.data.GOOGLE_CLIENT_SECRET).toBeUndefined();
     }
   });
 
@@ -261,9 +257,7 @@ describe("envSchema", () => {
     const parsed = envSchema.safeParse(baseFixture);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(
-        (parsed.data as Record<string, unknown>).GOOGLE_REDIRECT_URI,
-      ).toBeUndefined();
+      expect(parsed.data.GOOGLE_REDIRECT_URI).toBeUndefined();
     }
   });
 
@@ -276,13 +270,11 @@ describe("envSchema", () => {
     });
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect((parsed.data as Record<string, unknown>).GOOGLE_CLIENT_ID).toBe(
+      expect(parsed.data.GOOGLE_CLIENT_ID).toBe(
         "fixture-client-id.apps.googleusercontent.com",
       );
-      expect(
-        (parsed.data as Record<string, unknown>).GOOGLE_CLIENT_SECRET,
-      ).toBe("fixture-client-secret");
-      expect((parsed.data as Record<string, unknown>).GOOGLE_REDIRECT_URI).toBe(
+      expect(parsed.data.GOOGLE_CLIENT_SECRET).toBe("fixture-client-secret");
+      expect(parsed.data.GOOGLE_REDIRECT_URI).toBe(
         "http://localhost:5173/api/auth/google/callback",
       );
     }
