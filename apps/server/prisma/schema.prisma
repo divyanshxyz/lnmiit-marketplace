@@ -62,6 +62,7 @@ model User {
   role         UserRole  @default(STUDENT) // anti-retrofit: Phase 6 admin
   tokenVersion Int       @default(0) // anti-retrofit: ban / logout-everywhere session kill
   bannedAt     DateTime? // D-10 ban marker (06-01) — NULL for every existing row; the OTP gates (06-03) read it, the stamp never does
+  googleId String? @unique // AUTH-08 Google identity anchor (16-01) — stores Google's immutable OIDC `sub`; lookup is sub-first, the email links a row ONCE; NULL for every OTP-only row (no backfill)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   listings      Listing[]
