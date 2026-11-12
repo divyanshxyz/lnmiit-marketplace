@@ -17,6 +17,12 @@ import { z } from "zod";
 // allowlist — so raw caller casing was a full ban bypass (a banned row stored
 // lowercase plus one uppercased character re-entered at both OTP doors). The
 // transform at this contract edge kills the casing before it reaches any of them.
+//
+// OAuth landing contract (16-02, D-01/D-05/D-06): this file also owns the cross-app
+// landing vocabulary — the CLOSED six-code OAUTH_LANDING_CODES tuple and the
+// OAUTH_LANDING_COPY map — plus the promoted BANNED_OTP_COPY (one home in shared;
+// otp.service imports it back). Byte-identity across doors is enforced by import,
+// not by re-typed strings: a second literal anywhere reopens the enumeration channel.
 
 /**
  * The campus gate's suffix literal. Exported (07-02): the seed fixtures' un-loggability
@@ -97,6 +103,64 @@ export const CAMPUS_HINT_COPY =
  */
 export const SESSION_ENDED_COPY =
   "Your session ended. Sign in again with your institute email.";
+
+/**
+ * The D-12 suspension copy (T-06-08, promoted to shared by 16-02 per D-05) — the
+ * FIXED string thrown byte-identically by BOTH otp.service 403 doors (requestOtp
+ * and verifyOtp, which re-import it through the re-export) and rendered as the
+ * Google door's `suspended` landing via OAUTH_LANDING_COPY below. The 02-03
+ * non-enumerability discipline carries over: it fires exclusively for an identity
+ * the caller themselves controls (their own email at the OTP doors; their own
+ * completed Google consent at the OAuth door), so it reveals no other account
+ * state and opens no enumeration channel. Consumers IMPORT — a second literal
+ * anywhere reopens copy drift.
+ */
+export const BANNED_OTP_COPY =
+  "This account has been suspended and can't receive a sign-in code. If you think this is a mistake, contact the marketplace moderators.";
+
+/**
+ * The `?oauth=` landing-code enum (D-01, CLOSED): exactly these six codes, in
+ * order — campus, suspended, declined, state, error, unavailable. The tuple is
+ * the single source of the set and `OauthLandingCode` is derived from it, so a
+ * seventh code or a per-consumer synonym is not representable. The Google door
+ * (16-03) 302s to `/auth?oauth=<code>`; Phase 17 renders the matching copy row
+ * from OAUTH_LANDING_COPY. This set IS the Phase 17 client contract (costly
+ * reversibility) — extending it is a deliberate, coordinated two-app decision,
+ * never a local addition.
+ */
+export const OAUTH_LANDING_CODES = [
+  "campus",
+  "suspended",
+  "declined",
+  "state",
+  "error",
+  "unavailable",
+] as const;
+
+export type OauthLandingCode = (typeof OAUTH_LANDING_CODES)[number];
+
+/**
+ * The landing-copy contract (D-05/D-06, user-approved VERBATIM 2026-11-12): one
+ * keyed map, zero per-consumer strings. The campus value IS CAMPUS_GATE_COPY and
+ * the suspended value IS BANNED_OTP_COPY — toBe identity, proven by import via
+ * the auth.test.ts pins, so re-typing can never land green — and the other four
+ * values are the exact approved strings (em-dashes and all). Phase 17 renders
+ * this map verbatim; the copy never branches on registration status
+ * (non-enumerability), and `Record<OauthLandingCode, string>` makes the map's
+ * cardinality drift with the tuple impossible.
+ */
+export const OAUTH_LANDING_COPY: Record<OauthLandingCode, string> = {
+  campus: CAMPUS_GATE_COPY,
+  suspended: BANNED_OTP_COPY,
+  declined:
+    "Google sign-in was cancelled — no worries. Continue with your institute email below, or try Google again.",
+  state:
+    "That Google sign-in attempt expired. Try Google again, or continue with your institute email below.",
+  error:
+    "Google sign-in hit a snag. Try again, or continue with your institute email below.",
+  unavailable:
+    "Google sign-in isn't set up right now — continue with your institute email below.",
+};
 
 const campusEmail = z
   .email()

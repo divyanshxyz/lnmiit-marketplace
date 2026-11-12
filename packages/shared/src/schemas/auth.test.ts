@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import * as auth from "./auth";
 import {
+  BANNED_OTP_COPY,
   CAMPUS_GATE_COPY,
   isCampusEmail,
+  OAUTH_LANDING_CODES,
+  OAUTH_LANDING_COPY,
   requestOtpSchema,
   requestOtpResponseSchema,
   sessionResponseSchema,
@@ -223,19 +225,10 @@ describe("sessionResponseSchema", () => {
 // both OTP AppErrors consume) and suspended IS the promoted BANNED_OTP_COPY
 // (otp.service imports it back — one home, three doors).
 
-// 16-02 RED-era typecheck aid (the 16-01 env-pin cast precedent): the landing
-// contract exports do not exist on ./auth yet — the namespace cast keeps
-// `tsc --noEmit` green while the pins fail at runtime on the missing exports.
-const landing = auth as unknown as {
-  BANNED_OTP_COPY?: string;
-  OAUTH_LANDING_CODES?: unknown;
-  OAUTH_LANDING_COPY?: Record<string, string | undefined>;
-};
-
 describe("OAUTH_LANDING_CODES — the closed six-code set (D-01)", () => {
   it("deep-equals exactly the six codes in D-01 order — no seventh code, no synonym", () => {
-    expect(landing.OAUTH_LANDING_CODES).toHaveLength(6);
-    expect(landing.OAUTH_LANDING_CODES).toEqual([
+    expect(OAUTH_LANDING_CODES).toHaveLength(6);
+    expect(OAUTH_LANDING_CODES).toEqual([
       "campus",
       "suspended",
       "declined",
@@ -248,39 +241,32 @@ describe("OAUTH_LANDING_CODES — the closed six-code set (D-01)", () => {
 
 describe("OAUTH_LANDING_COPY — the six-string map (D-05/D-06)", () => {
   it("reuses CAMPUS_GATE_COPY for campus by toBe identity — import, never re-type (D-05)", () => {
-    expect(landing.OAUTH_LANDING_COPY?.campus).toBe(CAMPUS_GATE_COPY);
+    expect(OAUTH_LANDING_COPY.campus).toBe(CAMPUS_GATE_COPY);
   });
 
   it("reuses the promoted BANNED_OTP_COPY for suspended by toBe identity", () => {
-    expect(landing.OAUTH_LANDING_COPY?.suspended).toBe(landing.BANNED_OTP_COPY);
+    expect(OAUTH_LANDING_COPY.suspended).toBe(BANNED_OTP_COPY);
   });
 
   it("pins the four user-approved D-06 strings byte-identically (em-dashes and all)", () => {
-    expect(landing.OAUTH_LANDING_COPY?.declined).toBe(
+    expect(OAUTH_LANDING_COPY.declined).toBe(
       "Google sign-in was cancelled — no worries. Continue with your institute email below, or try Google again.",
     );
-    expect(landing.OAUTH_LANDING_COPY?.state).toBe(
+    expect(OAUTH_LANDING_COPY.state).toBe(
       "That Google sign-in attempt expired. Try Google again, or continue with your institute email below.",
     );
-    expect(landing.OAUTH_LANDING_COPY?.error).toBe(
+    expect(OAUTH_LANDING_COPY.error).toBe(
       "Google sign-in hit a snag. Try again, or continue with your institute email below.",
     );
-    expect(landing.OAUTH_LANDING_COPY?.unavailable).toBe(
+    expect(OAUTH_LANDING_COPY.unavailable).toBe(
       "Google sign-in isn't set up right now — continue with your institute email below.",
     );
   });
 
   it("pins the six-key shape: the map's keys match the closed set exactly", () => {
-    expect(Object.keys(landing.OAUTH_LANDING_COPY ?? {})).toHaveLength(6);
-    expect(Object.keys(landing.OAUTH_LANDING_COPY ?? {}).sort()).toEqual(
-      [
-        "campus",
-        "suspended",
-        "declined",
-        "state",
-        "error",
-        "unavailable",
-      ].sort(),
+    expect(Object.keys(OAUTH_LANDING_COPY)).toHaveLength(6);
+    expect(Object.keys(OAUTH_LANDING_COPY).sort()).toEqual(
+      [...OAUTH_LANDING_CODES].sort(),
     );
   });
 });

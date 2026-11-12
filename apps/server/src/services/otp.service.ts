@@ -1,5 +1,6 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import {
+  BANNED_OTP_COPY,
   CAMPUS_GATE_COPY,
   campusOtpMailCopy,
   isCampusEmail,
@@ -16,6 +17,13 @@ import {
 import { limitOtpSend, limitOtpVerify } from "../api/middleware/rateLimit";
 import { AppError } from "../api/middleware/appError";
 
+// BANNED_OTP_COPY has one home (@lnm/shared — promoted 16-02 per D-05): imported
+// back and re-exported (the token.service.ts:15 sha256 precedent — imported,
+// re-exported) so the existing otp.service.test.ts import sites stay stable, and
+// the two 403 doors below throw the shared constant by import, never a private
+// literal (the 15-02 grep gate proves none returned).
+export { BANNED_OTP_COPY };
+
 // The OTP state machine (AUTH-01). Non-enumerability is enforced by FLOW SHAPE, not
 // branches: request-otp creates a code for ANY campus address — there is no user
 // lookup anywhere in this path — and verify-otp (Task 3) returns one generic 401 for
@@ -24,17 +32,6 @@ import { AppError } from "../api/middleware/appError";
 
 const OTP_TTL_MS = 10 * 60 * 1000; // 10-minute TTL
 const RESEND_COOLDOWN_MS = 60 * 1000; // 60s resend cooldown — enforced in Postgres (A3), zero Redis
-
-/**
- * The D-12 suspension copy (T-06-08) — a FIXED constant thrown byte-identically by
- * BOTH OTP doors. 02-03 non-enumerability discipline: it fires exclusively for the
- * email the caller themselves supplied, so non-banned addresses never see it and no
- * enumeration channel opens; it reveals no other account state and interpolates no
- * email, reporter, or admin data. The request-OTP screen renders it verbatim in its
- * existing error Alert slot (UI-SPEC S-auth amendment — zero client mechanism).
- */
-export const BANNED_OTP_COPY =
-  "This account has been suspended and can't receive a sign-in code. If you think this is a mistake, contact the marketplace moderators.";
 
 export const sha256 = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
