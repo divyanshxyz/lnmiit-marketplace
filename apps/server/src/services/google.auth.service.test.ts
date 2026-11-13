@@ -1,9 +1,16 @@
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { sessionResponseSchema } from "@lnm/shared";
+import {
+  BANNED_OTP_COPY,
+  CAMPUS_GATE_COPY,
+  sessionResponseSchema,
+} from "@lnm/shared";
 import { createApp } from "../app";
 import { prisma } from "../lib/prisma";
-import { OAUTH_STATE_COOKIE } from "./google.auth.service";
+import {
+  OAUTH_STATE_COOKIE,
+  OauthLandingError,
+} from "./google.auth.service";
 import type { GoogleClaims } from "./google.exchanger";
 
 // Google auth door (16-03) — the phase TRACER suite: one happy path wired through
@@ -505,5 +512,254 @@ describe("GET /api/auth/google/callback — state discipline + error classificat
       c.startsWith(`${OAUTH_STATE_COOKIE}=`),
     );
     expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/i);
+  });
+});
+
+// --- Task 3: claims-gate edge matrix + resolution edge branches ---------------------------
+// (AUTH-07 non-enumerability, AUTH-11 ban/admin parity, T-16-08 unverified fail-closed,
+// T-16-11 conflicting principal, Pitfall 8 canonicalization. The gate consumes the ONE
+// shared matcher and the landing copy rides OAUTH_LANDING_COPY — the 15-02 grep gate
+// (campusGateHygiene.test.ts) stays the mechanical no-private-literal proof.)
+
+describe("GET /api/auth/google/callback — claims-gate edges + resolution branches (16-03 Task 3)", () => {
+  beforeEach(() => {
+    envMock.trioOn = true;
+    envMock.allowlist = []; // the admin probes set their own suffix-scoped entry
+    exchangerStub.exchange.mockReset();
+  });
+
+  it("emailVerified=false claims → campus landing with zero rows created (the literal gate fires BEFORE any lookup/link/create; Pitfall 3's takeover class)", async () => {
+    const claimsEmail = addEmail(`gauth-unver1-${suffix}@lnmiit.ac.in`);
+    exchangerStub.exchange.mockResolvedValue({
+      sub: `google-sub-${suffix}-unver1`,
+      email: claimsEmail,
+      emailVerified: false,
+      displayName: "Google Fixture",
+    });
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=campus");
+    // The exchange ran (the gate is post-exchange, on SIGNED claims) — but no row was
+    // created and no session minted.
+    expect(exchangerStub.exchange).toHaveBeenCalledTimes(1);
+    expect(await prisma.user.count({ where: { email: claimsEmail } })).toBe(0);
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+    expect(
+      captureCookies(res).find((c) => c.startsWith(`${OAUTH_STATE_COOKIE}=`)),
+    ).toMatch(/Expires=Thu, 01 Jan 1970/i);
+  });
+
+  it("emailVerified ABSENT from the payload fixture → campus landing and the registered row is untouched (the literal comparison fails closed on absent — TokenPayload's field is OPTIONAL)", async () => {
+    const storedEmail = addEmail(`gauth-unver2-${suffix}@lnmiit.ac.in`);
+    const fixtureId = await createCompleteUser(storedEmail);
+    const claims = {
+      sub: `google-sub-${suffix}-unver2`,
+      email: storedEmail,
+      displayName: "Google Fixture",
+      // emailVerified deliberately ABSENT — cast mirrors the OPTIONAL TokenPayload field
+    };
+    exchangerStub.exchange.mockResolvedValue(
+      claims as unknown as GoogleClaims,
+    );
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=campus");
+    const row = await prisma.user.findUnique({ where: { email: storedEmail } });
+    expect(row?.id).toBe(fixtureId);
+    expect(row?.googleId).toBeNull(); // no link on the unverified claim
+    expect(row?.displayName).toBe("Gauth Fixture"); // no profile write either
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+  });
+
+  it("non-campus email → campus landing byte-identical whether or not the address is registered (two fixtures, FULL Location string equality — non-enumerability pre-lookup, AUTH-07)", async () => {
+    const registeredEmail = addEmail(`gauth-nc-reg-${suffix}@gmail.com`);
+    await createCompleteUser(registeredEmail);
+    exchangerStub.exchange.mockResolvedValue({
+      sub: `google-sub-${suffix}-nc-reg`,
+      email: registeredEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const regState = await mintState();
+    const reg = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: regState.nonce })
+      .set("Cookie", regState.pair)
+      .redirects(0);
+    expect(reg.status).toBe(302);
+
+    // Unregistered leg: no fixture row exists for this address.
+    const unregEmail = `gauth-nc-unreg-${suffix}@gmail.com`;
+    exchangerStub.exchange.mockReset();
+    exchangerStub.exchange.mockResolvedValue({
+      sub: `google-sub-${suffix}-nc-unreg`,
+      email: unregEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const unregState = await mintState();
+    const unreg = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: unregState.nonce })
+      .set("Cookie", unregState.pair)
+      .redirects(0);
+    expect(unreg.status).toBe(302);
+
+    // The byte-identity idiom (auth.routes.test.ts:168-189): FULL Location equality.
+    expect(reg.headers.location).toBe("/auth?oauth=campus");
+    expect(unreg.headers.location).toBe(reg.headers.location);
+    // Neither leg created a row for the non-campus address.
+    expect(await prisma.user.count({ where: { email: unregEmail } })).toBe(0);
+  });
+
+  it("fully UPPERCASE claims email links onto the lowercase-stored row — canonicalization precedes EVERY email-keyed statement (gate, link lookup, ban read; Pitfall 8)", async () => {
+    const storedEmail = addEmail(`gauth-mixed-${suffix}@lnmiit.ac.in`);
+    const fixtureId = await createCompleteUser(storedEmail);
+    const sub = `google-sub-${suffix}-mixed`;
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: storedEmail.toUpperCase(),
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const { pair, nonce } = await mintState("/chats/deep-link");
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/chats/deep-link");
+    const row = await prisma.user.findUnique({ where: { email: storedEmail } });
+    expect(row?.id).toBe(fixtureId); // the SAME row
+    expect(row?.googleId).toBe(sub);
+    expect(row?.email).toBe(storedEmail); // storage casing untouched
+    expect(row?.displayName).toBe("Gauth Fixture"); // the link writes ONLY googleId
+  });
+
+  it("banned fixture row → suspended landing; googleId NOT written (the ban gate precedes the link write), no fresh clean row minted, no session cookies (AUTH-11 / T-16-10)", async () => {
+    const storedEmail = addEmail(`gauth-banned-${suffix}@lnmiit.ac.in`);
+    await createCompleteUser(storedEmail);
+    await prisma.user.update({
+      where: { email: storedEmail },
+      data: { bannedAt: new Date() },
+    });
+    exchangerStub.exchange.mockResolvedValue({
+      sub: `google-sub-${suffix}-banned`,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=suspended");
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+    // Row-state invariants AFTER the callback: exactly one row (no fresh clean row),
+    // still banned, still googleId-null (the ban gate ran BEFORE any link write).
+    const rows = await prisma.user.findMany({ where: { email: storedEmail } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.bannedAt).not.toBeNull();
+    expect(rows[0]?.googleId).toBeNull();
+  });
+
+  it("resolved row already linked to a DIFFERENT sub → error landing; the stored googleId survives (conflicting principal = attack signal, never overwritten; T-16-11)", async () => {
+    const storedEmail = addEmail(`gauth-conflict-${suffix}@lnmiit.ac.in`);
+    await createCompleteUser(storedEmail);
+    const ownerSub = `google-sub-${suffix}-owner`;
+    await prisma.user.update({
+      where: { email: storedEmail },
+      data: { googleId: ownerSub },
+    });
+    exchangerStub.exchange.mockResolvedValue({
+      sub: `google-sub-${suffix}-attacker`,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=error");
+    const row = await prisma.user.findUnique({ where: { email: storedEmail } });
+    expect(row?.googleId).toBe(ownerSub); // NOT overwritten by the incoming sub
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+  });
+
+  it("allowlisted email CREATING via Google → created row role ADMIN (create-path stamp, exactly the OTP door's create-branch shape; AUTH-11)", async () => {
+    const claimsEmail = addEmail(`gauth-admin-${suffix}@lnmiit.ac.in`);
+    envMock.allowlist = [claimsEmail]; // suffix-scoped entry; beforeEach resets it
+    const sub = `google-sub-${suffix}-admin`;
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: claimsEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    const row = await prisma.user.findUnique({ where: { email: claimsEmail } });
+    expect(row?.googleId).toBe(sub);
+    expect(row?.role).toBe("ADMIN"); // ← the create-path stamp (Pitfall 5)
+  });
+
+  it("allowlisted email LINKING via Google → role untouched (the link write stays googleId-only; the boot-sync self-heal re-promotes at restart, Pitfall 5)", async () => {
+    const storedEmail = addEmail(`gauth-adminlink-${suffix}@lnmiit.ac.in`);
+    const fixtureId = await createCompleteUser(storedEmail); // role STUDENT default
+    envMock.allowlist = [storedEmail];
+    const sub = `google-sub-${suffix}-adminlink`;
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    const row = await prisma.user.findUnique({ where: { email: storedEmail } });
+    expect(row?.id).toBe(fixtureId); // the SAME row — it was a link, not a create
+    expect(row?.googleId).toBe(sub); // the link succeeded
+    expect(row?.role).toBe("STUDENT"); // the link path NEVER touches role
+  });
+
+  it("the landing copy is imported, never re-typed: OauthLandingError('suspended').message IS BANNED_OTP_COPY and ('campus') IS CAMPUS_GATE_COPY via the shared map (D-05)", () => {
+    expect(new OauthLandingError("suspended").message).toBe(BANNED_OTP_COPY);
+    expect(new OauthLandingError("campus").message).toBe(CAMPUS_GATE_COPY);
   });
 });
