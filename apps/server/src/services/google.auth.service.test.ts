@@ -3,6 +3,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { sessionResponseSchema } from "@lnm/shared";
 import { createApp } from "../app";
 import { prisma } from "../lib/prisma";
+import { OAUTH_STATE_COOKIE } from "./google.auth.service";
+import type { GoogleClaims } from "./google.exchanger";
 
 // Google auth door (16-03) — the phase TRACER suite: one happy path wired through
 // every layer (state cookie → exchange seam → claims gate → first-time link →
@@ -55,6 +57,24 @@ vi.mock("../config/env", async (importOriginal) => {
   };
 });
 
+// The exchange seam (mailer precedent): the module is mocked with importOriginal so
+// the REAL buildConsentUrl stays live (the consent-URL probes below pin the actual
+// library construction — scope trio, select_account, no offline flag, no hd) while
+// resolveGoogleExchanger is overridden to return the claim stub. The stub is the ONLY
+// Google-touching thing in the suite.
+const exchangerStub = vi.hoisted(() => ({
+  exchange: vi.fn<(code: string) => Promise<GoogleClaims>>(),
+}));
+vi.mock("./google.exchanger", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./google.exchanger")>();
+  return {
+    ...actual,
+    resolveGoogleExchanger: vi.fn(() => ({
+      exchange: exchangerStub.exchange,
+    })),
+  };
+});
+
 const app = createApp();
 
 const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -63,10 +83,6 @@ const addEmail = (email: string) => {
   if (!usedEmails.includes(email)) usedEmails.push(email);
   return email;
 };
-
-// GREEN re-pins this to the service's exported OAUTH_STATE_COOKIE constant (import,
-// never re-type); RED carries the literal because the service module does not exist yet.
-const OAUTH_STATE_COOKIE = "mp_oauth_state";
 
 afterAll(async () => {
   // Child-first cleanup: RefreshToken rows reference Users (googleId-bearing rows are
@@ -126,6 +142,8 @@ describe("GET /api/auth/google/start (16-03 tracer)", () => {
     expect(
       captureCookies(res).find((c) => c.startsWith(`${OAUTH_STATE_COOKIE}=`)),
     ).toBeUndefined();
+    // Zero upstream calls: the inert check fires before the exchange seam resolves.
+    expect(exchangerStub.exchange).not.toHaveBeenCalled();
   });
 
   it("trio present + from=/chats/room123 → 302 to the Google auth URL carrying state=<64-hex nonce>, select_account, the scope trio, NO offline flag, NO hd; the mp_oauth_state cookie rides the token.service flag discipline and decodes to {nonce, from}", async () => {
@@ -192,6 +210,14 @@ describe("GET /api/auth/google/callback (16-03 tracer, first-time LINK)", () => 
     const storedEmail = addEmail(`gauth-link-${suffix}@lnmiit.ac.in`);
     const fixtureId = await createCompleteUser(storedEmail);
     const sub = `google-sub-${suffix}-link`;
+    // Mixed-case claims of the SAME address: canonicalization must precede every
+    // email-keyed statement (Pitfall 8) — the link lands on the lowercase-stored row.
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: storedEmail.replace(/^[a-z]/, (c) => c.toUpperCase()),
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
 
     const start = await request(app)
       .get("/api/auth/google/start")
@@ -213,6 +239,10 @@ describe("GET /api/auth/google/callback (16-03 tracer, first-time LINK)", () => 
       .redirects(0);
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe("/chats/room123");
+    // The stubbed exchange consumed the callback's code (and nothing else — the only
+    // Google-touching thing in the suite).
+    expect(exchangerStub.exchange).toHaveBeenCalledTimes(1);
+    expect(exchangerStub.exchange).toHaveBeenCalledWith("stub-auth-code");
 
     // issueSession verbatim: the OTP door's exact cookie discipline.
     const cookies = captureCookies(res);
@@ -249,6 +279,12 @@ describe("GET /api/auth/google/callback (16-03 tracer, first-time LINK)", () => 
     envMock.trioOn = true;
     const storedEmail = addEmail(`gauth-session-${suffix}@lnmiit.ac.in`);
     await createCompleteUser(storedEmail);
+    exchangerStub.exchange.mockResolvedValue({
+      sub: `google-sub-${suffix}-sess`,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
 
     const start = await request(app)
       .get("/api/auth/google/start")

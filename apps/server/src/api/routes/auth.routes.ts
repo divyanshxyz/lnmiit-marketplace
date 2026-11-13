@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { NextFunction, Response } from "express";
 import {
   requestOtpResponseSchema,
   requestOtpSchema,
@@ -12,11 +13,20 @@ import { AppError } from "../middleware/appError";
 import { requireAuth } from "../middleware/requireAuth";
 import * as otpService from "../../services/otp.service";
 import * as tokenService from "../../services/token.service";
+import * as googleAuthService from "../../services/google.auth.service";
 
 // Auth routes (AUTH-01/02): validate-at-the-edge, orchestrate the service, respond
 // through the shared contract. Controllers stay try/catch-free — Express 5 forwards
 // rejections to the centralized errorHandler. requireAuth-guarded routes (/me,
 // /logout, /logout-all) mount on this router in Task 2.
+//
+// DELIBERATE EXCEPTION (16-03, D-01/D-03): the /google/start and /google/callback
+// handlers carry the catch-and-land shape — the browser is mid-navigation, so every
+// user-facing failure class 302s to /auth?oauth=<code> (the locked six-code set from
+// @lnm/shared) instead of JSON; only truly unexpected throws forward to errorHandler,
+// whose headersSent bail prevents a double-respond on a half-sent redirect. No JSON
+// error ever interrupts the navigation. Both routes are ALWAYS mounted with no limiter
+// (D-03/D-07 — the single-use 10-minute state cookie is the binding control, RFC 9700).
 export const authRouter = Router();
 
 /**
@@ -138,4 +148,68 @@ authRouter.post("/logout-all", requireAuth(), async (req, res) => {
   res.json(
     requestOtpResponseSchema.parse({ message: "Logged out everywhere." }),
   );
+});
+
+// --- Google door (16-03) ----------------------------------------------------------------
+
+/**
+ * The catch-and-land shape (D-01): user-facing landing classes 302 to the locked code
+ * (an OauthLandingCode from the closed shared union — nothing request-controlled
+ * interpolates); anything unexpected lands `error`, never a JSON page mid-navigation;
+ * if headers already went out, forward — errorHandler's headersSent bail closes the
+ * connection instead of double-responding.
+ */
+function landOauthOrForward(
+  res: Response,
+  next: NextFunction,
+  err: unknown,
+): void {
+  if (err instanceof googleAuthService.OauthLandingError) {
+    res.redirect(`/auth?oauth=${err.landing}`);
+    return;
+  }
+  if (!res.headersSent) {
+    res.redirect("/auth?oauth=error");
+    return;
+  }
+  next(err);
+}
+
+/** Query params arrive as string | string[] | object — only a plain string counts
+ * (anything else fails closed downstream, never crashes the compare). */
+function firstQuerystring(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+// /google/start mints the single-use state cookie (from INSIDE the payload, D-02)
+// and 302s to Google consent — or lands `unavailable` when the GOOGLE_* trio is
+// absent (D-03 inert door: a known SPA state, never a mid-navigation JSON 404, zero
+// upstream calls).
+authRouter.get("/google/start", (req, res, next) => {
+  try {
+    res.redirect(googleAuthService.startGoogleAuth(res, req.query.from));
+  } catch (err) {
+    landOauthOrForward(res, next, err);
+  }
+});
+
+// /google/callback is verify-otp's convergence twin: consumeGoogleCallback →
+// tokenService.issueSession VERBATIM (identical cookies, JWT rotation, per-device
+// refresh family — a Google-minted session is byte-indistinguishable from an OTP one)
+// → 302 to the state-carried validated from (or /auth/profile when needs-profile).
+authRouter.get("/google/callback", async (req, res, next) => {
+  try {
+    const { user, profileComplete, returnTo } =
+      await googleAuthService.consumeGoogleCallback(
+        res,
+        firstQuerystring(req.query.code),
+        firstQuerystring(req.query.state),
+        firstQuerystring(req.query.error),
+        req.cookies?.[googleAuthService.OAUTH_STATE_COOKIE],
+      );
+    await tokenService.issueSession(res, user); // ← the seam verify-otp calls
+    res.redirect(profileComplete ? (returnTo ?? "/") : "/auth/profile");
+  } catch (err) {
+    landOauthOrForward(res, next, err);
+  }
 });
