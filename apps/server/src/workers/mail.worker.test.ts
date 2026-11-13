@@ -336,6 +336,92 @@ describe("processMailJob moderation templates (D-13 copy, 06-02)", () => {
   });
 });
 
+// 16-04 google-linked variant (AUTH-08, first-link notification): an envelope-only
+// strictObject kind like the moderation kinds — the payload structurally carries NO
+// user-controlled string beyond the recipient. The recipient sees their own address
+// in their inbox, so the worker copy is FIXED and any future sub/displayName/token
+// key is a loud schema failure (identity-only flow: no Google token material can
+// ever ride the queue).
+const googleLinkedFixture = {
+  kind: "google-linked" as const,
+  to: "23cs001@lnmiit.ac.in",
+};
+
+describe("mail union — the google-linked kind (16-04, AUTH-08)", () => {
+  it("accepts the google-linked envelope payload", () => {
+    expect(mailJobSchema.safeParse(googleLinkedFixture).success).toBe(true);
+  });
+
+  it("rejects ANY extra envelope key on the google-linked kind (strictObject loud failure)", () => {
+    // Sub / display name / token keys must fail the schema loudly, never drift
+    // silently onto the wire — the notification carries the recipient and nothing else.
+    expect(
+      mailJobSchema.safeParse({ ...googleLinkedFixture, sub: "google-sub-x" })
+        .success,
+    ).toBe(false);
+    expect(
+      mailJobSchema.safeParse({ ...googleLinkedFixture, displayName: "Asha" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("rejects a non-email recipient on the google-linked kind", () => {
+    expect(
+      mailJobSchema.safeParse({ kind: "google-linked", to: "not-an-email" })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("processMailJob google-linked template (16-04 fixed copy)", () => {
+  /** Full-body recorder: captures subject/text/html per send. */
+  function recordingBodyMailer(
+    record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[],
+  ): Mailer {
+    return {
+      async send(msg) {
+        record.push({ ...msg });
+      },
+    };
+  }
+
+  it("sends exactly once with the FIXED subject and body — no per-user interpolation beyond the transport recipient", async () => {
+    const record: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[] = [];
+    // Scalar-first error capture (the 16-02 TAP-evidence lesson): a RED parse
+    // failure collapses to the error NAME so the evidence stays single-line.
+    let sendError: string | null = null;
+    await processMailJob(
+      { data: googleLinkedFixture },
+      recordingBodyMailer(record),
+    ).catch((err: unknown) => {
+      sendError = err instanceof Error ? err.name : String(err);
+    });
+    expect(sendError).toBeNull();
+    expect(record).toHaveLength(1);
+    const sent = record[0]!;
+    expect(sent.to).toBe("23cs001@lnmiit.ac.in");
+    expect(sent.subject).toBe("Google sign-in linked");
+    // Byte-exact fixed body: the envelope structurally carries no sub, name, or
+    // token data — the fixed copy is all that can ever render (ban-notice precedent).
+    expect(sent.text).toBe(
+      "Your LNMIIT Marketplace account can now be signed into with Google. If this wasn't you, contact the marketplace moderators.",
+    );
+    expect(sent.html).toBe(
+      "<p>Your LNMIIT Marketplace account can now be signed into with Google. If this wasn't you, contact the marketplace moderators.</p>",
+    );
+  });
+});
+
 // Env-gated real-Upstash integration (02-RESEARCH Validation Architecture): exactly one
 // file touches the real Upstash dev DB over TCP, proving enqueue -> process -> transport
 // -> auto-removal end-to-end. A skip means the REDIS_URL env wiring regressed (02-01).
