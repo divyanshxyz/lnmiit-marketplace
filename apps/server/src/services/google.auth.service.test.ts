@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -756,5 +757,76 @@ describe("GET /api/auth/google/callback — claims-gate edges + resolution branc
   it("the landing copy is imported, never re-typed: OauthLandingError('suspended').message IS BANNED_OTP_COPY and ('campus') IS CAMPUS_GATE_COPY via the shared map (D-05)", () => {
     expect(new OauthLandingError("suspended").message).toBe(BANNED_OTP_COPY);
     expect(new OauthLandingError("campus").message).toBe(CAMPUS_GATE_COPY);
+  });
+});
+
+// --- Consume-side from re-validation (T-16-07 fail-closed leg) ----------------------------
+// The embed leg (unsafe from → "/" at /google/start, probed above) and the
+// safe-consume leg (302 to the state-carried from, tracer probe) are pinned — but a
+// CRAFTED state cookie can arrive at the callback carrying ANY from payload (embed
+// validation is never trusted twice, D-02): a cookie whose from holds the Pitfall-2
+// backslash bypass vector and whose nonce MATCHES the state param must still complete
+// the sign-in but land "/" — the consume leg re-validates through the shared hardened
+// validator, fails closed to null, and the route emits returnTo ?? "/" (never the
+// crafted off-origin Location).
+describe("GET /api/auth/google/callback — consume-side from re-validation (T-16-07)", () => {
+  it("a crafted state cookie whose from carries the backslash bypass vector (matching nonce) → the callback still succeeds (session issued) but 302s to / — the consume leg re-validates and fails closed, never re-emitting the crafted Location", async () => {
+    envMock.trioOn = true;
+    const sub = `google-sub-${suffix}-consume`;
+    const storedEmail = addEmail(`gauth-consume-${suffix}@lnmiit.ac.in`);
+    // A row already carrying OUR sub → the callback resolves via the bySub branch
+    // (no link write, no enqueue) — the probe isolates the returnTo leg.
+    await prisma.user.create({
+      data: {
+        email: storedEmail,
+        displayName: "Gauth Fixture",
+        hostel: "BH2",
+        batch: 2026,
+        googleId: sub,
+      },
+    });
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+
+    // The crafted cookie: valid 64-hex nonce, UNSAFE from ("/\evil.com" — the
+    // Pitfall-2 bypass vector WHATWG normalizes to a slash in a server 302).
+    const nonce = randomBytes(32).toString("hex");
+    const crafted = Buffer.from(
+      JSON.stringify({ nonce, from: "/\\evil.com" }),
+    ).toString("base64url");
+
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", `${OAUTH_STATE_COOKIE}=${crafted}`)
+      .redirects(0);
+
+    // The callback SUCCEEDED (state matched, gate passed, row resolved): the session
+    // is issued — proving this is the success branch's fail-closed returnTo, not an
+    // error landing.
+    expect(res.status).toBe(302);
+    expect(exchangerStub.exchange).toHaveBeenCalledWith("stub-auth-code");
+    expect(cookieLine(captureCookies(res), "mp_at")).toMatch(/HttpOnly/i);
+
+    // The consume-side re-validation failed the crafted from closed → the route lands
+    // "/" — NEVER the crafted off-origin Location.
+    expect(res.headers.location).toBe("/");
+
+    // The unconditional clear still fired on this success pass (single-use).
+    const cleared = captureCookies(res).find((c) =>
+      c.startsWith(`${OAUTH_STATE_COOKIE}=`),
+    );
+    expect(cleared).toBeDefined();
+    expect(cleared!).toMatch(/Expires=Thu, 01 Jan 1970/i);
+    expect(cleared!).toMatch(/Path=\/api\/auth/i);
+
+    // The bySub resolution wrote nothing (googleId already ours, role untouched).
+    const row = await prisma.user.findUnique({ where: { email: storedEmail } });
+    expect(row?.googleId).toBe(sub);
+    expect(row?.role).toBe("STUDENT");
   });
 });
