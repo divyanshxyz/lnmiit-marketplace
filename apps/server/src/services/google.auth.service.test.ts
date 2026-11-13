@@ -1,5 +1,5 @@
 import request from "supertest";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionResponseSchema } from "@lnm/shared";
 import { createApp } from "../app";
 import { prisma } from "../lib/prisma";
@@ -126,6 +126,21 @@ async function createCompleteUser(email: string): Promise<string> {
     data: { email, displayName: "Gauth Fixture", hostel: "BH2", batch: 2026 },
   });
   return row.id;
+}
+
+/** Mints a fresh single-use state cookie via /google/start and returns the replay
+ * pair plus the nonce the consent URL carried. */
+async function mintState(from = "/"): Promise<{ pair: string; nonce: string }> {
+  const start = await request(app)
+    .get("/api/auth/google/start")
+    .query({ from })
+    .redirects(0);
+  expect(start.status).toBe(302);
+  const line = cookieLine(captureCookies(start), OAUTH_STATE_COOKIE);
+  const payload = JSON.parse(
+    Buffer.from(rawValue(line), "base64url").toString("utf8"),
+  ) as { nonce: string; from: string };
+  return { pair: cookiePair(line), nonce: payload.nonce };
 }
 
 // --- GET /api/auth/google/start (D-03 inert door, D-04 consent URL) ----------------------
@@ -315,5 +330,180 @@ describe("GET /api/auth/google/callback (16-03 tracer, first-time LINK)", () => 
     const body = sessionResponseSchema.parse(me.body);
     expect(body.user.email).toBe(storedEmail);
     expect(body.profileComplete).toBe(true);
+  });
+});
+
+// --- Task 2: state/CSRF discipline + Google error-param classification -------------------
+// (D-01 landing contract, RFC 9700 single-use state, Pattern 5's A1 mapping. Every
+// failure landing must carry the mp_oauth_state clearing header — the unconditional
+// clear fired before the branch that threw — and must touch neither the exchange
+// seam nor the User table.)
+
+describe("GET /api/auth/google/callback — state discipline + error classification (16-03 Task 2)", () => {
+  beforeEach(() => {
+    envMock.trioOn = true;
+    exchangerStub.exchange.mockReset();
+  });
+
+  it("no state cookie → 302 /auth?oauth=state AND the clearing Set-Cookie still fires (clear-unconditionally-first)", async () => {
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: "a".repeat(64) })
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=state");
+    const cleared = captureCookies(res).find((c) =>
+      c.startsWith(`${OAUTH_STATE_COOKIE}=`),
+    );
+    expect(cleared).toBeDefined();
+    expect(cleared!).toMatch(/Expires=Thu, 01 Jan 1970/i);
+    expect(cleared!).toMatch(/Path=\/api\/auth/i);
+    expect(exchangerStub.exchange).not.toHaveBeenCalled();
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+  });
+
+  it("cookie nonce ≠ query state → state landing; a length-different param lands state, never a crypto crash (length guard)", async () => {
+    const { pair } = await mintState();
+    // Length-different first — timingSafeEqual throws on unequal lengths without the
+    // explicit guard, so this exact probe pins the guard's existence.
+    const short = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: "abcd" })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(short.status).toBe(302);
+    expect(short.headers.location).toBe("/auth?oauth=state");
+    // Same-length mismatch — the timing-safe compare itself rejects.
+    const mismatch = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: "b".repeat(64) })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(mismatch.status).toBe(302);
+    expect(mismatch.headers.location).toBe("/auth?oauth=state");
+    expect(exchangerStub.exchange).not.toHaveBeenCalled();
+  });
+
+  it("replay: re-running the happy-path callback after the first pass lands state (single-use — the state cookie was cleared unconditionally on the first pass)", async () => {
+    const { pair, nonce } = await mintState("/chats/room123");
+    const replayEmail = addEmail(`gauth-replay-${suffix}@lnmiit.ac.in`);
+    await createCompleteUser(replayEmail);
+    exchangerStub.exchange.mockResolvedValue({
+      sub: `google-sub-${suffix}-replay`,
+      email: replayEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const first = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(first.status).toBe(302);
+    expect(first.headers.location).toBe("/chats/room123");
+    // The causality: the first pass's response carried the clearing header — that
+    // clear is what dropped the cookie from the browser's jar.
+    const clearedOnFirst = captureCookies(first).find((c) =>
+      c.startsWith(`${OAUTH_STATE_COOKIE}=`),
+    );
+    expect(clearedOnFirst).toMatch(/Expires=Thu, 01 Jan 1970/i);
+
+    // Replay leg A: the post-clear jar — no state cookie on the replayed navigation.
+    const replayNoCookie = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .redirects(0);
+    expect(replayNoCookie.status).toBe(302);
+    expect(replayNoCookie.headers.location).toBe("/auth?oauth=state");
+    // Replay leg B: even a stale client that still holds the CLEARED pair (empty
+    // value) lands state — the payload carries no nonce to compare.
+    const replayClearedPair = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", cookiePair(clearedOnFirst!))
+      .redirects(0);
+    expect(replayClearedPair.status).toBe(302);
+    expect(replayClearedPair.headers.location).toBe("/auth?oauth=state");
+    // The exchange seam fired exactly once (the first pass) — replays never reach it.
+    expect(exchangerStub.exchange).toHaveBeenCalledTimes(1);
+  });
+
+  it("valid state + error=access_denied → declined landing; zero exchange calls, zero DB writes, no session cookies (classification precedes exchange)", async () => {
+    const claimsEmail = addEmail(`gauth-declined-${suffix}@lnmiit.ac.in`);
+    exchangerStub.exchange.mockRejectedValue(
+      new Error("exchange must never run on the error-param path"),
+    );
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ error: "access_denied", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=declined");
+    expect(exchangerStub.exchange).not.toHaveBeenCalled();
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+    expect(await prisma.user.count({ where: { email: claimsEmail } })).toBe(0);
+  });
+
+  it("valid state + code + error=access_denied both present → declined BEFORE the exchange (a crafted pair must not reach the seam)", async () => {
+    exchangerStub.exchange.mockRejectedValue(
+      new Error("exchange must never run on the error-param path"),
+    );
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", error: "access_denied", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=declined");
+    expect(exchangerStub.exchange).not.toHaveBeenCalled();
+  });
+
+  it("valid state + error=admin_policy_enforced → error landing (A1: non-decline Google error params map to error)", async () => {
+    exchangerStub.exchange.mockRejectedValue(
+      new Error("exchange must never run on the error-param path"),
+    );
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ error: "admin_policy_enforced", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=error");
+    expect(exchangerStub.exchange).not.toHaveBeenCalled();
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+  });
+
+  it("valid state + rejecting exchanger stub → error landing (unexpected failures land via the route catch-and-land, never JSON)", async () => {
+    exchangerStub.exchange.mockRejectedValue(
+      new Error("google token endpoint exploded"),
+    );
+    const { pair, nonce } = await mintState();
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth?oauth=error");
+    expect(exchangerStub.exchange).toHaveBeenCalledTimes(1);
+    expect(exchangerStub.exchange).toHaveBeenCalledWith("stub-auth-code");
+    expect(
+      captureCookies(res).find((c) => c.startsWith("mp_at=")),
+    ).toBeUndefined();
+    // The clearing header STILL fired on this landing (clear-unconditionally-first).
+    const cleared = captureCookies(res).find((c) =>
+      c.startsWith(`${OAUTH_STATE_COOKIE}=`),
+    );
+    expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/i);
   });
 });
