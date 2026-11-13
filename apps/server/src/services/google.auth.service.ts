@@ -9,6 +9,7 @@ import type { OauthLandingCode } from "@lnm/shared";
 import { Prisma, type User } from "../generated/prisma/client";
 import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
+import { mailQueue } from "../workers/queues";
 import { buildConsentUrl, resolveGoogleExchanger } from "./google.exchanger";
 
 // Google auth door (16-03): the third auth door — state cookie (T-16-06), claims gate
@@ -212,7 +213,15 @@ export async function consumeGoogleCallback(
         throw new OauthLandingError("error");
       }
       if (linked.count === 1) {
-        // Outcomes-only log — the first-link mail notification joins in 16-04.
+        // First-link notification (AUTH-08, 16-04): rides the existing mail queue
+        // AFTER the row write (the conditional updateMany above), never inside a
+        // Prisma transaction (otp.service.ts:107 producer discipline). The count-0
+        // raced re-link skips this block and every failure landing throws BEFORE
+        // this line (the re-read guard above) — first link ONLY, re-links silent.
+        await mailQueue.add("google-linked", {
+          kind: "google-linked",
+          to: canonical,
+        });
         console.log(
           "[google] linked %s to sub=%s (first link)",
           canonical,

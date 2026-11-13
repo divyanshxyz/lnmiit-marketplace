@@ -77,6 +77,22 @@ export async function processMailJob(
     });
     return;
   }
+  // 16-04 first-link notification (AUTH-08): FIXED copy like the moderation kinds —
+  // the strictObject envelope structurally carries no user-controlled string beyond
+  // the recipient (the recipient sees their own address in their inbox; no email,
+  // sub, or token material is ever interpolated into the body).
+  if (payload.kind === "google-linked") {
+    const subject = "Google sign-in linked";
+    const body =
+      "Your LNMIIT Marketplace account can now be signed into with Google. If this wasn't you, contact the marketplace moderators.";
+    await mailer.send({
+      to: payload.to,
+      subject,
+      text: body,
+      html: `<p>${body}</p>`,
+    });
+    return;
+  }
   // CHAT-05 teaser templates (D-15/D-16): two lines only — the teaser sentence with the
   // UI-SPEC copy, then the deep link into the room. The chat payloads structurally
   // carry no message body, so no template can leak chat content (T-05-12); the

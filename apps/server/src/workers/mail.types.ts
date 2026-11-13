@@ -77,6 +77,19 @@ export const banNoticeJobSchema = z.strictObject({
   to: z.email(),
 });
 
+/**
+ * 16-04 (AUTH-08): the first-link notification — an OTP account just became signable
+ * with Google. Envelope-only strictObject (the ban-notice precedent): the recipient is
+ * the ONLY user-controlled field (the worker copy is FIXED and the recipient sees
+ * their own address in their inbox), so any future sub/displayName/token key is a
+ * loud schema failure — no Google token material can ever ride the queue (AUTH-10
+ * identity-only flow).
+ */
+export const googleLinkedJobSchema = z.strictObject({
+  kind: z.literal("google-linked"),
+  to: z.email(),
+});
+
 export const mailJobSchema = z.discriminatedUnion("kind", [
   otpJobSchema,
   chatMessageJobSchema,
@@ -84,6 +97,7 @@ export const mailJobSchema = z.discriminatedUnion("kind", [
   chatOfferResolvedJobSchema,
   listingTakedownJobSchema,
   banNoticeJobSchema,
+  googleLinkedJobSchema,
 ]);
 
 export type MailJob = z.infer<typeof mailJobSchema>;
@@ -102,6 +116,9 @@ export type ModerationMailJob = Extract<
   MailJob,
   { kind: "listing-takedown" | "ban-notice" }
 >;
+
+/** The google-linked first-link variant — what google.auth.service enqueues (16-04). */
+export type GoogleLinkedJob = Extract<MailJob, { kind: "google-linked" }>;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
