@@ -131,9 +131,11 @@ const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const sellerEmail = `sock-seller-${suffix}@lnmiit.ac.in`;
 const buyerEmail = `sock-buyer-${suffix}@lnmiit.ac.in`;
 const intruderEmail = `sock-intruder-${suffix}@lnmiit.ac.in`;
+const googleSockEmail = `sock-google-${suffix}@lnmiit.ac.in`;
 let sellerId: string;
 let buyerId: string;
 let intruderId: string;
+let googleSockId: string; // 16-04 parity case (b2): a googleId-bearing fixture user
 let roomIdFanout: string; // cases c/d/f — both participants join
 let roomIdPresence: string; // cases f/e — the 1→0 / 0→1 pair
 let roomIdSnapshot: string; // case g — the fresh-join snapshot
@@ -159,6 +161,14 @@ beforeAll(async () => {
     select: { id: true },
   });
   intruderId = intruder.id;
+  // 16-04 (AUTH-10 parity): the Google-door fixture — googleId set, everything else
+  // the OTP-door shape. A Google-minted session must authorize the handshake exactly
+  // as an OTP one does (nothing downstream learns Google exists).
+  const googleSock = await prisma.user.create({
+    data: { email: googleSockEmail, googleId: `google-sub-${suffix}-sock` },
+    select: { id: true },
+  });
+  googleSockId = googleSock.id;
 
   const listingIds: string[] = [];
   // One listing PER room: ChatRoom's @@unique([listingId, buyerId]) admits one room
@@ -216,13 +226,13 @@ afterAll(async () => {
   // Cleanup guard (01-REVIEW CRITICAL CR-01, copied verbatim): a failed beforeAll
   // leaves the fixture ids unset — Prisma deleteMany ignores `undefined` filters, so
   // an unguarded cleanup would wipe every User/Listing row on the shared Neon branch.
-  if (sellerId && buyerId && intruderId && roomIdFanout) {
+  if (sellerId && buyerId && intruderId && googleSockId && roomIdFanout) {
     await prisma.chatRoom.deleteMany({
       where: { id: { in: [roomIdFanout, roomIdPresence, roomIdSnapshot] } },
     });
     await prisma.listing.deleteMany({ where: { sellerId } });
     await prisma.user.deleteMany({
-      where: { id: { in: [sellerId, buyerId, intruderId] } },
+      where: { id: { in: [sellerId, buyerId, intruderId, googleSockId] } },
     });
   }
   await prisma.$disconnect();
@@ -279,6 +289,30 @@ describe("chat socket gateway (CHAT-02/04 integration)", () => {
       "presence:update",
     ]);
     caseBuyer.disconnect();
+  });
+
+  it("(b2) admits a GOOGLE-MINTED session — a googleId-bearing user's access cookie authorizes the handshake (AUTH-10 parity, 16-04)", async () => {
+    // The parity case: issueSession mints this fixture's access token through the
+    // SAME seam the Google callback calls (16-04's callback chain ends there), and
+    // socketAuth's fresh-DB-load handshake resolves the googleId-bearing row without
+    // ever learning Google exists. Assertion shape mirrors case (b) exactly.
+    const googleClient = ioc(`http://localhost:${port}`, {
+      forceNew: true,
+      extraHeaders: {
+        cookie: `${ACCESS_COOKIE}=${await mintAccessCookie(googleSockId)}`,
+      },
+    });
+    liveClients.push(googleClient);
+    await waitForConnect(googleClient);
+    expect(googleClient.connected).toBe(true);
+    // A bare connect emits NOTHING to the socket itself — identical posture for a
+    // Google-minted session (byte-indistinguishable downstream, roadmap criterion 1).
+    await expectSilence(googleClient, [
+      "message:new",
+      "chat:refresh",
+      "presence:update",
+    ]);
+    googleClient.disconnect();
   });
 
   it("(c) fans a REST-persisted message out to the other participant — schema-validated, no refresh", async () => {
