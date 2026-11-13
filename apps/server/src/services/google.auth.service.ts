@@ -135,7 +135,20 @@ export async function consumeGoogleCallback(
     throw new OauthLandingError("state");
   }
 
-  // 3. Exchange (the ONE network boundary — google.exchanger): exchange/verify run
+  // 3. Google's error branch (Pattern 5's A1 mapping), classified AFTER the state
+  // compare — Google echoes state on the error branch, so the CSRF check runs first —
+  // and BEFORE the exchange, so error-param paths make ZERO upstream calls (and a
+  // crafted code+error pair can never reach the seam): access_denied → declined (the
+  // user cancelled/closed the account chooser); any other error param
+  // (admin_policy_enforced, org_internal, ...) → error.
+  if (errorParam === "access_denied") {
+    throw new OauthLandingError("declined");
+  }
+  if (errorParam) {
+    throw new OauthLandingError("error");
+  }
+
+  // 4. Exchange (the ONE network boundary — google.exchanger): exchange/verify run
   // BEFORE any DB write, never inside a Prisma transaction (anti-pattern). Failures
   // land `error` via the route's catch-and-land (A1 mapping).
   if (!code) {
@@ -144,7 +157,7 @@ export async function consumeGoogleCallback(
   const exchanger = resolveGoogleExchanger(env);
   const claims = await exchanger.exchange(code);
 
-  // 4. Claims gate BEFORE any lookup (T-16-08, AUTH-07): email present + the LITERAL
+  // 5. Claims gate BEFORE any lookup (T-16-08, AUTH-07): email present + the LITERAL
   // emailVerified === true (false AND absent both fail closed — Pitfall 3's
   // unverified-linking takeover class) + the ONE shared campus matcher. One `campus`
   // landing byte-identical whether or not the address is registered (non-enumerable:
@@ -161,7 +174,7 @@ export async function consumeGoogleCallback(
     throw new OauthLandingError("campus");
   }
 
-  // 5. Sub-first resolution (AUTH-08, T-16-11): the OIDC sub is THE identity anchor;
+  // 6. Sub-first resolution (AUTH-08, T-16-11): the OIDC sub is THE identity anchor;
   // the canonical email is the one-time linking hint. ALL row mutations are
   // conditional updateMany / create (refreshToken.repo house discipline) — the
   // updateMany count is the ONLY serialization point; no check-then-write anywhere.
@@ -217,7 +230,7 @@ export async function consumeGoogleCallback(
     return finish(resolved, payload.from);
   }
 
-  // 6. CREATE: the concurrent racer is verifyOtp's upsert — the email-unique P2002 is
+  // 7. CREATE: the concurrent racer is verifyOtp's upsert — the email-unique P2002 is
   // the serialization point; the re-read converges on one row whose googleId must be
   // OUR sub or the principals conflict. Profile fields ride the create (displayName
   // from Google); hostel + batch stay null so the needs-profile flow collects them
