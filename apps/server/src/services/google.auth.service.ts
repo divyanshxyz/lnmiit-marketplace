@@ -234,8 +234,7 @@ export async function consumeGoogleCallback(
   // the serialization point; the re-read converges on one row whose googleId must be
   // OUR sub or the principals conflict. Profile fields ride the create (displayName
   // from Google); hostel + batch stay null so the needs-profile flow collects them
-  // (D-02). The create-path admin stamp joins with Task 3's probes (tdd layering —
-  // the failing probes land first, exactly the OTP door's create-branch shape).
+  // (D-02).
   let created: User;
   try {
     created = await prisma.user.create({
@@ -243,6 +242,14 @@ export async function consumeGoogleCallback(
         email: canonical, // storage casing is canonical by construction (CR-01)
         googleId: sub,
         displayName: claims.displayName,
+        // Create-path admin stamp (AUTH-11/Pitfall 5): the OTP door's create-branch
+        // shape (otp.service.ts upsert create) replicated verbatim — the env
+        // allowlist is already trim/lowercase-normalized at env.ts, so it aligns
+        // with the canonical key. The LINK path above never touches role (its
+        // updateMany data stays googleId-only); an allowlisted admin whose FIRST
+        // Google sign-in is a link is re-promoted by the boot-sync self-heal
+        // (admin-sync.service.ts promote leg) at every restart.
+        ...(env.ADMIN_EMAILS.includes(canonical) ? { role: "ADMIN" } : {}),
       },
     });
   } catch (err) {

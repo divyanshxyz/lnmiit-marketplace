@@ -7,10 +7,7 @@ import {
 } from "@lnm/shared";
 import { createApp } from "../app";
 import { prisma } from "../lib/prisma";
-import {
-  OAUTH_STATE_COOKIE,
-  OauthLandingError,
-} from "./google.auth.service";
+import { OAUTH_STATE_COOKIE, OauthLandingError } from "./google.auth.service";
 import type { GoogleClaims } from "./google.exchanger";
 
 // Google auth door (16-03) — the phase TRACER suite: one happy path wired through
@@ -565,9 +562,7 @@ describe("GET /api/auth/google/callback — claims-gate edges + resolution branc
       displayName: "Google Fixture",
       // emailVerified deliberately ABSENT — cast mirrors the OPTIONAL TokenPayload field
     };
-    exchangerStub.exchange.mockResolvedValue(
-      claims as unknown as GoogleClaims,
-    );
+    exchangerStub.exchange.mockResolvedValue(claims as unknown as GoogleClaims);
     const { pair, nonce } = await mintState();
     const res = await request(app)
       .get("/api/auth/google/callback")
