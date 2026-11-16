@@ -663,6 +663,8 @@ const NEEDS_PROFILE_USER = {
   displayName: "Deep Link Recipient",
   hostel: null,
   batch: null,
+  // D-02 (06-03) session-role widening — same explicit STUDENT default as PROFILE_USER.
+  role: "STUDENT" as const,
 };
 
 describe("CompleteProfileScreen needs-profile prefill (AUTH-09)", () => {
