@@ -7,9 +7,11 @@ import {
 } from "@lnm/shared";
 import { ImagePlus } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/skeleton";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
@@ -25,19 +27,29 @@ import { useChatRooms } from "./chatsApi";
 // activity, the one-line preview of the room's LAST EVENT of ANY kind (TEXT
 // body, the "₹{amount} offer · {state}" card line via the shared
 // OFFER_STATE_LABELS + the ₹ en-IN price formatter, the system-note text, or
-// "No messages yet"), and the listing's CURRENT status Badge (the Phase 4
-// S3.1 mapping). The 18-01 wire extension (UI-10/D-12) adds the display-only
+// "No messages yet"), and the listing's CURRENT status stamp (the ONE stamp
+// ink set, paper-ground — the 18-04 re-voice retires the Phase 4 S3.1
+// mapping). The 18-01 wire extension (UI-10/D-12) adds the display-only
 // unread chip on each row's trailing edge — rendered only when the payload
 // carries unreadCount > 0 (the sanctioned wire commit precedes this file's
 // 18-04 restyle). E3 states: 4-5 row-shaped skeletons
 // in real list positions on first load (never a spinner-only page, never a
-// flash of empty), destructive network Alert + "Try again" re-firing the
-// query, and the documented empty state. Transport: useChatRooms over
+// flash of empty), the page-scope query failure re-housed into ErrorState +
+// "Try again" re-firing the query, and the documented empty state re-housed
+// into EmptyState. Transport: useChatRooms over
 // apiFetch (identity-scoped key, authenticated gating).
 
-// Copywriting Contract rows (binding).
+// Copywriting Contract rows (binding). NETWORK_ERROR_COPY is split into
+// cause + next step (the FeedPage P10 precedent): the page-level query
+// failure re-houses into ErrorState with the heading/body rendered
+// separately. The combined string stays as the WR-03 sentinel — the chatsApi
+// queryFn falls back to it when no server message parses, so comparing the
+// thrown error message against it routes unparseable bodies to the fixed
+// cause.
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
+const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
+const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_HEADING = "No chats yet";
 const EMPTY_BODY =
   "Start a chat from any listing to negotiate with the seller.";
@@ -58,28 +70,41 @@ function previewText(lastEvent: LastEvent): string {
   return lastEvent.body ?? NO_MESSAGES_PREVIEW;
 }
 
-// The listing status Badge — the Phase 4 S3.1 mapping verbatim (AVAILABLE
-// secondary, RESERVED outline, SOLD the stamp fill, ARCHIVED muted outline),
-// as on the detail facts block (ListingDetailPage's StatusBadge).
+// The listing status stamp — the ONE stamp ink set, paper-ground (the 18-04
+// re-voice; the Phase 4 S3.1 mapping retires — one status language tree-wide):
+// variant "stamp" + bare ink classes, NO bg-background (the row sits on the
+// page, not over a photo — the §Color on-paper column). Labels still from the
+// shared STATUS_LABELS via the barrel; the function stays local to the file.
 function StatusBadge({ status }: { status: ListingStatus }) {
   if (status === "SOLD") {
     return (
-      <Badge className="border-transparent bg-foreground text-background">
+      <Badge
+        variant="stamp"
+        className="border-transparent bg-foreground text-background"
+      >
         {STATUS_LABELS[status]}
       </Badge>
     );
   }
   if (status === "RESERVED") {
-    return <Badge variant="outline">{STATUS_LABELS[status]}</Badge>;
-  }
-  if (status === "ARCHIVED") {
     return (
-      <Badge variant="outline" className="text-muted-foreground">
+      <Badge variant="stamp" className="text-warning">
         {STATUS_LABELS[status]}
       </Badge>
     );
   }
-  return <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>;
+  if (status === "ARCHIVED") {
+    return (
+      <Badge variant="stamp" className="text-muted-foreground">
+        {STATUS_LABELS[status]}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="stamp" className="text-success">
+      {STATUS_LABELS[status]}
+    </Badge>
+  );
 }
 
 // First-load skeleton (E3): 4-5 row-shaped placeholders in REAL list
@@ -136,8 +161,8 @@ function HubRow({ room }: { room: ChatRoomSummary }) {
       {/* The 18-01 wire consumption (UI-10/D-12): the trailing edge becomes the
           committed column — the unread chip (renders ONLY when the hub payload
           carries unreadCount > 0; a stale payload without the field or a 0 count
-          renders nothing — the zero-churn conditional) above the untouched
-          S3.1 StatusBadge (its stamp re-voice belongs to the 18-04 restyle).
+          renders nothing — the zero-churn conditional) above the stamp-voiced
+          StatusBadge (the 18-04 re-voice landed).
           Display-only: the chip reads the hub query's last fetch — no cache-key
           edit, no invalidation call, no socket listener (Phase 19 owns freshness). */}
       <div className="flex flex-none flex-col items-end gap-1">
@@ -157,11 +182,23 @@ export function ChatsHubPage() {
   const navigate = useNavigate();
   const rooms = useChatRooms();
   const items = rooms.data ?? [];
+  // WR-03 server-message convention (the P10 precedent): the parsed server
+  // message renders verbatim in the ErrorState heading when present; the
+  // fixed cause renders otherwise (the queryFn's fallback throws the combined
+  // constant, so the sentinel comparison routes unparseable bodies to the
+  // fixed cause).
+  const errorMessage =
+    rooms.error instanceof Error ? rooms.error.message : NETWORK_ERROR_COPY;
+  const queryErrorHeading =
+    rooms.error instanceof Error && errorMessage !== NETWORK_ERROR_COPY
+      ? errorMessage
+      : NETWORK_ERROR_CAUSE;
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6">
       <div className="flex flex-col gap-4">
-        <h1 className="font-heading text-xl font-semibold">Chats</h1>
+        {/* PageHeader masthead (18-04): title only — no meta/actions slots. */}
+        <PageHeader title="Chats" />
 
         {rooms.isPending ? (
           <div className="divide-y divide-border">
@@ -170,43 +207,42 @@ export function ChatsHubPage() {
             ))}
           </div>
         ) : rooms.isError ? (
-          // E3 error: destructive Alert + "Try again" re-firing the rooms
-          // query — no rows from stale data. The binding Copywriting Contract
-          // row renders verbatim (the fixed network/server copy — the
-          // ListingDetailPage DetailError precedent for QUERY failure states;
-          // verbatim server messages stay the MUTATION-alert convention).
-          <Alert variant="destructive">
-            <AlertDescription className="flex items-center justify-between gap-3">
-              <span>{NETWORK_ERROR_COPY}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                onClick={() => void rooms.refetch()}
-              >
-                Try again
-              </Button>
-            </AlertDescription>
-          </Alert>
+          // E3 error: page-scope query failure re-housed into ErrorState (the
+          // FeedPage P10 precedent) with the WR-03 server-message convention —
+          // the parsed server message rides the heading slot verbatim when
+          // present, the fixed cause otherwise; the ONE "Try again" re-fires
+          // the rooms query. No rows render from stale data.
+          <div className="mt-6">
+            <ErrorState
+              heading={queryErrorHeading}
+              body={NETWORK_ERROR_NEXT_STEP}
+              action={
+                <Button type="button" onClick={() => void rooms.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          </div>
         ) : items.length === 0 ? (
           // E3 empty: the documented copy + the "Browse listings" path into
           // the discovery loop (the hub is the inbox — chats start at a
-          // listing).
-          <div className="flex flex-col items-center gap-3 py-16 text-center">
-            <h2 className="font-heading text-xl font-semibold">
-              {EMPTY_HEADING}
-            </h2>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              {EMPTY_BODY}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => navigate("/")}
-            >
-              Browse listings
-            </Button>
+          // listing), re-housed into the EmptyState geometry — copy and the
+          // outline CTA variant byte-identical (the 18-03 saved-page
+          // precedent).
+          <div className="mt-6">
+            <EmptyState
+              heading={EMPTY_HEADING}
+              body={EMPTY_BODY}
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => navigate("/")}
+                >
+                  Browse listings
+                </Button>
+              }
+            />
           </div>
         ) : (
           <div className="divide-y divide-border">

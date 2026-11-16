@@ -9,9 +9,10 @@ import { ChatsHubPage } from "./ChatsHubPage";
 // S7/D-10 hub contract, checkable (05-04 Task 3): the D-10 row anatomy from a
 // chatRoomsResponseSchema fixture (thumbnail via the card delivery preset,
 // counterpart name + right-aligned timeAgo, the one-line last-event preview
-// across all four kinds, the S3.1 status badge), the E3 state matrix
-// (skeleton-then-rows, destructive Alert + Try again re-fire, the documented
-// empty state), the "Student" fallback, and one Link per room into
+// across all four kinds, the listing status stamp — the 18-04 re-voice to the
+// ONE stamp ink set, paper-ground), the E3 state matrix (skeleton-then-rows,
+// the ErrorState re-house with Try again re-fire, the EmptyState re-house with
+// the documented copy), the "Student" fallback, and one Link per room into
 // /chats/:roomId. Transport: apiFetch rides the stubbed global fetch.
 
 function jsonRes(payload: unknown, status = 200) {
@@ -93,7 +94,7 @@ describe("ChatsHubPage — D-10 row anatomy", () => {
     expect(screen.getByText("1h ago")).toBeTruthy();
     // Line 2: the last TEXT event body.
     expect(screen.getByText("Is this still available?")).toBeTruthy();
-    // Right: the S3.1 status badge.
+    // Right: the listing status stamp (the 18-04 re-voice).
     expect(screen.getByText("Available")).toBeTruthy();
     // The row is ONE link into the room.
     const link = container.querySelector('a[href="/chats/room-1"]');
@@ -190,14 +191,26 @@ describe("ChatsHubPage — D-10 row anatomy", () => {
   });
 });
 
-describe("ChatsHubPage — S3.1 status badge mapping", () => {
+describe("ChatsHubPage — the status stamp ink set (18-04 re-voice)", () => {
   it.each([
-    ["AVAILABLE", "Available", ["bg-secondary"]],
-    ["RESERVED", "Reserved", ["border-border"]],
-    ["SOLD", "Sold", ["bg-foreground", "text-background"]],
-    ["ARCHIVED", "Archived", ["border-border", "text-muted-foreground"]],
+    [
+      "AVAILABLE",
+      "Available",
+      ["rounded-xs", "border-current", "text-success"],
+    ],
+    ["RESERVED", "Reserved", ["rounded-xs", "border-current", "text-warning"]],
+    [
+      "SOLD",
+      "Sold",
+      ["rounded-xs", "bg-foreground", "text-background", "border-transparent"],
+    ],
+    [
+      "ARCHIVED",
+      "Archived",
+      ["rounded-xs", "border-current", "text-muted-foreground"],
+    ],
   ])(
-    "renders the %s badge from the shared label map",
+    "renders the %s stamp from the shared label map (paper-ground — no bg-background on the page)",
     async (status, label, styleClasses) => {
       mountHub({
         rooms: [hubRoom({ listing: { status } })],
@@ -207,6 +220,10 @@ describe("ChatsHubPage — S3.1 status badge mapping", () => {
       for (const styleClass of styleClasses) {
         expect(badge.className).toContain(styleClass);
       }
+      // The retired S3.1 mappings never return (no secondary/outline badge).
+      expect(badge.className).not.toContain("bg-secondary");
+      expect(badge.className).not.toContain("border-border");
+      expect(badge.className).not.toContain("bg-background");
     },
   );
 });
@@ -275,7 +292,7 @@ describe("ChatsHubPage — E3 state matrix", () => {
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
   });
 
-  it("mounts the destructive network Alert + Try again on failure; the retry re-fires the query", async () => {
+  it("re-houses the query failure into ErrorState with the server message as the heading and Try again re-firing the query (18-04)", async () => {
     let calls = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === "/api/chats") {
@@ -293,11 +310,17 @@ describe("ChatsHubPage — E3 state matrix", () => {
       </Routes>,
       { route: "/chats", session: "authenticated" },
     );
+    expect(await screen.findByText("boom")).toBeTruthy();
+    // Re-pinned onto the ErrorState seam (18-04 re-house) with the WR-03
+    // server-message convention: the parsed server message rides the heading
+    // slot verbatim, not the fixed cause; the body is the next-step sentence.
+    const errorState = document.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState!.querySelector("h2")?.textContent).toBe("boom");
     expect(
-      await screen.findByText(
-        "Can't reach the marketplace. Check your connection and try again.",
-      ),
+      screen.getByText("Check your connection and try again."),
     ).toBeTruthy();
+    expect(screen.queryByText("Can't reach the marketplace")).toBeNull();
     expect(screen.queryByText("Riya Seller")).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -308,10 +331,12 @@ describe("ChatsHubPage — E3 state matrix", () => {
     ).toBeGreaterThanOrEqual(2);
   });
 
-  it("renders the documented empty state and its Browse listings path into the feed", async () => {
+  it("renders the documented empty state in the EmptyState geometry and its Browse listings path into the feed (18-04 re-house)", async () => {
     const user = userEvent.setup();
     mountHub({ rooms: [] });
     expect(await screen.findByText("No chats yet")).toBeTruthy();
+    // Re-pinned onto the EmptyState seam (18-04 re-house) — copy byte-identical.
+    expect(document.querySelector('[data-slot="empty-state"]')).not.toBeNull();
     expect(
       screen.getByText(
         "Start a chat from any listing to negotiate with the seller.",
