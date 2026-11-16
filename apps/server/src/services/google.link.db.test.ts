@@ -397,8 +397,12 @@ describe("google.link.db — fail-closed persistence (AUTH-07/08/11)", () => {
       const res = await runCallback(pair, nonce);
       expect(res.status).toBe(302);
       // Created row: displayName from Google, hostel/batch null → needs-profile →
-      // the route lands /auth/profile (D-02's existing state machine).
-      expect(res.headers.location).toBe("/auth/profile");
+      // the route lands /auth/profile (D-02's existing state machine). Re-pinned
+      // (17-02 AUTH-13): the minted state carries from="/" (the embed default —
+      // no deep link), so the emit leg now carries it encoded on the Location.
+      // Same landing screen, same post-completion target ("/") — byte-moved by
+      // the validated carrier, never a weakened assertion (re-pin never neuter).
+      expect(res.headers.location).toBe("/auth/profile?from=%2F");
       const row = await prisma.user.findUniqueOrThrow({ where: { email } });
       fixtureUserIds.push(row.id);
       expect(row.googleId).toBe(sub);

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { NextFunction, Response } from "express";
 import {
+  isSafeReturnPath,
   requestOtpResponseSchema,
   requestOtpSchema,
   sessionResponseSchema,
@@ -208,7 +209,23 @@ authRouter.get("/google/callback", async (req, res, next) => {
         req.cookies?.[googleAuthService.OAUTH_STATE_COOKIE],
       );
     await tokenService.issueSession(res, user); // ← the seam verify-otp calls
-    res.redirect(profileComplete ? (returnTo ?? "/") : "/auth/profile");
+    // AUTH-13 (17-02, Pitfall 5): the incomplete-profile landing is the ONLY
+    // carrier across the full-page-load boundary — emit the state-carried
+    // return path as a VALIDATED, encoded ?from= on /auth/profile. The route
+    // re-validates at emit (the service's re-consume already nulled unsafe
+    // values — the deliberate double-guard per T-16-07, T-17-06), so a
+    // crafted bypass vector yields the bare landing, never an encoded
+    // off-origin Location. No returnTo → the bare /auth/profile,
+    // byte-identical with the pre-17-02 emit; the profileComplete branch is
+    // untouched ((returnTo ?? "/")). CompleteProfileScreen re-validates at
+    // consume (client half of the same discipline).
+    res.redirect(
+      profileComplete
+        ? (returnTo ?? "/")
+        : isSafeReturnPath(returnTo)
+          ? `/auth/profile?from=${encodeURIComponent(returnTo)}`
+          : "/auth/profile",
+    );
   } catch (err) {
     landOauthOrForward(res, next, err);
   }
