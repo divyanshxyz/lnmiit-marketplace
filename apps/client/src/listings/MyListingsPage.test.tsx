@@ -183,6 +183,8 @@ describe("MyListingsPage — empty and error states", () => {
     expect(
       await screen.findByText("You haven't posted anything yet"),
     ).toBeTruthy();
+    // Re-pinned onto the EmptyState seam (18-03 re-house) — copy byte-identical.
+    expect(document.querySelector('[data-slot="empty-state"]')).not.toBeNull();
     expect(
       screen.getByText(
         "Something in your room you no longer use? Post it in under a minute.",
@@ -191,7 +193,7 @@ describe("MyListingsPage — empty and error states", () => {
     expect(screen.getByRole("button", { name: "Post a listing" })).toBeTruthy();
   });
 
-  it("renders the destructive network alert with Try again on fetch failure", async () => {
+  it("re-houses the query failure into ErrorState with the server message as the heading and one Try again (18-03)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -208,7 +210,41 @@ describe("MyListingsPage — empty and error states", () => {
       { route: "/my-listings", session: "authenticated" },
     );
     expect(await screen.findByText("Listing not found.")).toBeTruthy();
+    // Re-pinned onto the ErrorState seam (18-03 re-house) with the WR-03
+    // server-message convention: the parsed server message rides the heading
+    // slot verbatim, not the fixed cause.
+    const errorState = document.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState!.querySelector("h2")?.textContent).toBe(
+      "Listing not found.",
+    );
+    expect(screen.queryByText("Can't reach the marketplace")).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+// UI-08 (18-03): this page passes stampAllStatuses, so every card carries its
+// lifecycle stamp — Available joins the render on the D-05 success ink, and
+// Reserved stamps in the warning ink (Sold/Archived/Taken-down presence is
+// already pinned by the transition + tombstone suites below).
+describe("MyListingsPage — lifecycle stamps (UI-08)", () => {
+  it("stamps an AVAILABLE row with the success-ink 'Available' stamp", async () => {
+    mountMine([{ ...CARD_A, status: "AVAILABLE" }]);
+    const stamp = await screen.findByText("Available");
+    for (const cls of ["text-success", "bg-background", "rounded-xs"]) {
+      expect(stamp.className).toContain(cls);
+    }
+    // The owner row still renders its transition affordance beside the stamp.
+    expect(screen.getByRole("button", { name: "Mark as sold" })).toBeTruthy();
+  });
+
+  it("stamps a RESERVED row with the warning-ink 'Reserved' stamp", async () => {
+    mountMine([{ ...CARD_A, status: "RESERVED" }]);
+    const stamp = await screen.findByText("Reserved");
+    for (const cls of ["text-warning", "bg-background", "rounded-xs"]) {
+      expect(stamp.className).toContain(cls);
+    }
+    expect(screen.getByRole("button", { name: "Mark as sold" })).toBeTruthy();
   });
 });
 

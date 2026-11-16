@@ -14,6 +14,9 @@ import { useNavigate } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/skeleton";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
@@ -32,7 +35,9 @@ import { ListingCard } from "./ListingCard";
 // destructive xs "Delete" (Trash2 -> the shared S3 ConfirmDeleteDialog).
 // COMPOSE route: ListingCard is a whole-card Link, so the owner row sits
 // OUTSIDE the link, beneath the card; cards stamp themselves from the 04-01
-// mine payload's optional status (D-06). The transition mutation PATCHes
+// mine payload's optional status (D-06) — this page passes the
+// stampAllStatuses opt-in (UI-08) so EVERY payload status stamps, including
+// Available on the success ink. The transition mutation PATCHes
 // /api/listings/:slug/status { target } and re-renders from server truth —
 // NEVER an optimistic status flip (stamps are trust-bearing, T-04-07); a 409
 // ADDITIONALLY invalidates ["my-listings"] so the race loser's row snaps to
@@ -43,9 +48,15 @@ import { ListingCard } from "./ListingCard";
 // ["my-listings"] is the query key the create/edit/delete/transition
 // mutations invalidate, so every change refetches this hub.
 
-// Copywriting Contract rows (binding).
+// Copywriting Contract rows (binding). NETWORK_ERROR_COPY is split into
+// cause + next step (the FeedPage P10 precedent): the page-level query
+// failure re-houses into ErrorState with the heading/body rendered
+// separately; the ONE mutation-failure Alert slot keeps the combined
+// constant (Alert = row/panel scope, ErrorState = page scope).
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
+const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
+const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_HEADING = "You haven't posted anything yet";
 const EMPTY_BODY =
   "Something in your room you no longer use? Post it in under a minute.";
@@ -98,14 +109,19 @@ function rowTransition(status: ListingStatus | undefined): {
   }
 }
 
-// First-load skeleton — 8 Card-shaped placeholders in the real grid positions.
+// First-load skeleton (the P10 SkeletonCard shape, 18-03 re-voice) — 8
+// default-size Card placeholders mirroring the real card anatomy in the real
+// grid positions: the cover square, then the price/title/meta bars in the
+// card's body order (the stale size="sm" 2-bar shape retires; the grid
+// structure is unchanged).
 function SkeletonCard() {
   return (
-    <Card size="sm" className="h-full pt-0" aria-hidden="true">
+    <Card className="h-full pt-0" aria-hidden="true">
       <Skeleton className="aspect-square w-full rounded-t-xl" />
       <CardContent className="flex flex-col gap-2">
+        <Skeleton className="h-5 w-1/3" />
         <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-3 w-1/2" />
       </CardContent>
     </Card>
   );
@@ -203,6 +219,15 @@ export function MyListingsPage() {
   const items = mine.data?.items ?? [];
   const errorMessage =
     mine.error instanceof Error ? mine.error.message : NETWORK_ERROR_COPY;
+  // WR-03 server-message convention (P10 precedent): the parsed server
+  // message renders verbatim in the ErrorState heading when present; the
+  // fixed cause renders otherwise (the fallback path — an unparseable body —
+  // carries the combined constant, so the sentinel comparison routes it to
+  // the fixed cause).
+  const queryErrorHeading =
+    mine.error instanceof Error && errorMessage !== NETWORK_ERROR_COPY
+      ? errorMessage
+      : NETWORK_ERROR_CAUSE;
   // ONE page-level destructive slot (E6): whichever mutation failed last —
   // a transition conflict/429 or the delete failure — renders here, above
   // the grid.
@@ -219,7 +244,8 @@ export function MyListingsPage() {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6">
       <div className="flex flex-col gap-4">
-        <h1 className="font-heading text-xl font-semibold">My listings</h1>
+        {/* PageHeader masthead (18-03): title only — no meta/actions slots. */}
+        <PageHeader title="My listings" />
 
         {/* Transition/delete failure alert (E6/E10): ONE slot above the grid;
             the server message renders verbatim via parseApiError. The card was
@@ -237,31 +263,37 @@ export function MyListingsPage() {
             ))}
           </div>
         ) : mine.isError ? (
-          <Alert variant="destructive">
-            <AlertDescription className="flex items-center justify-between gap-3">
-              <span>{errorMessage}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                onClick={() => void mine.refetch()}
-              >
-                Try again
-              </Button>
-            </AlertDescription>
-          </Alert>
+          // Page-scope query failure (the FeedPage P10 precedent + the WR-03
+          // server-message convention): ErrorState with the parsed server
+          // message verbatim in the heading slot when present, the fixed
+          // cause otherwise; the ONE "Try again" re-fires the query. The
+          // mutation-failure Alert above stays the row/panel surface
+          // (ErrorState.tsx scope rule — ErrorState replaces the page only).
+          <div className="mt-6">
+            <ErrorState
+              heading={queryErrorHeading}
+              body={NETWORK_ERROR_NEXT_STEP}
+              action={
+                <Button type="button" onClick={() => void mine.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          </div>
         ) : items.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 py-16 text-center">
-            <h2 className="font-heading text-xl font-semibold">
-              {EMPTY_HEADING}
-            </h2>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              {EMPTY_BODY}
-            </p>
-            <Button type="button" onClick={() => navigate("/listings/new")}>
-              Post a listing
-            </Button>
+          // Empty (locked copy, §Copywriting Contract) re-housed into the
+          // EmptyState geometry — copy byte-identical; the CTA stays the
+          // default-variant "Post a listing".
+          <div className="mt-6">
+            <EmptyState
+              heading={EMPTY_HEADING}
+              body={EMPTY_BODY}
+              action={
+                <Button type="button" onClick={() => navigate("/listings/new")}>
+                  Post a listing
+                </Button>
+              }
+            />
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -280,7 +312,7 @@ export function MyListingsPage() {
                 transitionMutation.variables?.slug === item.slug;
               return (
                 <div key={item.slug} className="flex flex-col gap-2">
-                  <ListingCard listing={item} />
+                  <ListingCard listing={item} stampAllStatuses />
                   {/* Owner row — OUTSIDE the card's whole-card Link (compose
                       route); xs buttons per the S5 contract. The row wraps to
                       a second line rather than clipping (E6). Suppressed
