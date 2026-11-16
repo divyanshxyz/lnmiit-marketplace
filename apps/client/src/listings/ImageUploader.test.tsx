@@ -1,4 +1,10 @@
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -138,7 +144,7 @@ describe("ImageUploader — failure isolation + retry (E8)", () => {
     // Thumb 1 completed independently while thumb 2 failed.
     expect(await screen.findByAltText("Photo 1")).toBeTruthy();
     expect(
-      await screen.findByText("Upload failed. Tap the photo to retry."),
+      await screen.findByText("Upload failed — tap to retry."),
     ).toBeTruthy();
     const retry = screen.getByRole("button", { name: "Retry photo 2" });
     expect(retry.className).toContain("ring-destructive");
@@ -154,9 +160,57 @@ describe("ImageUploader — failure isolation + retry (E8)", () => {
     expect(screen.getByAltText("Photo 2").getAttribute("src")).toBe(
       `${STRIP_BASE}/listings/bbb`,
     );
+    expect(screen.queryByText("Upload failed — tap to retry.")).toBeNull();
+  });
+});
+
+describe("ImageUploader — dropzone drag-over flip (D-03)", () => {
+  function findDropzone() {
+    // The flex-col spans concatenate without whitespace ("Add photosUp to 8").
+    return screen.getByRole("button", { name: "Add photosUp to 8" });
+  }
+
+  it("flips the dropzone border to primary while a drag hovers and reverts on leave", () => {
+    renderListings(<Harness />);
+    const dropzone = findDropzone();
+    // At rest the dashed cell keeps the muted border token.
+    expect(dropzone.className).toContain("border-border");
+    expect(dropzone.className).not.toContain("border-primary");
+    fireEvent.dragOver(dropzone);
+    expect(dropzone.className).toContain("border-primary");
+    expect(dropzone.className).not.toContain("border-border");
+    fireEvent.dragLeave(dropzone);
+    expect(dropzone.className).toContain("border-border");
+    expect(dropzone.className).not.toContain("border-primary");
+  });
+
+  it("hands dropped files to the same validated pick pipeline — cap pre-check applies (T-18-05)", async () => {
+    const user = userEvent.setup();
+    renderListings(<Harness />);
+    const dropzone = findDropzone();
+    // Happy path: one dropped file enters the existing pipeline unchanged.
+    fireEvent.dragOver(dropzone);
+    fireEvent.drop(dropzone, {
+      dataTransfer: { files: [file("dropped.jpg")] },
+    });
+    // The flip reverts on drop.
+    expect(dropzone.className).toContain("border-border");
+    expect(dropzone.className).not.toContain("border-primary");
+    expect(await screen.findByAltText("Photo 1")).toBeTruthy();
+    expect(screen.getByText("1 of 8")).toBeTruthy();
+    // Cap: dropping onto a full strip rides the SAME 8-photo pre-check — the
+    // reject notice fires and no 9th upload is ever requested.
+    const seven = Array.from({ length: 7 }, (_, i) => file(`g${i}.jpg`));
+    await user.upload(fileInput(), seven);
+    await waitFor(() => expect(uploadToCloudinary).toHaveBeenCalledTimes(8));
+    fireEvent.drop(dropzone, {
+      dataTransfer: { files: [file("extra.jpg")] },
+    });
     expect(
-      screen.queryByText("Upload failed. Tap the photo to retry."),
-    ).toBeNull();
+      screen.getByText("Up to 8 photos, 5 MB each — try a smaller file."),
+    ).toBeTruthy();
+    expect(uploadToCloudinary).toHaveBeenCalledTimes(8);
+    expect(screen.queryByAltText("Photo 9")).toBeNull();
   });
 });
 

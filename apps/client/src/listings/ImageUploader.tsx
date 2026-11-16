@@ -1,4 +1,4 @@
-import { Loader2, ImagePlus, X } from "lucide-react";
+import { Check, CircleX, ImagePlus, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
@@ -19,6 +19,13 @@ import {
 // deferral — remove + re-pick reshuffles). Client pre-checks (type whitelist,
 // 5MB, 8-image cap) fire BEFORE any signature request (T-03-16) — rejected
 // files never reach Cloudinary; the authoritative caps stay server-side.
+//
+// Phase 18 restyle (UI-SPEC §Surface Contracts 2): D-01 — per-thumb status is
+// ONE inline chip overlay at bottom-1 left-1 (uploading % → done ✓ → failed
+// ✗; the retired spinner + 4px bar's progressbar a11y contract re-pins onto
+// the chip; the upload pipeline itself is frozen); D-03 — the dropzone flips
+// border-primary while a drag hovers and dropped files ride the same pick
+// pipeline as click-to-pick; D-04 — the failure line re-voiced.
 
 export type UploadImageStatus = "uploading" | "done" | "failed";
 
@@ -39,7 +46,7 @@ export type UploadImageItem = {
 const ACCEPTED_TYPES = new Set<string>(FILE_CONSTANTS.allowedTypes);
 const ACCEPT_ATTR = "image/jpeg,image/png,image/webp";
 const REJECT_COPY = "Up to 8 photos, 5 MB each — try a smaller file.";
-const FAILURE_COPY = "Upload failed. Tap the photo to retry.";
+const FAILURE_COPY = "Upload failed — tap to retry.";
 
 let ID_SEQ = 0;
 const nextImageId = () => `img-${Date.now().toString(36)}-${ID_SEQ++}`;
@@ -63,6 +70,9 @@ export function ImageUploader({
   // after every render so external replaces (draft restore, 03-08) are seen.
   const imagesRef = useRef<UploadImageItem[]>(images);
   const [rejectNotice, setRejectNotice] = useState(false);
+  // D-03 drag-over flip: true only while a drag hovers the dropzone — the
+  // cell's at-rest classes are byte-unchanged.
+  const [dragging, setDragging] = useState(false);
 
   useLayoutEffect(() => {
     imagesRef.current = images;
@@ -109,6 +119,14 @@ export function ImageUploader({
   function handlePick(event: ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? []);
     event.target.value = ""; // re-picking the same file must re-fire change
+    acceptFiles(picked);
+  }
+
+  /** The pick pipeline's single entry — click-to-pick (handlePick) and the
+   * D-03 dropzone drop both land here, so dragged files ride the EXACT same
+   * client pre-checks. Input affordance only: no new upload logic, no
+   * pipeline change. */
+  function acceptFiles(picked: File[]) {
     if (picked.length === 0) return;
     const rejected: File[] = [];
     const accepted: File[] = [];
@@ -148,7 +166,22 @@ export function ImageUploader({
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={disabled}
-          className="flex h-20 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-border p-0 text-xs text-muted-foreground outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!disabled) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            if (!disabled) {
+              acceptFiles(Array.from(event.dataTransfer?.files ?? []));
+            }
+          }}
+          className={cn(
+            "flex h-20 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed p-0 text-xs text-muted-foreground outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
+            dragging ? "border-primary" : "border-border",
+          )}
         >
           <ImagePlus aria-hidden="true" />
           <span className="font-medium">Add photos</span>
@@ -212,22 +245,30 @@ export function ImageUploader({
                   )}
                 </div>
               )}
+              {/* D-01 per-thumb status chip (UI-SPEC §Surface Contracts 2) —
+                  the retired bar's progressbar a11y contract re-pins onto the
+                  uploading chip; done ✓ / failed ✗ share the chip geometry. */}
               {isUploading && (
-                <>
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <Loader2 aria-hidden="true" className="animate-spin" />
-                  </div>
-                  {/* 4px-tall emerald fill (UI-SPEC S4) */}
-                  <div
-                    role="progressbar"
-                    aria-label={`Photo ${position} upload progress`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.round(item.progress * 100)}
-                    className="absolute bottom-0 left-0 h-1 bg-primary transition-[width]"
-                    style={{ width: `${Math.round(item.progress * 100)}%` }}
-                  />
-                </>
+                <span
+                  role="progressbar"
+                  aria-label={`Photo ${position} upload progress`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(item.progress * 100)}
+                  className="absolute bottom-1 left-1 inline-flex items-center rounded-xs bg-background px-1 font-mono text-xs tabular-nums"
+                >
+                  {Math.round(item.progress * 100)}%
+                </span>
+              )}
+              {item.status === "done" && (
+                <span className="absolute bottom-1 left-1 inline-flex items-center rounded-xs bg-background px-1 text-success">
+                  <Check aria-hidden="true" className="size-3.5" />
+                </span>
+              )}
+              {isFailed && (
+                <span className="absolute bottom-1 left-1 inline-flex items-center rounded-xs bg-background px-1 text-destructive">
+                  <CircleX aria-hidden="true" className="size-3.5" />
+                </span>
               )}
               {index === 0 && (
                 <Badge variant="secondary" className="absolute top-1 left-1">
