@@ -24,11 +24,19 @@ import { timeAgo } from "../lib/timeAgo";
 // the earlier bg-background/80 recipe failed WCAG 1.4.3 in dark theme over
 // bright cover photos (20% bleed converges the chip to mid-grey where the
 // light inks compute 2.40:1 / 1.60:1; light RESERVED was 4.45:1 on black).
-// Accent and destructive never enter a stamp.
+// AVAILABLE joins the map on the success ink over the same opaque backdrop
+// (the D-05 live ink — realized on my-listings/saved cards through the
+// stampAllStatuses opt-in below; feed/detail/strip keep the D-05 rule that
+// AVAILABLE never stamps by default). Accent and destructive never enter a
+// stamp.
 const STAMP_STYLES: Record<
-  Exclude<ListingStatus, "AVAILABLE">,
+  ListingStatus,
   { variant: "stamp"; className: string }
 > = {
+  AVAILABLE: {
+    variant: "stamp",
+    className: "text-success bg-background",
+  },
   SOLD: {
     variant: "stamp",
     className: "border-transparent bg-foreground text-background",
@@ -61,8 +69,11 @@ const STAMP_STYLES: Record<
 // snippet, NO category chip — D-02 locks these out.
 //
 // D-06 stamp treatment (04-04, D-06): the stamp overlays the cover top-left
-// ONLY when the payload carries a status ≠ AVAILABLE — feed payloads
+// when the payload carries a status ≠ AVAILABLE — feed payloads
 // (AVAILABLE-only, D-05) and absent-status payloads render no stamp at all.
+// The stampAllStatuses opt-in (UI-08/09 — my-listings and saved pass it)
+// widens the render to EVERY payload status including AVAILABLE (the D-05
+// live ink); without the prop the gate is byte-identical to the feed rule.
 // Labels come from @lnm/shared — never client-invented maps. The stamp is a
 // non-interactive span nested INSIDE the whole-card Link.
 //
@@ -107,6 +118,7 @@ export function ListingCard({
   saved = false,
   heartDisabled = false,
   onToggleSave,
+  stampAllStatuses = false,
 }: {
   listing: ListingCardData;
   /** Pre-checked heart state from the favorites snapshot (04-05). */
@@ -117,9 +129,16 @@ export function ListingCard({
   /** D-07: when provided, the heart overlay renders as a sibling of the card
    * Link; absent keeps the structurally identical bare-Link card. */
   onToggleSave?: () => void;
+  /** UI-08/09 opt-in: my-listings and saved pass it so every payload status
+   * stamps — AVAILABLE joins the render on the D-05 success ink. Default
+   * false keeps the feed/detail/strip gate byte-identical to the D-05 rule
+   * (AVAILABLE never stamps). */
+  stampAllStatuses?: boolean;
 }) {
   const stampStatus =
-    listing.status && listing.status !== "AVAILABLE" ? listing.status : null;
+    listing.status && (listing.status !== "AVAILABLE" || stampAllStatuses)
+      ? listing.status
+      : null;
   // D-09 tombstone stamp (06-05): the /mine widening's moderatorRemoved marker
   // owns the single "Taken down" stamp — the SOLD neutral fill on the stamp
   // variant (stamps stay neutral, red stays actions-only, the 05 offer-chip

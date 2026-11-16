@@ -229,6 +229,66 @@ describe("ListingCard — D-06 status stamp (10-UI-SPEC ink set)", () => {
   );
 });
 
+// stampAllStatuses opt-in (UI-08/09, 18-UI-SPEC §1): my-listings and saved
+// pass the prop so EVERY payload status stamps — AVAILABLE joins the map on
+// the D-05 live ink (text-success over the opaque bg-background backdrop,
+// rounded-xs stamp signature, top-2 left-2 — the §Color corner reconciliation
+// keeps the heart at top-2 right-2). Without the prop the gate is
+// byte-identical to the D-05 feed rule — AVAILABLE never stamps (the
+// default-false pins above stand unmodified) — and the moderatorRemoved
+// tombstone still suppresses the lifecycle stamp under the opt-in (one
+// stamp, not two).
+describe("ListingCard — stampAllStatuses opt-in (UI-08/09)", () => {
+  it("stamps an AVAILABLE payload with the success-ink stamp at top-2 left-2 when the prop is passed — a span, never a button", () => {
+    renderListings(
+      <ListingCard
+        listing={{ ...BASE, status: "AVAILABLE" }}
+        stampAllStatuses
+      />,
+    );
+    const stamps = screen.getAllByText("Available");
+    expect(stamps).toHaveLength(1);
+    const stamp = stamps[0]!;
+    for (const cls of [
+      "text-success",
+      "bg-background",
+      "rounded-xs",
+      "absolute",
+      "top-2",
+      "left-2",
+    ]) {
+      expect(stamp.className).toContain(cls);
+    }
+    // Inside the relative cover wrapper (which wraps the cover img).
+    expect(stamp.parentElement?.className).toContain("relative");
+    expect(
+      stamp.parentElement?.querySelector("img:first-child"),
+    ).not.toBeNull();
+    // Non-interactive: a span, never a button.
+    expect(stamp.tagName).toBe("SPAN");
+    expect(screen.queryByRole("button", { name: "Available" })).toBeNull();
+  });
+
+  it("renders no stamp for an AVAILABLE payload without the prop — the default gate stays byte-identical to the D-05 feed rule", () => {
+    renderListings(<ListingCard listing={{ ...BASE, status: "AVAILABLE" }} />);
+    expect(screen.queryByText("Available")).toBeNull();
+    expect(
+      document.querySelector('[data-slot="card"] > img:first-child'),
+    ).not.toBeNull();
+  });
+
+  it("the moderatorRemoved tombstone still suppresses the lifecycle stamp under the opt-in — one stamp, not two", () => {
+    renderListings(
+      <ListingCard
+        listing={{ ...BASE, status: "AVAILABLE", moderatorRemoved: true }}
+        stampAllStatuses
+      />,
+    );
+    expect(screen.getByText("Taken down")).toBeTruthy();
+    expect(screen.queryByText("Available")).toBeNull();
+  });
+});
+
 // D-07 heart overlay (04-05): a 32px icon button rendered ONLY when
 // onToggleSave is provided, as a SIBLING of the whole-card Link (a button
 // nested in an anchor is invalid HTML) inside a relative wrapper, top-2
