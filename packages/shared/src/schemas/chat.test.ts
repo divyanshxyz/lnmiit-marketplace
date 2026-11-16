@@ -3,6 +3,7 @@ import {
   OFFER_STATE_LABELS,
   SYSTEM_NOTE_RESERVED,
   chatCursorSchema,
+  chatRoomSummarySchema,
   messageBodySchema,
   messageSchema,
   offerAmountSchema,
@@ -182,5 +183,49 @@ describe("shared value-set ownership", () => {
 
   it("SYSTEM_NOTE_RESERVED is the exact D-03 literal", () => {
     expect(SYSTEM_NOTE_RESERVED).toBe("This item is now reserved");
+  });
+});
+
+describe("chatRoomSummarySchema unreadCount (UI-10, 18-01 wire extension)", () => {
+  // The same minimal hub-row fixture shape the D-10 contract carries — the
+  // stale-payload zero-churn proof rides it (the verbatim P10 imageCount
+  // precedent shape from listing.test.ts's imageCount block).
+  const summaryFixture = {
+    id: "room1",
+    listing: {
+      slug: "mountain-cycle-abc12345",
+      title: "Mountain cycle",
+      price: 150_000,
+      status: "AVAILABLE",
+      coverPublicId: null,
+    },
+    counterpart: { id: "u2", displayName: "Riya Seller" },
+    lastActivityAt: "2026-11-02T00:00:00.000Z",
+    lastEvent: { kind: "NONE", body: null, offer: null, createdAt: null },
+  };
+
+  it("parses a stale payload with the field absent (additive, zero churn)", () => {
+    const room = chatRoomSummarySchema.parse(summaryFixture);
+    expect(room.unreadCount).toBeUndefined();
+  });
+
+  it("accepts unreadCount 0 and 3 (the server-projected display-only values)", () => {
+    expect(
+      chatRoomSummarySchema.parse({ ...summaryFixture, unreadCount: 0 })
+        .unreadCount,
+    ).toBe(0);
+    expect(
+      chatRoomSummarySchema.parse({ ...summaryFixture, unreadCount: 3 })
+        .unreadCount,
+    ).toBe(3);
+  });
+
+  it("rejects -1 and 2.5 (int + min(0) — a count is never negative or fractional)", () => {
+    expect(() =>
+      chatRoomSummarySchema.parse({ ...summaryFixture, unreadCount: -1 }),
+    ).toThrow();
+    expect(() =>
+      chatRoomSummarySchema.parse({ ...summaryFixture, unreadCount: 2.5 }),
+    ).toThrow();
   });
 });

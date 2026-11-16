@@ -425,3 +425,88 @@ describe("POST /api/chats/:roomId/offers (CHAT-03)", () => {
     }
   });
 });
+
+// The 18-01 wire tracer (UI-10/D-12): GET /api/chats projects a DISPLAY-ONLY,
+// viewer-role-keyed unreadCount per room — the count of room messages whose
+// senderId differs from the viewer and whose createdAt is strictly after the
+// VIEWER's own role-keyed lastSeen column (stampSeen's buyer/seller discipline).
+// The pins stamp both lastSeen columns directly (the read-back idiom the seen
+// describe above uses) and prove the T-18-02 discipline: a viewer's OWN latest
+// message never counts, and the counterpart's unseen state never leaks into the
+// other seat's row. The room's history at this point is exactly the suite's
+// earlier buyer-sent rows (TEXT + two OFFER messages — the seller posts none
+// until these pins), so every expected count below is deterministic.
+describe("GET /api/chats — the unreadCount projection (18-01 wire tracer)", () => {
+  /** Stamp one role-keyed lastSeen column directly (the D-13 test control). */
+  function stampLastSeen(
+    column: "buyerLastSeenAt" | "sellerLastSeenAt",
+    when: Date | null,
+  ) {
+    return prisma.chatRoom.update({
+      where: { id: roomId },
+      data: { [column]: when },
+    });
+  }
+
+  /** Fetch the hub as the given seat and return THIS room's row. */
+  async function hubRow(cookie: string) {
+    const res = await request(app).get("/api/chats").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    const hub = chatRoomsResponseSchema.parse(res.body);
+    const row = hub.rooms.find((room) => room.id === roomId);
+    expect(row).toBeTruthy();
+    return row!;
+  }
+
+  it("counts the counterpart's messages strictly after the viewer's role-keyed lastSeen", async () => {
+    const buyerCookie = await signIn(buyerEmail);
+    const sellerCookie = await signIn(sellerEmail);
+    // Back-date the buyer's seen stamp, then have the SELLER send two texts:
+    // both land strictly after the buyer's lastSeen → the buyer's row counts 2.
+    // (The buyer's own earlier suite messages never count — senderId filter.)
+    await stampLastSeen("buyerLastSeenAt", new Date(Date.now() - 60_000));
+    for (const body of ["unseen one", "unseen two"]) {
+      const sent = await request(app)
+        .post(`/api/chats/${roomId}/messages`)
+        .set("Cookie", sellerCookie)
+        .send({ body });
+      expect(sent.status).toBe(200);
+    }
+    const row = await hubRow(buyerCookie);
+    expect(row.unreadCount).toBe(2);
+  });
+
+  it("projects 0 when the room's latest message is the viewer's OWN (T-18-02 role-keyed discipline)", async () => {
+    const buyerCookie = await signIn(buyerEmail);
+    const sellerCookie = await signIn(sellerEmail);
+    // The buyer sends the room's latest message, and BOTH lastSeen stamps are
+    // set to the instant just before it: the buyer's own send is strictly after
+    // their lastSeen yet must count 0 (own sends never count), and the seller's
+    // stale-until-now state must not leak into the buyer's row.
+    const beforeOwn = new Date();
+    const sent = await request(app)
+      .post(`/api/chats/${roomId}/messages`)
+      .set("Cookie", buyerCookie)
+      .send({ body: "my own latest" });
+    expect(sent.status).toBe(200);
+    await stampLastSeen("buyerLastSeenAt", beforeOwn);
+    await stampLastSeen("sellerLastSeenAt", beforeOwn);
+    const buyerRow = await hubRow(buyerCookie);
+    expect(buyerRow.unreadCount).toBe(0);
+    // Positive control from the other seat: the same message counts for the
+    // SELLER (their only unseen buyer message is this one — every earlier
+    // buyer row precedes the stamp) — the projection is role-keyed, not global.
+    const sellerRow = await hubRow(sellerCookie);
+    expect(sellerRow.unreadCount).toBe(1);
+  });
+
+  it("treats a never-stamped lastSeen (NULL) as everything-unread", async () => {
+    const buyerCookie = await signIn(buyerEmail);
+    // NULL lastSeen = no visit yet: every counterpart-sent message in the room
+    // is unread (the projection coalesces NULL to -infinity) — the seller's two
+    // texts from the first pin. The buyer's own sends never count.
+    await stampLastSeen("buyerLastSeenAt", null);
+    const row = await hubRow(buyerCookie);
+    expect(row.unreadCount).toBe(2);
+  });
+});

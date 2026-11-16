@@ -333,6 +333,11 @@ export async function listHubRooms(userId: string): Promise<ChatRoomsResponse> {
               createdAt: event.createdAt.toISOString(),
             }
           : { kind: "NONE", body: null, offer: null, createdAt: null },
+        // The 18-01 wire extension (UI-10/D-12): the repo's viewer-role-keyed
+        // display-only projection passes through verbatim — the route's
+        // chatRoomsResponseSchema re-parse tolerates the optional field, and the
+        // hub chip renders only when it is > 0. No other mapping change.
+        unreadCount: row.unreadCount,
       };
     }),
   };

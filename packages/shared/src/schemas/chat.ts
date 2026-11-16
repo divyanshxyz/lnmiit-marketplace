@@ -188,6 +188,14 @@ export const chatRoomSummarySchema = z.object({
   counterpart: chatParticipantSchema,
   lastActivityAt: z.string(), // ISO timestamp — the hub's most-recent-activity ordering key
   lastEvent: lastEventSchema,
+  // The 18-01 wire extension (UI-10/D-12 — the verbatim P10 imageCount precedent
+  // at listing.ts): a DISPLAY-ONLY count of the viewer's unseen counterpart
+  // events, projected once per room row by GET /api/chats. Optional = stale
+  // payloads parse with zero churn (the client renders the hub chip only when
+  // the field is present and > 0); min(0) — a count is never negative or
+  // fractional. No socket event, no invalidation wiring carries it (Phase 19
+  // owns freshness).
+  unreadCount: z.number().int().min(0).optional(),
 });
 
 /** GET /api/chats wire response — full fetch (campus scale), no cursor. */

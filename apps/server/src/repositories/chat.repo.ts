@@ -150,6 +150,44 @@ export async function listHubRooms(userId: string) {
       `;
   const eventByRoom = new Map(lastEvents.map((event) => [event.roomId, event]));
 
+  // The 18-01 wire extension (UI-10/D-12): the viewer-role-keyed DISPLAY-ONLY
+  // unread count — room messages whose senderId differs from the viewer (IS
+  // DISTINCT FROM, so sender-less SYSTEM notes count as unseen events) and whose
+  // createdAt is strictly after the VIEWER's own role-keyed lastSeen column. The
+  // column choice mirrors stampSeen's discipline exactly (buyerId = viewer →
+  // buyerLastSeenAt, else sellerLastSeenAt — the row set is already filtered to
+  // the caller's rooms, so the CASE can never surface another member's unseen
+  // state, T-18-02). ONE grouped raw query over the roomIds (the lastEvents
+  // pattern above; single roundtrip) with the count projected EXACTLY ONCE per
+  // room row — never pasted into a second SELECT branch with a duplicate output
+  // alias (the P10 WR-01 lesson). A NULL lastSeen (never stamped) coalesces to
+  // -infinity: everything before the viewer's first visit is unread.
+  interface UnreadRow {
+    roomId: string;
+    unreadCount: number;
+  }
+  const unreadRows: UnreadRow[] =
+    roomIds.length === 0
+      ? []
+      : await prisma.$queryRaw<UnreadRow[]>`
+        SELECT "m"."roomId", COUNT(*)::int AS "unreadCount"
+        FROM "Message" "m"
+        JOIN "ChatRoom" "r" ON "r"."id" = "m"."roomId"
+        WHERE "m"."roomId" IN (${Prisma.join(roomIds)})
+          AND "m"."senderId" IS DISTINCT FROM ${userId}
+          AND "m"."createdAt" > COALESCE(
+            CASE WHEN "r"."buyerId" = ${userId}
+              THEN "r"."buyerLastSeenAt"
+              ELSE "r"."sellerLastSeenAt"
+            END,
+            '-infinity'::timestamptz
+          )
+        GROUP BY "m"."roomId"
+      `;
+  const unreadByRoom = new Map(
+    unreadRows.map((unread) => [unread.roomId, unread.unreadCount]),
+  );
+
   return rows.map((row) => ({
     id: row.id,
     buyerId: row.buyerId,
@@ -159,6 +197,7 @@ export async function listHubRooms(userId: string) {
     buyer: row.buyer,
     seller: row.seller,
     lastEvent: eventByRoom.get(row.id) ?? null,
+    unreadCount: unreadByRoom.get(row.id) ?? 0,
   }));
 }
 
