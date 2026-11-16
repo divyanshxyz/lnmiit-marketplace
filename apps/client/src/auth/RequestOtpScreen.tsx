@@ -1,13 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CAMPUS_HINT_COPY,
+  OAUTH_LANDING_CODES,
+  OAUTH_LANDING_COPY,
   SESSION_ENDED_COPY,
+  type OauthLandingCode,
   isCampusEmail,
   requestOtpResponseSchema,
   requestOtpSchema,
 } from "@lnm/shared";
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import type { z } from "zod";
 import { z as zod } from "zod";
@@ -65,6 +68,36 @@ export function RequestOtpScreen() {
   const location = useLocation();
   const routerState = (location.state ?? {}) as RouterState;
   const [formError, setFormError] = useState<string | null>(null);
+  // The ?oauth= landing code (AUTH-12, 17-01 D-03/D-04/D-05): read ONCE per
+  // mount from window.location.search against the CLOSED shared enum
+  // (unknown/invalid values leave this null — fail quiet, never render raw
+  // query values). The read is a lazy useState initializer — one URL capture
+  // at mount, banner on first paint, and a REMOUNT re-reads whatever URL the
+  // strip has already cleaned, so a second run finds no param and renders no
+  // banner: the WR-02 resurrection lesson is structurally impossible, not
+  // just tested. (The direct setState-in-effect shape the plan sketched is
+  // banned by the react-hooks/set-state-in-effect gate; the initializer is
+  // its behavior-identical, one-render-earlier form.) The strip below is the
+  // mount effect's ONLY job — it NEVER rides navigate(), whose re-render
+  // would re-read the URL (Pitfall 4). No dismiss control (D-05) — the
+  // banner lives in state for the screen's lifetime; navigation away removes
+  // it by construction.
+  const [landing] = useState<OauthLandingCode | null>(() => {
+    const raw = new URLSearchParams(window.location.search).get("oauth");
+    return OAUTH_LANDING_CODES.find((c) => c === raw) ?? null;
+  });
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("oauth")) {
+      params.delete("oauth");
+      const qs = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${qs ? `?${qs}` : ""}`,
+      );
+    }
+  }, []);
   const {
     register,
     handleSubmit,
@@ -118,6 +151,16 @@ export function RequestOtpScreen() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          {/* The ?oauth= landing banner (AUTH-12, D-03): ONE neutral Alert —
+              no variant (the destructive formError Alert below stays reserved
+              for form/network errors), no icon, no dismiss (D-05). Copy is
+              the user-approved shared map rendered VERBATIM — imported, never
+              re-typed (15-02 hygiene). */}
+          {landing && (
+            <Alert>
+              <AlertDescription>{OAUTH_LANDING_COPY[landing]}</AlertDescription>
+            </Alert>
+          )}
           {routerState.sessionEnded && (
             <Alert>
               <AlertDescription>{SESSION_ENDED_COPY}</AlertDescription>

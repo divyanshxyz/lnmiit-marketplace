@@ -5,6 +5,8 @@ import {
   BATCH_MAX_ENTRY_YEAR,
   BATCH_MIN_ENTRY_YEAR,
   CAMPUS_HINT_COPY,
+  OAUTH_LANDING_CODES,
+  OAUTH_LANDING_COPY,
   SESSION_ENDED_COPY,
   campusOtpMailCopy,
 } from "@lnm/shared";
@@ -510,6 +512,85 @@ describe("Google door (AUTH-06 client attach leg)", () => {
       divider!.compareDocumentPosition(form!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AUTH-12 (17-01): the ?oauth= landing banner — one neutral Alert above the
+// OTP form (D-03), all six codes rendered from the IMPORTED shared copy map
+// (a re-typed string turns red), unknown/invalid values render nothing and
+// the param is stripped on mount (D-04, fail-quiet), no dismiss control
+// (D-05). MemoryRouter entries never reach window.location — the URL is set
+// directly via jsdom's history.replaceState before each render (PATTERNS
+// test idiom), and the screen's strip effect runs against the real URL.
+// ---------------------------------------------------------------------------
+
+describe("?oauth= landing banner (AUTH-12)", () => {
+  it.each(OAUTH_LANDING_CODES)(
+    "renders the imported verbatim copy for ?oauth=%s in one neutral Alert",
+    (code) => {
+      window.history.replaceState(null, "", `/auth?oauth=${code}`);
+      render(
+        <MemoryRouter>
+          <RequestOtpScreen />
+        </MemoryRouter>,
+      );
+      // The copy comes from the IMPORTED map — byte-identity by construction.
+      expect(screen.getByText(OAUTH_LANDING_COPY[code])).toBeTruthy();
+      // The strip (D-04): the param is gone from the real URL after mount,
+      // so refresh/back can never resurrect the banner (WR-02 lesson).
+      expect(window.location.search.includes("oauth")).toBe(false);
+    },
+  );
+
+  it("renders NO banner for an unknown code and still strips the param (fail quiet)", () => {
+    window.history.replaceState(null, "", "/auth?oauth=nonsense");
+    render(
+      <MemoryRouter>
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(window.location.search.includes("oauth")).toBe(false);
+  });
+
+  it("renders no banner and performs no URL rewrite when no oauth param is present", () => {
+    // The sentinel query proves the mount effect did NOT rewrite the URL
+    // (a blind replaceState with the remaining querystring would drop it).
+    window.history.replaceState(null, "", "/auth?keepme=1");
+    render(
+      <MemoryRouter>
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(window.location.search).toContain("keepme=1");
+    expect(window.location.search.includes("oauth")).toBe(false);
+  });
+
+  it("co-exists with the sessionEnded notice as sibling neutral rows (UI-SPEC banner co-existence)", () => {
+    window.history.replaceState(null, "", "/auth?oauth=declined");
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: "/auth", state: { sessionEnded: true } }]}
+      >
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(OAUTH_LANDING_COPY.declined)).toBeTruthy();
+    expect(screen.getByText(SESSION_ENDED_COPY)).toBeTruthy();
+  });
+
+  it("mounts no dismiss control inside the landing banner (D-05)", () => {
+    window.history.replaceState(null, "", "/auth?oauth=declined");
+    render(
+      <MemoryRouter>
+        <RequestOtpScreen />
+      </MemoryRouter>,
+    );
+    const banner = screen.getByRole("alert");
+    expect(banner.querySelectorAll("button")).toHaveLength(0);
+    expect(banner.querySelector("a")).toBeNull();
   });
 });
 
