@@ -409,6 +409,110 @@ describe("session-ended recovery (E7)", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// AUTH-06 client attach leg (17-01): the Google door slot on /auth — the
+// fallback anchor is the first interactive element above the "or" divider and
+// its click navigates FULL-PAGE to /api/auth/google/start (never apiFetch),
+// carrying ?from= ONLY when the shared hardened isSafeReturnPath validates it
+// (T-17-01 client attach leg). The screen suite pins the composition; the
+// component's GIS lane is stubbed separately in GoogleSignInButton.test.tsx.
+// ---------------------------------------------------------------------------
+
+function renderAuthWithState(state: Record<string, unknown>) {
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: "/auth", state }]}>
+      <RequestOtpScreen />
+    </MemoryRouter>,
+  );
+}
+
+// jsdom 30's Location members are [LegacyUnforgeable] own properties
+// (non-writable AND non-configurable): vi.spyOn, Object.defineProperty, and
+// plain assignment on window.location.assign ALL throw, and window.location
+// itself is non-configurable. The working seam is the sandbox-global `window`
+// property (populateGlobal defines it configurable): stub a transparent Proxy
+// over the real window that intercepts ONLY `location`. Every other access —
+// document, getComputedStyle, event plumbing — delegates to the real window,
+// so React/Testing Library/userEvent behave identically. Restored by the
+// suite's afterEach vi.unstubAllGlobals().
+function stubLocationAssign() {
+  const assignMock = vi.fn();
+  vi.stubGlobal(
+    "window",
+    new Proxy(window, {
+      get(target, prop) {
+        if (prop === "location") {
+          return { assign: assignMock };
+        }
+        return Reflect.get(target, prop);
+      },
+    }),
+  );
+  return assignMock;
+}
+
+describe("Google door (AUTH-06 client attach leg)", () => {
+  it("renders the fallback anchor with its accessible name at the reserved slot", () => {
+    const { container } = renderAuthWithState({});
+    const door = screen.getByRole("button", {
+      name: "Continue with Google",
+    });
+    expect(door.getAttribute("data-slot")).toBe("google-signin-fallback");
+    expect(
+      container.querySelector('[data-slot="google-signin"]'),
+    ).not.toBeNull();
+  });
+
+  it("navigates full-page to the start URL carrying ?from= for a validated router-state path", async () => {
+    const assignSpy = stubLocationAssign();
+    renderAuthWithState({ from: "/chats/room-1" });
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Continue with Google" }),
+    );
+    expect(assignSpy).toHaveBeenCalledTimes(1);
+    expect(assignSpy).toHaveBeenCalledWith(
+      "/api/auth/google/start?from=%2Fchats%2Froom-1",
+    );
+  });
+
+  it("fails closed to the bare start URL for backslash and absolute-URL from values", async () => {
+    const assignSpy = stubLocationAssign();
+    const user = userEvent.setup();
+    for (const from of ["/\\evil.com", "https://evil.com"]) {
+      assignSpy.mockClear();
+      renderAuthWithState({ from });
+      await user.click(
+        screen.getByRole("button", { name: "Continue with Google" }),
+      );
+      expect(assignSpy).toHaveBeenCalledTimes(1);
+      expect(assignSpy).toHaveBeenCalledWith("/api/auth/google/start");
+      cleanup();
+    }
+  });
+
+  it("places the auth-divider seam between the Google slot and the OTP form", () => {
+    const { container } = renderAuthWithState({});
+    const slot = container.querySelector('[data-slot="google-signin"]');
+    const divider = container.querySelector('[data-slot="auth-divider"]');
+    const form = container.querySelector("form");
+    expect(slot).not.toBeNull();
+    expect(divider).not.toBeNull();
+    expect(form).not.toBeNull();
+    expect(divider!.textContent).toContain("or");
+    // Composition order: Google slot -> divider -> form (D-06; the visible
+    // "or" text is the divider's only label — no extra ARIA per the UI-SPEC).
+    expect(
+      slot!.compareDocumentPosition(divider!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      divider!.compareDocumentPosition(form!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
+
 describe("CompleteProfileScreen batch dropdown (GATE-02 client proof)", () => {
   it("offers the widened entry-batch option derived from the shared pins", async () => {
     render(

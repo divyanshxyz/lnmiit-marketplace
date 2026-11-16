@@ -23,8 +23,10 @@ import {
 } from "@/card";
 import { Field, FieldError, FieldLabel } from "@/field";
 import { Input } from "@/input";
+import { Separator } from "@/separator";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 
 // Copywriting Contract row (client networking) — binding copy, rendered verbatim.
 // The gate rows (D-05 hint, D-06 session) are user-approved VERBATIM constants in
@@ -131,6 +133,22 @@ export function RequestOtpScreen() {
               <AlertDescription>{formError}</AlertDescription>
             </Alert>
           )}
+          {/* The Google door (AUTH-06 client leg, 17-01): the first INTERACTIVE
+              element above the divider — Google's "at least as prominently
+              displayed as other sign-in options" rule. The click navigates
+              full-page to /api/auth/google/start (never apiFetch). */}
+          <GoogleSignInButton from={routerState.from} />
+          {/* The "or" divider (D-06) — the FieldSeparator idiom
+              (field.tsx:144) with ONE deviation: the chip is bg-card, matching
+              the Card surface (a bg-background chip would smudge on paper
+              white / the raised panel). Inside the gap-4 stack the inherited
+              -my-2 compresses the surrounding gaps to 8px. */}
+          <div data-slot="auth-divider" className="relative -my-2 h-5">
+            <Separator className="absolute inset-0 top-1/2" />
+            <span className="relative mx-auto block w-fit bg-card px-2 text-sm text-muted-foreground">
+              or
+            </span>
+          </div>
           <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
             <Field data-invalid={errors.email ? true : undefined}>
               <FieldLabel htmlFor="email">Campus email</FieldLabel>

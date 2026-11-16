@@ -32,5 +32,7 @@ render_comps.py
 generate_plates.py
 upscale_plates.py
 
-# Plate-render scratch output of the generators above — regenerable, unreferenced by src
-assets/
+# Plate-render scratch output of the generators above — regenerable, unreferenced by src.
+# Anchored to the repo root: the bare form also swallowed apps/client/public/assets/,
+# which MUST stay tracked (17-01 vendored the official Google G there).
+/assets/

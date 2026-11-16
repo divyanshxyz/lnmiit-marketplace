@@ -143,6 +143,15 @@
   --motion-enter: 240ms;
   --motion-exit: 150ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Google brand tokens (Phase 17 UI-SPEC Color table, branding-guidelines
+     verbatim) — the script-failure fallback anchor's fill/stroke/ink. The
+     phase's ONLY sanctioned new color literals: declared here, consumed as
+     custom properties, never inline in .tsx (tokenHygiene gate). Mirrored in
+     .dark below (standing rule 3 — both themes, every touched surface). */
+  --g-button-fill: #ffffff;
+  --g-button-stroke: #747775;
+  --g-button-ink: #1f1f1f;
 }
 
 /* DARK — the night-board direction (Phase 9 UI-SPEC, final values). */
@@ -188,6 +197,13 @@
   ); /* mirrors accent-foreground */
   --sidebar-border: oklch(0.285 0.009 62); /* mirrors border */
   --sidebar-ring: oklch(0.705 0.213 47.604); /* mirrors ring */
+
+  /* Google brand tokens — the .dark mirror (branding-guidelines dark theme:
+     Fill #131314, Stroke #8E918F, Font #E3E3E3). The fallback anchor tracks
+     the theme via this mirror alone — no JS involved. */
+  --g-button-fill: #131314;
+  --g-button-stroke: #8e918f;
+  --g-button-ink: #e3e3e3;
 }
 
 /*
