@@ -26,8 +26,10 @@ import { useChatRooms } from "./chatsApi";
 // body, the "₹{amount} offer · {state}" card line via the shared
 // OFFER_STATE_LABELS + the ₹ en-IN price formatter, the system-note text, or
 // "No messages yet"), and the listing's CURRENT status Badge (the Phase 4
-// S3.1 mapping). No unread badges anywhere (CONTEXT-deferred polish — the
-// preview line is the only signal in v1). E3 states: 4-5 row-shaped skeletons
+// S3.1 mapping). The 18-01 wire extension (UI-10/D-12) adds the display-only
+// unread chip on each row's trailing edge — rendered only when the payload
+// carries unreadCount > 0 (the sanctioned wire commit precedes this file's
+// 18-04 restyle). E3 states: 4-5 row-shaped skeletons
 // in real list positions on first load (never a spinner-only page, never a
 // flash of empty), destructive network Alert + "Try again" re-firing the
 // query, and the documented empty state. Transport: useChatRooms over
@@ -131,7 +133,22 @@ function HubRow({ room }: { room: ChatRoomSummary }) {
           {preview}
         </p>
       </div>
-      <StatusBadge status={room.listing.status} />
+      {/* The 18-01 wire consumption (UI-10/D-12): the trailing edge becomes the
+          committed column — the unread chip (renders ONLY when the hub payload
+          carries unreadCount > 0; a stale payload without the field or a 0 count
+          renders nothing — the zero-churn conditional) above the untouched
+          S3.1 StatusBadge (its stamp re-voice belongs to the 18-04 restyle).
+          Display-only: the chip reads the hub query's last fetch — no cache-key
+          edit, no invalidation call, no socket listener (Phase 19 owns freshness). */}
+      <div className="flex flex-none flex-col items-end gap-1">
+        {room.unreadCount != null && room.unreadCount > 0 && (
+          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 font-mono text-xs text-primary-foreground">
+            {room.unreadCount}
+            <span className="sr-only"> unread</span>
+          </span>
+        )}
+        <StatusBadge status={room.listing.status} />
+      </div>
     </Link>
   );
 }

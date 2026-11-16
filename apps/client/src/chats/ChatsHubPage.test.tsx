@@ -211,6 +211,42 @@ describe("ChatsHubPage — S3.1 status badge mapping", () => {
   );
 });
 
+describe("ChatsHubPage — the unread chip (18-01 wire consumption)", () => {
+  it("renders the accent chip with the mono numeral and the sr-only ' unread' suffix when unreadCount > 0", async () => {
+    mountHub({ rooms: [hubRoom({ unreadCount: 3 })] });
+    // The numeral is the chip's direct text child (the sr-only suffix is a
+    // nested span, invisible to getByText's direct-text matching).
+    const chip = await screen.findByText("3");
+    expect(chip.className).toContain("bg-primary");
+    expect(chip.className).toContain("font-mono");
+    expect(chip.className).toContain("min-w-5");
+    expect(chip.className).toContain("rounded-full");
+    // The committed sr-only text carries a leading space (" unread" — the
+    // screen-reader concatenation "3 unread"); RTL normalizes the ELEMENT text
+    // but not the MATCHER string, so the query matches on the trimmed form.
+    const srOnly = screen.getByText("unread");
+    expect(srOnly.className).toContain("sr-only");
+  });
+
+  it("renders no chip when unreadCount is 0", async () => {
+    const { container } = mountHub({ rooms: [hubRoom({ unreadCount: 0 })] });
+    await screen.findByText("Riya Seller");
+    expect(screen.queryByText("0")).toBeNull();
+    // The accent fill appears nowhere in a zero-unread row (the chip is the
+    // row's only bg-primary consumer).
+    expect(container.querySelector("main .bg-primary")).toBeNull();
+    expect(container.querySelector("main .sr-only")).toBeNull();
+  });
+
+  it("renders no chip when the field is absent (stale payload shape — zero churn)", async () => {
+    const { container } = mountHub({ rooms: [hubRoom()] });
+    await screen.findByText("Riya Seller");
+    expect(container.querySelector("main .bg-primary")).toBeNull();
+    expect(container.querySelector("main .sr-only")).toBeNull();
+    expect(container.querySelector("main .font-mono")).toBeNull();
+  });
+});
+
 describe("ChatsHubPage — E3 state matrix", () => {
   it("renders row-shaped skeletons on first load, then the rows (never a spinner-only page, never a flash of empty)", async () => {
     let release!: (res: Response) => void;
