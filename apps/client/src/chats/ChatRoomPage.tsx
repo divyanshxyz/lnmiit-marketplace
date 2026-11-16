@@ -125,28 +125,41 @@ function fullTimestamp(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
-// The S3.1 status Badge mapping (verbatim from the detail facts block and the
-// hub rows — AVAILABLE secondary, RESERVED outline, SOLD the stamp fill,
-// ARCHIVED muted outline; label from the shared map, never client-invented).
+// The listing status stamp — the ONE stamp ink set, paper-ground (the 18-04
+// re-voice, byte-identical mapping to the hub's StatusBadge; the Phase 4 S3.1
+// mapping retires — one status language tree-wide): variant "stamp" + bare
+// ink classes, NO bg-background (the header strip sits on the page, not over
+// a photo). Labels from the shared map, never client-invented.
 function StatusBadge({ status }: { status: ListingStatus }) {
   if (status === "SOLD") {
     return (
-      <Badge className="border-transparent bg-foreground text-background">
+      <Badge
+        variant="stamp"
+        className="border-transparent bg-foreground text-background"
+      >
         {STATUS_LABELS[status]}
       </Badge>
     );
   }
   if (status === "RESERVED") {
-    return <Badge variant="outline">{STATUS_LABELS[status]}</Badge>;
-  }
-  if (status === "ARCHIVED") {
     return (
-      <Badge variant="outline" className="text-muted-foreground">
+      <Badge variant="stamp" className="text-warning">
         {STATUS_LABELS[status]}
       </Badge>
     );
   }
-  return <Badge variant="secondary">{STATUS_LABELS[status]}</Badge>;
+  if (status === "ARCHIVED") {
+    return (
+      <Badge variant="stamp" className="text-muted-foreground">
+        {STATUS_LABELS[status]}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="stamp" className="text-success">
+      {STATUS_LABELS[status]}
+    </Badge>
+  );
 }
 
 // The pinned header (S8): ghost ArrowLeft back -> /chats, the room's report +
@@ -262,7 +275,7 @@ function RoomHeader({
                 >
                   {room.listing.title}
                 </p>
-                <p className="text-sm font-semibold">
+                <p className="font-mono text-sm font-semibold tabular-nums">
                   {formatPrice(room.listing.price)}
                 </p>
               </div>
@@ -433,11 +446,14 @@ function ListSkeleton() {
 // state matrix — the interior 05-06 reserved is filled without structural
 // change to the list.
 
-// One bubble (E5/E6): own right-filled neutral, counterpart left-outlined,
-// both wrapping (whitespace-pre-wrap, never truncate — the 2000-char shared
-// cap bounds the worst case). Optimistic sends render dimmed without a
-// timestamp until the REST ack firms them; failed sends carry the destructive
-// retry ring and the tap-to-retry line.
+// One bubble (E5/E6): own right-filled neutral with the 2px accent
+// left-border marker (D-10, the 18-04 restyle — the own-ness marker, NOT a
+// state marker: it rides firm AND optimistic own sends and STAYS on failed
+// sends, whose destructive retry ring remains the failure signal),
+// counterpart left-outlined unchanged, both wrapping (whitespace-pre-wrap,
+// never truncate — the 2000-char shared cap bounds the worst case). Optimistic
+// sends render dimmed without a timestamp until the REST ack firms them;
+// failed sends carry the destructive retry ring and the tap-to-retry line.
 function Bubble({
   row,
   myId,
@@ -454,7 +470,7 @@ function Bubble({
   if (row.type === "optimistic") {
     const { entry } = row;
     const failed = entry.status === "failed";
-    const bubbleClass = `max-w-full rounded-xl px-3 py-2 text-left text-base whitespace-pre-wrap bg-secondary text-secondary-foreground ${
+    const bubbleClass = `max-w-full rounded-xl px-3 py-2 text-left text-base whitespace-pre-wrap border-l-2 border-l-primary bg-secondary text-secondary-foreground ${
       failed ? "ring-destructive ring-1" : "opacity-60"
     }`;
     return (
@@ -497,7 +513,7 @@ function Bubble({
     <div
       className={`max-w-[75%] rounded-xl px-3 py-2 text-base whitespace-pre-wrap ${
         mine
-          ? "bg-secondary text-secondary-foreground"
+          ? "border-l-2 border-l-primary bg-secondary text-secondary-foreground"
           : "bg-card text-foreground ring-1 ring-border"
       }`}
     >

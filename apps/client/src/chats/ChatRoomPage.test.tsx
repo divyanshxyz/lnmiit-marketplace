@@ -197,8 +197,14 @@ describe("ChatRoomPage — S8 header anatomy (E4)", () => {
     );
     expect(thumb?.className).toContain("rounded-md");
     expect(thumb?.className).toContain("object-cover");
-    expect(screen.getByText("₹1,500")).toBeTruthy();
-    expect(screen.getByText("Available")).toBeTruthy();
+    // The strip price rides the figures rule (18-04): mono tabular numerals.
+    const price = screen.getByText("₹1,500");
+    expect(price.className).toContain("font-mono");
+    expect(price.className).toContain("tabular-nums");
+    // The strip status badge speaks the stamp ink set (paper-ground, 18-04).
+    const badge = screen.getByText("Available");
+    expect(badge.className).toContain("rounded-xs");
+    expect(badge.className).toContain("text-success");
     // Counterpart name + the presence pair (in-room scope only, offline default).
     expect(screen.getByText("Riya Seller")).toBeTruthy();
     expect(screen.getByText("Offline")).toBeTruthy();
@@ -671,6 +677,72 @@ describe("ChatRoomPage — E6 send lifecycle (REST-first)", () => {
       ),
     ).toBeTruthy();
     // The failed bubble keeps its retry affordance.
+    expect(screen.getByText("Not sent. Tap to retry.")).toBeTruthy();
+  });
+});
+
+// 18-04 restyle (D-10): the own-message 2px accent left-border marker. It
+// rides the own-bubble class on firm AND optimistic sends and STAYS on failed
+// sends (the destructive retry ring + "Not sent. Tap to retry." remain the
+// failure signal — the marker is the own-ness marker, not a state marker;
+// Pitfall 8's collision resolution). Counterpart bubbles carry neither
+// marker class.
+describe("ChatRoomPage — the own-bubble marker (D-10, 18-04)", () => {
+  const markerHandlers = (messages: RouteHandler) => ({
+    "GET /api/chats/room-1": () => jsonRes(ROOM_DETAIL),
+    "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+    "GET /api/chats/room-1/messages": messages,
+  });
+
+  function expectMarker(bubble: HTMLElement): void {
+    expect(bubble.className).toContain("border-l-2");
+    expect(bubble.className).toContain("border-l-primary");
+  }
+
+  it("firm own bubbles carry the marker; counterpart bubbles carry neither marker class", async () => {
+    mount(
+      markerHandlers(() =>
+        jsonRes(page([ownText(), counterpartText({ id: "m-c-1" })])),
+      ),
+    );
+    const own = await screen.findByText("Can you do 1200?");
+    expectMarker(own);
+    const counterpart = screen.getByText("Is this still available?");
+    expect(counterpart.className).not.toContain("border-l-2");
+    expect(counterpart.className).not.toContain("border-l-primary");
+    expect(counterpart.className).toContain("bg-card");
+    expect(counterpart.className).toContain("ring-1");
+  });
+
+  it("optimistic own bubbles carry the marker and failed sends KEEP it under the retry ring", async () => {
+    const postQueue: Array<(res: Response) => void> = [];
+    mountRoomWithFetch(
+      makeFetch({
+        "GET /api/chats/room-1": () => jsonRes(ROOM_DETAIL),
+        "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+        "GET /api/chats/room-1/messages": () => jsonRes(page([])),
+        "POST /api/chats/room-1/messages": () =>
+          new Promise<Response>((resolve) => {
+            postQueue.push(resolve);
+          }),
+      }),
+    );
+    const user = userEvent.setup();
+    const input = screen.getByRole("textbox", { name: "Message" });
+    await user.type(input, "Can you do 1200?");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    const optimistic = await screen.findByText("Can you do 1200?");
+    expectMarker(optimistic);
+    postQueue[0]?.(
+      jsonRes({ error: { code: "INTERNAL", message: "boom" } }, 500),
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Can you do 1200?").className).toContain(
+        "ring-destructive",
+      );
+    });
+    // The failed send keeps the marker alongside the retry ring + copy.
+    expectMarker(screen.getByText("Can you do 1200?"));
     expect(screen.getByText("Not sent. Tap to retry.")).toBeTruthy();
   });
 });
