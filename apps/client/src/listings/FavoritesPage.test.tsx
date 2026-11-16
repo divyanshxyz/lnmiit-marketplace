@@ -6,12 +6,14 @@ import { renderListings } from "../test/listings-ui";
 import { FavoritesPage } from "./FavoritesPage";
 
 // S6 saved-items state contract (FAV-02, 04-05), checkable: pending -> 8
-// Card-shaped skeletons in real grid positions, error -> destructive Alert +
-// Try again re-firing the query, empty -> the verbatim copy + "Browse listings"
-// CTA, populated -> payload order with pre-checked hearts and D-06 stamps for
-// non-AVAILABLE statuses, unsave removing the card optimistically, and a failed
-// unsave rolling it back into place (E14). Transport: apiFetch rides the
-// stubbed global fetch (Phase 2 test idiom).
+// Card-shaped skeletons in real grid positions, error -> the ErrorState
+// re-house + Try again re-firing the query, empty -> the verbatim copy +
+// "Browse listings" CTA, populated -> payload order with pre-checked hearts
+// and D-06 stamps for every carried status (UI-09 — stampAllStatuses; the
+// :185 'Available' flip re-pinned same-commit as the opt-in), unsave removing
+// the card optimistically, and a failed unsave rolling it back into place
+// (E14). Transport: apiFetch rides the stubbed global fetch (Phase 2 test
+// idiom).
 
 function jsonRes(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -123,9 +125,17 @@ describe("FavoritesPage — pending state (S6.6/E8)", () => {
 });
 
 describe("FavoritesPage — error state (S6.6/E8)", () => {
-  it("renders the destructive Alert + Try again re-firing the query", async () => {
+  it("re-houses the query failure into ErrorState with the server message as the heading and Try again re-firing the query (18-03)", async () => {
     const { fetchMock } = mountFavorites([], 200, 500);
     expect(await screen.findByText("Something broke.")).toBeTruthy();
+    // Re-pinned onto the ErrorState seam (18-03 re-house) — the parsed server
+    // message rides the heading slot verbatim (WR-03), not the fixed cause.
+    const errorState = document.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState!.querySelector("h2")?.textContent).toBe(
+      "Something broke.",
+    );
+    expect(screen.queryByText("Can't reach the marketplace")).toBeNull();
     const callsBefore = fetchMock.mock.calls.filter(
       ([input, init]) =>
         String(input) === "/api/favorites" && init?.method !== "DELETE",
@@ -146,6 +156,8 @@ describe("FavoritesPage — empty state (S6.6/E8)", () => {
   it("renders 'No favorites yet' with the verbatim body and the 'Browse listings' CTA navigating to /", async () => {
     mountFavorites([]);
     expect(await screen.findByText("No favorites yet")).toBeTruthy();
+    // Re-pinned onto the EmptyState seam (18-03 re-house) — copy byte-identical.
+    expect(document.querySelector('[data-slot="empty-state"]')).not.toBeNull();
     expect(
       screen.getByText(
         "Tap the heart on any listing to keep track of it here.",
@@ -180,9 +192,16 @@ describe("FavoritesPage — populated grid (S6.2-6.5/E8)", () => {
       screen.queryByRole("button", { name: "Save Cuddle mattress 6x3" }),
     ).toBeNull();
     // FAV-02 literal: the SOLD favorite stays listed, stamped (D-06); the
-    // AVAILABLE one renders no stamp.
+    // AVAILABLE one stamps too (UI-09 — the stampAllStatuses opt-in). The
+    // phase's one legitimately-moved assertion re-pins HERE, same commit as
+    // the opt-in: 'Available' now renders beside the pre-checked heart on
+    // the D-05 success ink (the feed-side no-AVAILABLE-stamp pins in
+    // ListingCard.test.tsx stay green via the default-false opt-in).
     expect(screen.getByText("Sold")).toBeTruthy();
-    expect(screen.queryByText("Available")).toBeNull();
+    const availableStamp = screen.getByText("Available");
+    for (const cls of ["text-success", "bg-background", "rounded-xs"]) {
+      expect(availableStamp.className).toContain(cls);
+    }
     // Heading is number-neutral; no count line exists.
     expect(screen.getByText("Saved items")).toBeTruthy();
     expect(container.textContent).not.toContain("2 items");

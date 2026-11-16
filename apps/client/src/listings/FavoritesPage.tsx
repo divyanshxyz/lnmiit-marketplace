@@ -1,9 +1,11 @@
 import { savedListingsResponseSchema, type SavedListing } from "@lnm/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/skeleton";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
@@ -12,11 +14,14 @@ import { useSession } from "../stores/session";
 import { ListingCard } from "./ListingCard";
 
 // S6 saved items (FAV-02, 04-05): the favorites hub behind the UX-only
-// RequireAuth (the server re-checks) — h1 "Saved items" (the My listings h1
-// pattern), the feed-identical grid of standard ListingCards with hearts
+// RequireAuth (the server re-checks) — the PageHeader "Saved items" masthead
+// (18-03), the feed-identical grid of standard ListingCards with hearts
 // PRE-CHECKED (every rendered row is saved) and D-06 stamps from the carried
 // CURRENT status (savedListingSchema REQUIRED-izes status — SOLD/ARCHIVED
-// favorites stay listed, stamped, the literal FAV-02). Order renders as
+// favorites stay listed, stamped, the literal FAV-02). This page passes the
+// stampAllStatuses opt-in (UI-09) so EVERY carried status stamps — the
+// Available success-ink stamp beside the pre-checked heart (stamp top-left,
+// heart top-right — zero collision, the UI-SPEC corner reconciliation). Order renders as
 // delivered: the 04-02 server join orders most-recently-saved first and drops
 // tombstoned favorites, so ghost cards are structurally impossible and a
 // cover-less favorite renders the card's bg-muted defensive square. Unsave =
@@ -26,21 +31,30 @@ import { ListingCard } from "./ListingCard";
 // the snap-back is the feedback, no per-card toast). No status tabs, no count
 // line (v1).
 
-// Copywriting Contract rows (binding).
+// Copywriting Contract rows (binding). NETWORK_ERROR_COPY is split into
+// cause + next step (the FeedPage P10 precedent) for the page-level query
+// failure's ErrorState re-house; the combined constant stays the queryFn's
+// unparseable-body fallback and feeds the sentinel comparison.
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
+const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
+const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_HEADING = "No favorites yet";
 const EMPTY_BODY = "Tap the heart on any listing to keep track of it here.";
 
-// First-load skeleton — 8 Card-shaped placeholders in the real grid positions
-// (never a spinner-only page, never a flash of the empty state, E8).
+// First-load skeleton (the P10 SkeletonCard shape, 18-03 re-voice — the SAME
+// default-size shape as MyListingsPage's) — 8 Card placeholders mirroring the
+// real card anatomy in the real grid positions: the cover square, then the
+// price/title/meta bars in the card's body order (never a spinner-only page,
+// never a flash of the empty state, E8).
 function SkeletonCard() {
   return (
-    <Card size="sm" className="h-full pt-0" aria-hidden="true">
+    <Card className="h-full pt-0" aria-hidden="true">
       <Skeleton className="aspect-square w-full rounded-t-xl" />
       <CardContent className="flex flex-col gap-2">
+        <Skeleton className="h-5 w-1/3" />
         <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-3 w-1/2" />
       </CardContent>
     </Card>
   );
@@ -72,6 +86,15 @@ export function FavoritesPage() {
     favorites.error instanceof Error
       ? favorites.error.message
       : NETWORK_ERROR_COPY;
+  // WR-03 server-message convention (P10 precedent): the parsed server
+  // message renders verbatim in the ErrorState heading when present; the
+  // fixed cause renders otherwise (the fallback path — an unparseable body —
+  // carries the combined constant, so the sentinel comparison routes it to
+  // the fixed cause).
+  const queryErrorHeading =
+    favorites.error instanceof Error && errorMessage !== NETWORK_ERROR_COPY
+      ? errorMessage
+      : NETWORK_ERROR_CAUSE;
 
   function unsave(item: SavedListing) {
     toggle.reset();
@@ -84,7 +107,8 @@ export function FavoritesPage() {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6">
       <div className="flex flex-col gap-4">
-        <h1 className="font-heading text-xl font-semibold">Saved items</h1>
+        {/* PageHeader masthead (18-03): title only — no meta/actions slots. */}
+        <PageHeader title="Saved items" />
 
         {favorites.isPending ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -93,35 +117,39 @@ export function FavoritesPage() {
             ))}
           </div>
         ) : favorites.isError ? (
-          <Alert variant="destructive">
-            <AlertDescription className="flex items-center justify-between gap-3">
-              <span>{errorMessage}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                onClick={() => void favorites.refetch()}
-              >
-                Try again
-              </Button>
-            </AlertDescription>
-          </Alert>
+          // Page-scope query failure (the FeedPage P10 precedent + the WR-03
+          // server-message convention): ErrorState with the parsed server
+          // message verbatim in the heading slot when present, the fixed
+          // cause otherwise; the ONE "Try again" re-fires the query.
+          <div className="mt-6">
+            <ErrorState
+              heading={queryErrorHeading}
+              body={NETWORK_ERROR_NEXT_STEP}
+              action={
+                <Button type="button" onClick={() => void favorites.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          </div>
         ) : items.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 py-16 text-center">
-            <h2 className="font-heading text-xl font-semibold">
-              {EMPTY_HEADING}
-            </h2>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              {EMPTY_BODY}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => navigate("/")}
-            >
-              Browse listings
-            </Button>
+          // Empty (locked copy, §Copywriting Contract) re-housed into the
+          // EmptyState geometry — copy byte-identical; the CTA stays the
+          // outline "Browse listings" navigating to the feed.
+          <div className="mt-6">
+            <EmptyState
+              heading={EMPTY_HEADING}
+              body={EMPTY_BODY}
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => navigate("/")}
+                >
+                  Browse listings
+                </Button>
+              }
+            />
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -132,6 +160,7 @@ export function FavoritesPage() {
                 saved
                 heartDisabled={toggle.isPending}
                 onToggleSave={() => unsave(item)}
+                stampAllStatuses
               />
             ))}
           </div>
