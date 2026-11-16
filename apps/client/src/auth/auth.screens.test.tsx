@@ -1151,3 +1151,169 @@ describe("the real auth chain carries from — WR-01/gap-3 closure", () => {
     expect(screen.queryByText("room-probe")).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// AUTH-13 (17-02): the Google-door OAuth chain — from-survival across every
+// hop with bypasses failing closed at every consumer (roadmap criterion 4).
+// The attach leg re-pins 17-01's client attach gate into the chain context;
+// the consume/precedence/bypass/flat legs exercise the /auth/profile landing
+// the callback 302 delivers (?from= is the only carrier across the
+// full-page-load boundary — the server emit leg is pinned server-side in
+// google.auth.service.test.ts). Every assertion names its consumer (attach vs
+// consume) so a future regression points at the failing hop. The S9 OTP-chain
+// describes above stay byte-identical.
+// ---------------------------------------------------------------------------
+
+/**
+ * The Google-door chain harness: the production screens on their real routes,
+ * reached from a URL-style initial entry (the OAuth chain's carriers are the
+ * ?from= search param and router state — both expressible in MemoryRouter
+ * entries). Probes at every plausible landing target make the navigate target
+ * assertable per hop.
+ */
+function renderGoogleChain(
+  entry: string | { pathname: string; search?: string; state?: unknown },
+) {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/auth" element={<RequestOtpScreen />} />
+        <Route path="/auth/profile" element={<CompleteProfileScreen />} />
+        <Route path="/chats/room-1" element={<div>room-probe</div>} />
+        <Route path="/favorites" element={<div>favorites-probe</div>} />
+        <Route path="/" element={<div>home-probe</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** The save stub the consume legs answer with (profileComplete true — the
+ * profile save flips the store to authenticated and fires the navigate). */
+function stubProfileSaveFetch() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path === "/api/users/me" && method === "PUT") {
+        return jsonRes(PROFILED_PAYLOAD);
+      }
+      return jsonRes({}, 404);
+    }),
+  );
+}
+
+describe("the Google-door OAuth chain carries from — AUTH-13 (roadmap criterion 4)", () => {
+  it("attach leg: the door click's full-page start navigation carries the validated ?from= (the 17-01 attach gate, re-pinned into the chain context)", async () => {
+    useSession.setState({ status: "anonymous", user: null });
+    const assignSpy = stubLocationAssign();
+    renderGoogleChain({ pathname: "/auth", state: { from: "/chats/room-1" } });
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Continue with Google" }),
+    );
+    expect(assignSpy).toHaveBeenCalledTimes(1);
+    // THE ATTACH CONSUMER: GoogleSignInButton's click handler — the validated
+    // router-state from rides the start URL encoded.
+    expect(assignSpy).toHaveBeenCalledWith(
+      "/api/auth/google/start?from=%2Fchats%2Froom-1",
+    );
+  });
+
+  it("attach leg: bypass vectors fail closed to the bare start URL (the backslash bypass, a backslash-anchored form, and a control-char form)", async () => {
+    useSession.setState({ status: "anonymous", user: null });
+    const assignSpy = stubLocationAssign();
+    const user = userEvent.setup();
+    for (const from of ["/\\evil.com", "/\\a", "/chats\nroom-1"]) {
+      assignSpy.mockClear();
+      cleanup();
+      renderGoogleChain({ pathname: "/auth", state: { from } });
+      await user.click(
+        screen.getByRole("button", { name: "Continue with Google" }),
+      );
+      // THE ATTACH CONSUMER: bare — the attach gate rejected the vector.
+      expect(assignSpy).toHaveBeenCalledTimes(1);
+      expect(assignSpy).toHaveBeenCalledWith("/api/auth/google/start");
+    }
+    cleanup();
+  });
+
+  it("consume leg: the ?from= carrier the callback 302 lands survives the complete-profile save to the deep link", async () => {
+    useSession.setState({
+      status: "needs-profile",
+      user: NEEDS_PROFILE_USER,
+    });
+    stubProfileSaveFetch();
+    renderGoogleChain("/auth/profile?from=/chats/room-1");
+    const user = userEvent.setup();
+    await saveCompletedProfile(user);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await act(async () => {});
+    // THE CONSUME CONSUMER: CompleteProfileScreen's validated navigate — the
+    // validated carrier landed the user at their deep link.
+    expect(screen.queryByText("room-probe")).not.toBeNull();
+    expect(screen.queryByText("home-probe")).toBeNull();
+  });
+
+  it("precedence leg: router state from=/favorites wins over the ?from=/chats/room-1 query (state.from is the OTP hop's carrier)", async () => {
+    useSession.setState({
+      status: "needs-profile",
+      user: NEEDS_PROFILE_USER,
+    });
+    stubProfileSaveFetch();
+    renderGoogleChain({
+      pathname: "/auth/profile",
+      search: "?from=/chats/room-1",
+      state: { from: "/favorites" },
+    });
+    const user = userEvent.setup();
+    await saveCompletedProfile(user);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await act(async () => {});
+    // THE CONSUME CONSUMER: state.from keeps precedence over the query param.
+    expect(screen.queryByText("favorites-probe")).not.toBeNull();
+    expect(screen.queryByText("room-probe")).toBeNull();
+  });
+
+  it("bypass leg: every extended vector fails closed at the consume consumer — the backslash bypass, a backslash-anchored form, and control-char forms land home", async () => {
+    const user = userEvent.setup();
+    for (const raw of ["/\\evil.com", "/\\a", "\n", "\u0000", "\u007f"]) {
+      useSession.setState({
+        status: "needs-profile",
+        user: NEEDS_PROFILE_USER,
+      });
+      stubProfileSaveFetch();
+      renderGoogleChain(`/auth/profile?from=${encodeURIComponent(raw)}`);
+      await saveCompletedProfile(user);
+      await waitFor(() =>
+        expect(useSession.getState().status).toBe("authenticated"),
+      );
+      await act(async () => {});
+      // THE CONSUME CONSUMER: every vector fails closed to "/".
+      expect(screen.queryByText("home-probe")).not.toBeNull();
+      expect(screen.queryByText("room-probe")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("flat consumer leg: /auth/profile with neither carrier lands / after save (today's behavior preserved)", async () => {
+    useSession.setState({
+      status: "needs-profile",
+      user: NEEDS_PROFILE_USER,
+    });
+    stubProfileSaveFetch();
+    renderGoogleChain("/auth/profile");
+    const user = userEvent.setup();
+    await saveCompletedProfile(user);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await act(async () => {});
+    // THE CONSUME CONSUMER: no carrier → the "/" fallback holds.
+    expect(screen.queryByText("home-probe")).not.toBeNull();
+  });
+});
