@@ -1,0 +1,222 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+
+// The two-lane GoogleSignInButton suite (Pitfall 7 — NEVER inject the real GIS
+// script in jsdom):
+//   1. Fallback lane — the brand-token anchor is the door when the GIS lane is
+//      inert (missing env) or the script never becomes an API; its click still
+//      navigates full-page to the start URL.
+//   2. GIS lane — with window.google.accounts.id stubbed (simulating an
+//      already-loaded script) and the env present, renderButton receives the
+//      container and the EXACT UI-SPEC config; initialize stays single-call
+//      across remounts; theme flips re-issue renderButton into a cleared
+//      container.
+//
+// Harness idiom (07 both-env-shape): the component's GIS loader singleton is
+// MODULE-SCOPED state, so vi.resetModules() in beforeEach + dynamic re-import
+// inside each test gives every test a fresh singleton AND a fresh useTheme
+// store — component and test handle must come from the SAME re-evaluated
+// registry or the store subscription would hit a different instance. The env
+// var is read inside the component body, so vi.stubEnv before render is
+// sufficient (no static-import capture).
+//
+// window.location.assign is [LegacyUnforgeable] in jsdom 30 (non-writable,
+// non-configurable — spyOn/defineProperty throw), so the suite stubs the
+// sandbox-global `window` with a transparent Proxy intercepting ONLY
+// `location` (same helper shape as auth.screens.test.tsx). window.google is a
+// plain assignable property — set it on the real window before proxying; the
+// proxy forwards it.
+
+const GSI_SCRIPT_ID = "gsi-client-script";
+
+interface GsiApiStub {
+  initialize: Mock;
+  renderButton: Mock;
+}
+
+function stubGoogleApi(): GsiApiStub {
+  const api = { initialize: vi.fn(), renderButton: vi.fn() };
+  (window as unknown as { google?: unknown }).google = {
+    accounts: { id: api },
+  };
+  return api;
+}
+
+function stubLocationAssign() {
+  const assignMock = vi.fn();
+  vi.stubGlobal(
+    "window",
+    new Proxy(window, {
+      get(target, prop) {
+        if (prop === "location") {
+          return { assign: assignMock };
+        }
+        return Reflect.get(target, prop);
+      },
+    }),
+  );
+  return assignMock;
+}
+
+beforeEach(() => {
+  vi.resetModules();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  delete (window as unknown as { google?: unknown }).google;
+});
+
+/** Fresh component + theme store from the SAME re-evaluated module registry. */
+async function importComponentAndStore() {
+  const [{ GoogleSignInButton }, { useTheme }] = await Promise.all([
+    import("./GoogleSignInButton"),
+    import("../stores/theme"),
+  ]);
+  return { GoogleSignInButton, useTheme };
+}
+
+describe("GoogleSignInButton — fallback lane", () => {
+  it("missing env: the GIS lane stays inert — no script injection, anchor serves the door", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "");
+    const { GoogleSignInButton } = await importComponentAndStore();
+    render(<GoogleSignInButton />);
+    // A turn of the event loop proves the lane never even starts.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.getElementById(GSI_SCRIPT_ID)).toBeNull();
+    const anchor = screen.getByRole("button", {
+      name: "Continue with Google",
+    });
+    expect(anchor.getAttribute("data-slot")).toBe("google-signin-fallback");
+  });
+
+  it("missing env: the anchor's click still navigates to the bare start URL — the door never dead-ends", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "");
+    const assignMock = stubLocationAssign();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    render(<GoogleSignInButton from="/chats/room-1" />);
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Continue with Google" }),
+    );
+    expect(assignMock).toHaveBeenCalledTimes(1);
+    expect(assignMock).toHaveBeenCalledWith(
+      "/api/auth/google/start?from=%2Fchats%2Froom-1",
+    );
+  });
+
+  it("env present but no loadable API: the bounded timeout rejects and the anchor remains visible", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    // NO window.google — the injected script never becomes an API in jsdom
+    // (external scripts are not fetched), so the bounded timeout is the
+    // rejection path a blocked/offline script rides.
+    vi.useFakeTimers();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    render(<GoogleSignInButton />);
+    // The script WAS injected (env present), then torn down by the timeout.
+    expect(document.getElementById(GSI_SCRIPT_ID)).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(document.getElementById(GSI_SCRIPT_ID)).toBeNull();
+    const anchor = screen.getByRole("button", {
+      name: "Continue with Google",
+    });
+    expect(anchor.getAttribute("data-slot")).toBe("google-signin-fallback");
+  });
+});
+
+describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
+  it("renderButton receives the container and the exact UI-SPEC config; the anchor is removed after the swap", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    const { container } = render(<GoogleSignInButton />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    const slot = container.querySelector('[data-slot="google-signin"]');
+    expect(api.renderButton.mock.calls[0]?.[0]).toBe(slot);
+    expect(api.renderButton.mock.calls[0]?.[1]).toMatchObject({
+      text: "continue_with",
+      theme: "outline",
+      size: "large",
+      width: "336",
+      locale: "en",
+    });
+    expect(typeof api.renderButton.mock.calls[0]?.[1]?.click_listener).toBe(
+      "function",
+    );
+    expect(
+      container.querySelector('[data-slot="google-signin-fallback"]'),
+    ).toBeNull();
+  });
+
+  it("initialize is called exactly once per page across a double mount (Pitfall 3)", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    const first = render(<GoogleSignInButton />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    first.unmount();
+    render(<GoogleSignInButton />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(2));
+    // The singleton reused the loaded result: one initialize, no second
+    // script element, renderButton re-issued per mount.
+    expect(api.initialize).toHaveBeenCalledTimes(1);
+    expect(api.initialize).toHaveBeenCalledWith({
+      client_id: "test-client-id",
+    });
+    expect(document.querySelectorAll(`#${GSI_SCRIPT_ID}`)).toHaveLength(0);
+  });
+
+  it("the click_listener navigates full-page with the validated from carrier — junk from fails closed to the bare URL", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    const assignMock = stubLocationAssign();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    const validated = render(<GoogleSignInButton from="/chats/room-1" />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    const clickListener = api.renderButton.mock.calls[0]?.[1]
+      ?.click_listener as () => void;
+    clickListener();
+    expect(assignMock).toHaveBeenCalledWith(
+      "/api/auth/google/start?from=%2Fchats%2Froom-1",
+    );
+    validated.unmount();
+    cleanup();
+
+    const junk = render(<GoogleSignInButton from="/\\evil.com" />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(2));
+    const junkListener = api.renderButton.mock.calls[1]?.[1]
+      ?.click_listener as () => void;
+    junkListener();
+    expect(assignMock).toHaveBeenLastCalledWith("/api/auth/google/start");
+    junk.unmount();
+  });
+
+  it("theme flip clears the container and re-issues renderButton with outline_dark while initialize stays single-call", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    const { GoogleSignInButton, useTheme } = await importComponentAndStore();
+    const { container } = render(<GoogleSignInButton />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    expect(api.renderButton.mock.calls[0]?.[1]?.theme).toBe("outline");
+
+    useTheme.setState({ resolved: "dark" });
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(2));
+    // The swap re-issued into a CLEARED container (the first GIS render —
+    // anchor or iframe — is gone), with the dark theme, and initialize
+    // stayed single-call (A5).
+    expect(api.renderButton.mock.calls[1]?.[1]?.theme).toBe("outline_dark");
+    expect(api.renderButton.mock.calls[1]?.[0]).toBe(
+      container.querySelector('[data-slot="google-signin"]'),
+    );
+    expect(api.initialize).toHaveBeenCalledTimes(1);
+    expect(
+      container.querySelector('[data-slot="google-signin-fallback"]'),
+    ).toBeNull();
+  });
+});

@@ -1,30 +1,164 @@
 import { isSafeReturnPath } from "@lnm/shared";
+import { useEffect, useRef } from "react";
+import { useTheme } from "../stores/theme";
 
 // The Google door (AUTH-06 client attach leg, 17-01): a full-width reserved
 // 336x40 slot whose FIRST PAINT is the brand-token fallback anchor (D-01/D-02).
 // The anchor is BOTH the loading affordance and the script-failure state — no
-// separate skeleton exists (D-02); the GIS renderButton swap replaces the
-// container's content behind this same slot (added by the later GIS task).
+// separate skeleton exists (D-02). When VITE_GOOGLE_CLIENT_ID is present, the
+// GIS loader swaps Google's own renderButton into this same container (reserved
+// geometry, instant swap — no transition, Phase 20 owns motion).
 //
 // Click contract (research Pattern 2): a FULL-PAGE navigation to the Phase 16
 // start route — window.location.assign only; the JSON fetch helper is never
-// involved (this is a 302 chain, not a JSON endpoint). The carried `from` rides opaquely (S9
-// discipline) and is gated at this consumer by the ONE shared hardened
-// validator — no client-local copy (T-17-01 client attach leg; the server
-// re-validates at embed, google.auth.service.ts:103). Junk or absent `from`
-// yields the bare start URL (fail closed).
+// involved (this is a 302 chain, not a JSON endpoint). The carried `from` rides
+// opaquely (S9 discipline) and is gated at this consumer by the ONE shared
+// hardened validator — no client-local copy (T-17-01 client attach leg; the
+// server re-validates at embed, google.auth.service.ts:103). Junk or absent
+// `from` yields the bare start URL (fail closed).
 //
-// Styling is the CONTAINER only — the GIS-rendered button (once swapped in) is
-// Google-owned fixed geometry (UI-SPEC standing rule 2). The anchor's colors
-// ride the --g-* custom properties declared in index.css (the phase's only
-// sanctioned new color literals — never inline hex here, tokenHygiene gate).
-// No hover/press styling: the full-page navigation IS the click feedback.
+// Styling is the CONTAINER only — the GIS-rendered button is Google-owned fixed
+// geometry (UI-SPEC standing rule 2): no CSS/filter overrides inside it, ever.
+// The anchor's colors ride the --g-* custom properties declared in index.css
+// (the phase's only sanctioned new color literals — never inline hex here,
+// tokenHygiene gate). No hover/press styling: the full-page navigation IS the
+// click feedback.
 
-interface GoogleSignInButtonProps {
-  /** The RequireAuth-carried return path, opaque — validated only here. */
-  from?: unknown;
+// Minimal structural surface of the GIS API this component touches — the
+// official google.accounts.id members (js-reference), stubbed as plain objects
+// in tests (Pitfall 7: NEVER inject the real script in jsdom).
+interface GsiIdApi {
+  initialize(config: { client_id: string }): void;
+  renderButton(
+    container: HTMLElement,
+    config: {
+      text?: string;
+      theme?: string;
+      size?: string;
+      width?: string;
+      locale?: string;
+      click_listener?: () => void;
+    },
+  ): void;
 }
 
+interface GsiWindow {
+  google?: { accounts?: { id?: GsiIdApi } };
+}
+
+function gsiApi(): GsiIdApi | undefined {
+  return (window as unknown as GsiWindow).google?.accounts?.id;
+}
+
+// --- The GIS loader singleton (research Pattern 1; socket.ts discipline) ---
+// Module-scoped singleton promise: created once per page, keyed so remounts
+// reuse the in-flight/load result — never re-injecting the script element and
+// never re-calling initialize (Pitfall 3: initialize resets config on every
+// call; re-calls from effect re-runs would reset the button's behavior).
+// initialize lives HERE, inside the singleton — never inside the component
+// effect.
+//
+// Detection is onerror + bounded timeout + window.google?.accounts?.id
+// feature-detect — never iframe scraping (Don't-Hand-Roll). Any failure mode
+// (blocked script, offline, timeout, missing API) REJECTS: the component does
+// nothing and the fallback anchor simply stays (D-01 — the door never
+// dead-ends). A rejected load clears the singleton and removes the dead
+// element so a future mount can retry cleanly; a resolved load is cached for
+// the page's lifetime.
+
+const GSI_SCRIPT_ID = "gsi-client-script";
+const GSI_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
+const GSI_LOAD_TIMEOUT_MS = 8000;
+
+let gsiLoaderPromise: Promise<GsiIdApi> | null = null;
+let gsiInitialized = false;
+
+function loadGsi(clientId: string): Promise<GsiIdApi> {
+  gsiLoaderPromise ??= (async () => {
+    // Feature-detect an already-loaded API first (script present from an
+    // earlier page load): never re-inject, and initialize stays single-call.
+    const present = gsiApi();
+    if (present) {
+      if (!gsiInitialized) {
+        present.initialize({ client_id: clientId });
+        gsiInitialized = true;
+      }
+      return present;
+    }
+
+    return new Promise<GsiIdApi>((resolve, reject) => {
+      let settled = false;
+      const finish = (run: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        run();
+      };
+
+      // Idempotent injection: a stale/dead element under our constant id is
+      // removed before a fresh attempt (only reachable after a module
+      // re-execution — the singleton normally guards this path).
+      document.getElementById(GSI_SCRIPT_ID)?.remove();
+      const script = document.createElement("script");
+      script.id = GSI_SCRIPT_ID;
+      script.src = GSI_SCRIPT_SRC;
+      script.async = true;
+      script.defer = true;
+
+      const timer = setTimeout(() => {
+        finish(() => {
+          script.remove();
+          gsiLoaderPromise = null; // bounded-timeout rejection is retryable
+          reject(
+            new Error(
+              `GIS script did not load within ${GSI_LOAD_TIMEOUT_MS}ms — serving the fallback door`,
+            ),
+          );
+        });
+      }, GSI_LOAD_TIMEOUT_MS);
+
+      script.onload = () => {
+        finish(() => {
+          const api = gsiApi();
+          if (!api) {
+            gsiLoaderPromise = null;
+            reject(
+              new Error(
+                "GIS script loaded without the google.accounts.id API — serving the fallback door",
+              ),
+            );
+            return;
+          }
+          // initialize EXACTLY ONCE per page — no credential callback, no
+          // login-URI option, no One Tap prompt call, no FedCM button-UX
+          // override: GIS initiates NO flow this phase (all deferred/out of
+          // scope); the button is purely the branded click affordance.
+          if (!gsiInitialized) {
+            api.initialize({ client_id: clientId });
+            gsiInitialized = true;
+          }
+          resolve(api);
+        });
+      };
+      script.onerror = () => {
+        finish(() => {
+          script.remove();
+          gsiLoaderPromise = null; // blocked-script rejection is retryable
+          reject(
+            new Error(
+              "GIS script failed to load (blocked or offline) — serving the fallback door",
+            ),
+          );
+        });
+      };
+
+      document.head.appendChild(script);
+    });
+  })();
+  return gsiLoaderPromise;
+}
+
+// The Phase 16 route contract: a full-page 302 chain, never a JSON endpoint.
 function startGoogleFlow(from: unknown): void {
   const suffix = isSafeReturnPath(from)
     ? `?from=${encodeURIComponent(from)}`
@@ -32,9 +166,55 @@ function startGoogleFlow(from: unknown): void {
   window.location.assign(`/api/auth/google/start${suffix}`);
 }
 
+interface GoogleSignInButtonProps {
+  /** The RequireAuth-carried return path, opaque — validated only here. */
+  from?: unknown;
+}
+
 export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const resolved = useTheme((s) => s.resolved);
+  // Public OAuth identifier by design (the secret stays server-only) — absent
+  // env means the GIS lane is INERT: no script injection, no throw (deliberate
+  // graceful degradation, NOT cloudinary's throw idiom — the fallback anchor
+  // serves the door and the server lands `unavailable`).
+  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+
+  // The swap effect: when the env is present and the loader resolves, clear
+  // the container (removing the fallback anchor) and renderButton with the
+  // exact UI-SPEC config. Re-runs on theme flips — the container is cleared
+  // and renderButton re-issued with the new theme while initialize stays
+  // single-call (A5); on rejection the anchor simply stays (D-01).
+  useEffect(() => {
+    if (!clientId || !containerRef.current) return;
+    let cancelled = false;
+    loadGsi(clientId)
+      .then((api) => {
+        if (cancelled || !containerRef.current) return;
+        containerRef.current.replaceChildren();
+        api.renderButton(containerRef.current, {
+          text: "continue_with",
+          theme: resolved === "dark" ? "outline_dark" : "outline",
+          size: "large",
+          width: "336",
+          locale: "en",
+          click_listener: () => startGoogleFlow(from),
+        });
+      })
+      .catch(() => {
+        // Loader rejection/timeout/missing API — do nothing: the anchor stays.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, resolved, from]);
+
   return (
-    <div data-slot="google-signin" className="flex h-10 w-full">
+    <div
+      ref={containerRef}
+      data-slot="google-signin"
+      className="flex h-10 w-full"
+    >
       <button
         type="button"
         data-slot="google-signin-fallback"
