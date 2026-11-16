@@ -88,11 +88,16 @@ describe("OfferCard — card anatomy", () => {
   it("renders the framing line, en-IN amount, and chip for a counterpart offer", () => {
     renderCard();
     expect(screen.getByText(`${COUNTERPART_NAME} offered`)).toBeTruthy();
-    // 120000 paise = ₹1,200 en-IN grouped; Heading-role 20px/600 classes.
-    expect(screen.getByText("₹1,200")).toBeTruthy();
-    expect(screen.getByText("₹1,200").className).toContain("font-heading");
-    expect(screen.getByText("₹1,200").className).toContain("text-xl");
-    expect(screen.getByText("₹1,200").className).toContain("font-semibold");
+    // 120000 paise = ₹1,200 en-IN grouped; the mono figures-rule amount
+    // classes (18-04 re-voice — Fraunces retires from figures).
+    const amount = screen.getByText("₹1,200");
+    expect(amount).toBeTruthy();
+    expect(amount.className).toContain("font-mono");
+    expect(amount.className).toContain("text-xl");
+    expect(amount.className).toContain("font-semibold");
+    expect(amount.className).toContain("tabular-nums");
+    expect(amount.className).toContain("tracking-[-0.02em]");
+    expect(amount.className).not.toContain("font-heading");
     // Card block: the bubble-styled classes + max-w.
     const card = screen.getByText("₹1,200").parentElement as HTMLElement;
     expect(card.className).toContain("bg-card");
@@ -131,10 +136,14 @@ describe("OfferCard — state matrix (S8 table)", () => {
     const row = accept.parentElement as HTMLElement;
     expect(row.className).toContain("flex-wrap");
     expect(row.className).toContain("gap-2");
-    // Chip: outline "Pending" (the outline variant's border-border token).
+    // Chip: the stamp signature — PENDING rides neutral foreground ink
+    // (18-04 re-voice; no fill, no outline border, never the muted ink).
     const chip = screen.getByText("Pending");
-    expect(chip.className).toContain("border-border");
+    expect(chip.className).toContain("rounded-xs");
+    expect(chip.className).toContain("border-current");
     expect(chip.className).not.toContain("bg-foreground");
+    expect(chip.className).not.toContain("text-muted-foreground");
+    expect(chip.className).not.toContain("border-border");
     // No waiting line for the recipient.
     expect(screen.queryByText(/Waiting for/)).toBeNull();
     // Taps dispatch the offer id to the right callback.
@@ -182,9 +191,10 @@ describe("OfferCard — state matrix (S8 table)", () => {
     },
   );
 
-  it("the ACCEPTED chip carries the SOLD-stamp fill (bg-foreground text-background, never emerald/red)", () => {
+  it("the ACCEPTED chip carries the SOLD-stamp fill on the stamp variant (bg-foreground text-background, never emerald/red)", () => {
     renderCard({ status: "ACCEPTED" });
     const chip = screen.getByText("Accepted");
+    expect(chip.className).toContain("rounded-xs"); // the stamp variant
     expect(chip.className).toContain("bg-foreground");
     expect(chip.className).toContain("text-background");
     expect(chip.className).toContain("border-transparent");
@@ -194,12 +204,14 @@ describe("OfferCard — state matrix (S8 table)", () => {
   });
 
   it.each(["DECLINED", "COUNTERED", "SUPERSEDED"] as const)(
-    "the %s chip is the muted outline treatment",
+    "the %s chip is the muted stamp treatment",
     (status) => {
       renderCard({ status });
       const chip = screen.getByText(OFFER_LABELS[status]);
-      expect(chip.className).toContain("border-border");
+      expect(chip.className).toContain("rounded-xs");
+      expect(chip.className).toContain("border-current");
       expect(chip.className).toContain("text-muted-foreground");
+      expect(chip.className).not.toContain("border-border");
     },
   );
 });

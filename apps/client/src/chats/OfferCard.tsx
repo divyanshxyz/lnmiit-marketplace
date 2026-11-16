@@ -13,8 +13,9 @@ import { formatPrice } from "../lib/priceFormat";
 // as an extension of the bubble system, rendered inside the message flow and
 // aligned to its author's side (the 05-06 group flow provides the alignment).
 // Anatomy top to bottom: the 14px muted framing line ("You offered" /
-// "{name} offered"), the 20px/600 Heading-role amount (en-IN grouped via the
-// shared price formatter — accent NEVER on amounts), the state chip from the
+// "{name} offered"), the 20px/600 mono tabular amount (en-IN grouped via the
+// shared price formatter — accent NEVER on amounts; the 18-04 figures-rule
+// re-voice retires Fraunces from figures), the state chip from the
 // shared OFFER_STATE_LABELS map, and the state-dependent interior:
 //   - recipient of a PENDING offer while the listing is AVAILABLE -> the
 //     action row (Accept default sm / Decline outline sm / Counter outline sm,
@@ -50,22 +51,27 @@ export interface OfferSurface {
 
 type OfferMessage = Extract<Message, { kind: "OFFER" }>;
 
-// Offer state chip (S8 offer-card row): PENDING outline, ACCEPTED the
-// SOLD-stamp fill ("committed" — never emerald, never red), the replaced
-// states muted outline. Labels from the shared map — never local strings.
+// Offer state chip (S8 offer-card row; the 18-04 stamp re-voice): ACCEPTED
+// keeps the exact neutral fill ("committed" — never emerald, never red) on
+// the stamp variant, PENDING rides the stamp variant with neutral foreground
+// ink, the replaced states the muted ink. Labels from the shared map — never
+// local strings.
 export function OfferStateChip({ status }: { status: OfferStatus }) {
   if (status === "ACCEPTED") {
     return (
-      <Badge className="border-transparent bg-foreground text-background">
+      <Badge
+        variant="stamp"
+        className="border-transparent bg-foreground text-background"
+      >
         {OFFER_STATE_LABELS[status]}
       </Badge>
     );
   }
   if (status === "PENDING") {
-    return <Badge variant="outline">{OFFER_STATE_LABELS[status]}</Badge>;
+    return <Badge variant="stamp">{OFFER_STATE_LABELS[status]}</Badge>;
   }
   return (
-    <Badge variant="outline" className="text-muted-foreground">
+    <Badge variant="stamp" className="text-muted-foreground">
       {OFFER_STATE_LABELS[status]}
     </Badge>
   );
@@ -105,11 +111,11 @@ export function OfferCard({
     pendingAction?.offerId === offer.id && pendingAction.action === "decline";
 
   return (
-    <div className="max-w-[75%] rounded-xl bg-card px-3 py-2 ring-1 ring-border">
+    <div className="max-w-[75%] rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/10">
       <p className="text-sm text-muted-foreground">
         {mine ? "You offered" : `${counterpartName} offered`}
       </p>
-      <p className="font-heading text-xl leading-[1.2] font-semibold">
+      <p className="font-mono text-xl font-semibold tracking-[-0.02em] tabular-nums">
         {formatPrice(offer.amount)}
       </p>
       <div className="mt-1">
