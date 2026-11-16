@@ -19,6 +19,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 import { Checkbox } from "@/checkbox";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
 import { Field, FieldError, FieldLabel } from "@/field";
 import { Input } from "@/input";
 import {
@@ -59,8 +61,8 @@ const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
 const RATE_LIMIT_COPY =
   "You've reached today's posting limit. Try again tomorrow.";
-const CONFLICT_COPY =
-  "This listing is no longer available. It may have been deleted.";
+const CONFLICT_HEADING = "This listing is no longer available.";
+const CONFLICT_BODY = "It may have been deleted.";
 const PHOTO_REQUIRED_COPY =
   "Add at least one photo — buyers shop with their eyes.";
 const DRAFT_RESTORED_COPY = "Draft restored — picked up where you left off.";
@@ -141,16 +143,21 @@ class PrefillError extends Error {
 
 // Edit-conflict surface (UI-SPEC Copywriting Contract row): the listing vanished
 // mid-edit — deleted elsewhere, tombstoned, or never owned by the viewer (404
-// and isOwner=false converge here; no existence leak).
+// and isOwner=false converge here; no existence leak). Re-housed into the L2
+// EmptyState geometry (18-02): the P10 GONE split precedent — the combined
+// copy's words identical, first sentence as heading, the rest as body.
 function EditConflictState() {
   const navigate = useNavigate();
   return (
-    <div className="flex flex-col items-center gap-3 py-16 text-center">
-      <p className="max-w-sm">{CONFLICT_COPY}</p>
-      <Button type="button" variant="outline" onClick={() => navigate("/")}>
-        Back to feed
-      </Button>
-    </div>
+    <EmptyState
+      heading={CONFLICT_HEADING}
+      body={CONFLICT_BODY}
+      action={
+        <Button type="button" variant="outline" onClick={() => navigate("/")}>
+          Back to feed
+        </Button>
+      }
+    />
   );
 }
 
@@ -382,9 +389,9 @@ function ListingForm({
   return (
     <main className="mx-auto w-full max-w-lg px-4 py-6">
       <div className="flex flex-col gap-6">
-        <h1 className="font-heading text-xl font-semibold">
-          {isEdit ? "Edit listing" : "Post a listing"}
-        </h1>
+        {/* PageHeader masthead (18-02): title only — no meta/actions slots; the
+            bare single-column working sheet keeps its 60-second posting density. */}
+        <PageHeader title={isEdit ? "Edit listing" : "Post a listing"} />
 
         {draftRestored && (
           <Alert>
@@ -624,10 +631,7 @@ function ListingForm({
               {DISCARD_BODY}
             </Dialog.Description>
             <div className="flex justify-end gap-2">
-              <Dialog.Close
-                render={<Button variant="outline" />}
-                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
-              >
+              <Dialog.Close render={<Button variant="outline" />}>
                 Keep editing
               </Dialog.Close>
               <Button variant="destructive" onClick={discardDraft}>
