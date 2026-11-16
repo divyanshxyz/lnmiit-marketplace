@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   BATCH_MAX_ENTRY_YEAR,
   BATCH_MIN_ENTRY_YEAR,
+  isSafeReturnPath,
   profileUpdateSchema,
   type ProfileUpdate,
 } from "@lnm/shared";
@@ -41,7 +42,6 @@ import {
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useSession } from "../stores/session";
-import { isSafeReturnPath } from "../lib/returnPath";
 
 // Copywriting Contract rows (binding).
 const NETWORK_ERROR_COPY =
@@ -159,8 +159,28 @@ export function CompleteProfileScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   // S9 (05-04): the return path RequireAuth may have carried into the auth
-  // flow — honored only after the same-origin validation (T-05-10).
+  // flow as router state; the OAuth callback's 302 additionally lands the
+  // ?from= query carrier here (17-02, AUTH-13 — the only carrier across the
+  // full-page-load boundary). Both ride the ONE shared hardened validator
+  // (T-16-07 double-consumer discipline): state.from keeps precedence, the
+  // query param is the OAuth hop's carrier, and every unsafe form fails
+  // closed. The raw query value is never rendered — only navigated-to after
+  // validation (T-17-07).
   const state = (location.state ?? {}) as { from?: unknown };
+  const searchFrom = new URLSearchParams(location.search).get("from");
+  const from = isSafeReturnPath(state.from)
+    ? state.from
+    : isSafeReturnPath(searchFrom)
+      ? searchFrom
+      : null;
+  // AUTH-09 (17-02, D-08): the display-name field defaults from the session
+  // user's stored Google claim — nullable-aware (blank when null) and fully
+  // editable via plain RHF defaultValues. The needs-profile status only
+  // exists after /api/auth/me resolved, so the user object is present at
+  // mount (stores/session.ts state machine). Hostel/batch defaults stay ""
+  // (the server stores them null on the Google create); no new endpoint, no
+  // wire change — the shared profileFormSchema rules apply unchanged.
+  const sessionUser = useSession((s) => s.user);
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -169,7 +189,11 @@ export function CompleteProfileScreen() {
     formState: { errors, isSubmitting },
   } = useForm<ProfileForm>({
     resolver: zodResolver(profileFormSchema),
-    defaultValues: { displayName: "", hostel: "", batch: "" },
+    defaultValues: {
+      displayName: sessionUser?.displayName ?? "",
+      hostel: "",
+      batch: "",
+    },
   });
 
   const onSubmit = handleSubmit(async (values) => {
@@ -197,12 +221,11 @@ export function CompleteProfileScreen() {
         return;
       }
       useSession.getState().setSession(await res.json());
-      // S9 (05-04): return to the validated same-origin from when present;
-      // every existing flow (no surface sets from) keeps today's "/" target
-      // byte-identically.
-      navigate(isSafeReturnPath(state.from) ? state.from : "/", {
-        replace: true,
-      });
+      // S9 (05-04): return to the validated same-origin from when present —
+      // router state first, then the OAuth 302's ?from= query carrier
+      // (17-02, AUTH-13). Every existing flow (no surface sets either) keeps
+      // today's "/" target byte-identically.
+      navigate(from ?? "/", { replace: true });
     } catch {
       setFormError(NETWORK_ERROR_COPY);
     }

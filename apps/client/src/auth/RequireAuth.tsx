@@ -15,15 +15,16 @@ export function Splash() {
   );
 }
 
-// isSafeReturnPath (the S9 from-validation, T-05-10) lives in lib/returnPath —
-// this file exports components only (react-refresh), and the auth screens
-// import the validator directly.
+// isSafeReturnPath (the S9 from-validation, T-05-10) lives in @lnm/shared —
+// the ONE hardened validator tree-wide (17-02 AUTH-13 consolidation retired
+// the client-local copy). This file exports components only (react-refresh),
+// and the auth screens import the validator from the barrel.
 
 // Route guard (UX only — every data route is server-guarded by requireAuth
 // regardless): needs-profile -> /auth/profile, anonymous -> /auth, loading -> splash.
 // S9 (05-04, D-15 payoff): the anonymous branch carries the requested path in
 // router state so the auth screens can return to the deep link after sign-in
-// (validated same-origin only by the lib/returnPath helper); the needs-profile
+// (validated same-origin only by the shared isSafeReturnPath helper); the needs-profile
 // and loading branches are unchanged (no existing surface sets from, so every
 // current flow is byte-identical).
 export function RequireAuth({ children }: { children: ReactNode }) {

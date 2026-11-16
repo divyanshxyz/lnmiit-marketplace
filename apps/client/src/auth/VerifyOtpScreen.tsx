@@ -1,4 +1,4 @@
-import { verifyOtpSchema } from "@lnm/shared";
+import { isSafeReturnPath, verifyOtpSchema } from "@lnm/shared";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
@@ -22,7 +22,6 @@ import { Separator } from "@/separator";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useSession } from "../stores/session";
-import { isSafeReturnPath } from "../lib/returnPath";
 
 // Copywriting Contract rows (binding).
 const WRONG_OTP_COPY =
