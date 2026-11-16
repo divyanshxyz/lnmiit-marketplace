@@ -149,6 +149,14 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     expect(typeof api.renderButton.mock.calls[0]?.[1]?.click_listener).toBe(
       "function",
     );
+    // The exact-set contract (the task's fails_when): toMatchObject cannot see
+    // EXTRA keys, so the config's own key list must be exactly the UI-SPEC set
+    // plus the click listener — any added or removed key turns this red (no
+    // One-Tap/FedCM/login-URI option can ride along; the anti-pattern grep is
+    // the standing source gate, this is the runtime config gate).
+    expect(
+      Object.keys(api.renderButton.mock.calls[0]?.[1] ?? {}).sort(),
+    ).toEqual(["click_listener", "locale", "size", "text", "theme", "width"]);
     expect(
       container.querySelector('[data-slot="google-signin-fallback"]'),
     ).toBeNull();

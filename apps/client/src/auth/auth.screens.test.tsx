@@ -701,6 +701,29 @@ describe("CompleteProfileScreen needs-profile prefill (AUTH-09)", () => {
     await user.type(input, "Typed Name");
     expect(input.value).toBe("Typed Name");
   });
+
+  it("prefills from the session store alone — zero network requests on mount (D-08 no new wire)", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    useSession.setState({
+      status: "needs-profile",
+      user: NEEDS_PROFILE_USER,
+    });
+    render(
+      <MemoryRouter>
+        <CompleteProfileScreen />
+      </MemoryRouter>,
+    );
+    // The field is populated synchronously from the session claim…
+    expect(
+      (screen.getByLabelText("Display name") as HTMLInputElement).value,
+    ).toBe("Deep Link Recipient");
+    // …and nothing was fetched to get it: the needs-profile status exists only
+    // after /api/auth/me resolved, so the prefill rides the store — no new
+    // wire, no mount-time endpoint call (D-08).
+    await act(async () => {});
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -820,6 +843,23 @@ describe("CompleteProfileScreen ?from= consume (AUTH-13)", () => {
     await act(async () => {});
     expect(screen.queryByText("home-probe")).not.toBeNull();
     expect(screen.queryByText("room-probe")).toBeNull();
+  });
+
+  it("never renders the raw ?from= value — the field keeps the session prefill while the carrier waits for the save (T-17-07)", () => {
+    // A VALIDATED carrier is the sharper reflection probe: even a value good
+    // enough to navigate with after the save must stay out of the DOM —
+    // validated-then-navigated, never rendered (T-17-07). The navigation-target
+    // consume tests above replace the field content before landing, and the
+    // prefill describe renders WITHOUT a ?from= query, so a query-derived
+    // prefill/reflection regression would sail through every other pin green.
+    renderProfileLanding("/auth/profile?from=/favorites");
+    // Not reflected as DOM text anywhere (textContent excludes input values,
+    // making the field check below the complement of this one).
+    expect(document.body.textContent).not.toContain("/favorites");
+    // Not reflected into the form: the display-name field defaults from the
+    // SESSION user's stored claim, never from the attacker-controllable query.
+    const input = screen.getByLabelText("Display name") as HTMLInputElement;
+    expect(input.value).toBe("Deep Link Recipient");
   });
 });
 
