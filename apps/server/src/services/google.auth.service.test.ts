@@ -829,4 +829,119 @@ describe("GET /api/auth/google/callback — consume-side from re-validation (T-1
     expect(row?.googleId).toBe(sub);
     expect(row?.role).toBe("STUDENT");
   });
+
+  // 17-02 (AUTH-13, Pitfall 5): the needs-profile EMIT leg. The callback's
+  // incomplete-profile landing is the ONLY carrier across the full-page-load
+  // boundary — the route must emit the state-carried return path as a
+  // VALIDATED, encoded ?from= on /auth/profile (the route re-validates at
+  // emit; the service's re-consume already nulled unsafe values — the
+  // deliberate double-guard per T-16-07). No returnTo → the bare landing,
+  // byte-identical with the pre-17-02 behavior.
+  it("needs-profile + a validated state-carried from → 302 Location exactly /auth/profile?from=%2Fchats%2Froom-1 — the emit leg carries the return path across the full-page-load boundary (17-02, the named criterion-4 gap)", async () => {
+    envMock.trioOn = true;
+    const sub = `google-sub-${suffix}-emit`;
+    const storedEmail = addEmail(`gauth-emit-${suffix}@lnmiit.ac.in`);
+    // A bySub-resolved row that is still needs-profile (the Google create
+    // shape: displayName rides the claims, hostel + batch stay null — D-02);
+    // profileComplete false is what routes the callback to the /auth/profile
+    // landing leg.
+    await prisma.user.create({
+      data: {
+        email: storedEmail,
+        displayName: "Google Fixture",
+        googleId: sub,
+      },
+    });
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    const { pair, nonce } = await mintState("/chats/room-1");
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", pair)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth/profile?from=%2Fchats%2Froom-1");
+    // The session is issued on this leg regardless of the landing target
+    // (verify-otp's convergence twin).
+    expect(cookieLine(captureCookies(res), "mp_at")).toMatch(/HttpOnly/i);
+    // The unconditional state-cookie clear still fired (single-use).
+    const cleared = captureCookies(res).find((c) =>
+      c.startsWith(`${OAUTH_STATE_COOKIE}=`),
+    );
+    expect(cleared).toBeDefined();
+    expect(cleared!).toMatch(/Expires=Thu, 01 Jan 1970/i);
+  });
+
+  it("needs-profile + a state cookie carrying NO from → 302 Location exactly /auth/profile (bare — byte-identical with the pre-17-02 emit)", async () => {
+    envMock.trioOn = true;
+    const sub = `google-sub-${suffix}-emitbare`;
+    const storedEmail = addEmail(`gauth-emitbare-${suffix}@lnmiit.ac.in`);
+    await prisma.user.create({
+      data: {
+        email: storedEmail,
+        displayName: "Google Fixture",
+        googleId: sub,
+      },
+    });
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    // A crafted cookie whose payload has NO from key at all (payload.from is
+    // undefined → the consume-side re-validation fails closed → returnTo
+    // null → the bare landing).
+    const nonce = randomBytes(32).toString("hex");
+    const crafted = Buffer.from(JSON.stringify({ nonce })).toString(
+      "base64url",
+    );
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", `${OAUTH_STATE_COOKIE}=${crafted}`)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth/profile");
+    expect(cookieLine(captureCookies(res), "mp_at")).toMatch(/HttpOnly/i);
+  });
+
+  it("needs-profile + a crafted state cookie whose from carries the backslash bypass → 302 Location exactly /auth/profile (bare — fail closed at emit; the route re-validates and never emits the encoded bypass, T-17-06)", async () => {
+    envMock.trioOn = true;
+    const sub = `google-sub-${suffix}-emitbypass`;
+    const storedEmail = addEmail(`gauth-emitbypass-${suffix}@lnmiit.ac.in`);
+    await prisma.user.create({
+      data: {
+        email: storedEmail,
+        displayName: "Google Fixture",
+        googleId: sub,
+      },
+    });
+    exchangerStub.exchange.mockResolvedValue({
+      sub,
+      email: storedEmail,
+      emailVerified: true,
+      displayName: "Google Fixture",
+    });
+    // The crafted cookie: valid 64-hex nonce, UNSAFE from ("/\evil.com" —
+    // the Pitfall-2 bypass vector). The service's re-consume nulls it AND the
+    // route re-validates at emit — the deliberate double-guard (T-16-07).
+    const nonce = randomBytes(32).toString("hex");
+    const crafted = Buffer.from(
+      JSON.stringify({ nonce, from: "/\\evil.com" }),
+    ).toString("base64url");
+    const res = await request(app)
+      .get("/api/auth/google/callback")
+      .query({ code: "stub-auth-code", state: nonce })
+      .set("Cookie", `${OAUTH_STATE_COOKIE}=${crafted}`)
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/auth/profile");
+    expect(cookieLine(captureCookies(res), "mp_at")).toMatch(/HttpOnly/i);
+  });
 });
