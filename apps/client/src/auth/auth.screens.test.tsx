@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import {
@@ -9,6 +9,7 @@ import {
   OAUTH_LANDING_COPY,
   SESSION_ENDED_COPY,
   campusOtpMailCopy,
+  isSafeReturnPath,
 } from "@lnm/shared";
 import {
   beforeAll,
@@ -23,7 +24,6 @@ import { batchLabel } from "../lib/batchLabel";
 import { CompleteProfileScreen } from "./CompleteProfileScreen";
 import { ProfileScreen } from "./ProfileScreen";
 import { RequireAuth } from "./RequireAuth";
-import { isSafeReturnPath } from "../lib/returnPath";
 import { RequestOtpScreen } from "./RequestOtpScreen";
 import { VerifyOtpScreen } from "./VerifyOtpScreen";
 import { apiFetch } from "../lib/apiFetch";
@@ -647,6 +647,183 @@ describe("CompleteProfileScreen batch dropdown (GATE-02 client proof)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// AUTH-09 (17-02, D-08): the needs-profile prefill — CompleteProfileScreen
+// defaults its display-name field from the session user's stored Google claim
+// (nullable-aware: blank when null) and the field stays fully editable via
+// plain RHF defaultValues. Hostel/batch defaults stay "" and the
+// server-derived profileComplete gate + sessionResponseSchema wire shape are
+// untouched — the prefill is the ONLY wire-adjacent delta.
+// ---------------------------------------------------------------------------
+
+/** A needs-profile session user (the Google create shape: displayName rides the
+ * claims, hostel + batch stay null until this screen collects them). */
+const NEEDS_PROFILE_USER = {
+  id: "u9",
+  email: "student@lnmiit.ac.in",
+  displayName: "Deep Link Recipient",
+  hostel: null,
+  batch: null,
+};
+
+describe("CompleteProfileScreen needs-profile prefill (AUTH-09)", () => {
+  it("defaults the display-name field from the session user's displayName and stays editable", async () => {
+    useSession.setState({
+      status: "needs-profile",
+      user: NEEDS_PROFILE_USER,
+    });
+    render(
+      <MemoryRouter>
+        <CompleteProfileScreen />
+      </MemoryRouter>,
+    );
+    const input = screen.getByLabelText("Display name") as HTMLInputElement;
+    expect(input.value).toBe("Deep Link Recipient");
+    // Editable, not readOnly: a plain RHF default the user can replace.
+    const user = userEvent.setup();
+    await user.clear(input);
+    await user.type(input, "Renamed");
+    expect(input.value).toBe("Renamed");
+  });
+
+  it("defaults the field blank when displayName is null — still editable", async () => {
+    useSession.setState({
+      status: "needs-profile",
+      user: { ...NEEDS_PROFILE_USER, displayName: null },
+    });
+    render(
+      <MemoryRouter>
+        <CompleteProfileScreen />
+      </MemoryRouter>,
+    );
+    const input = screen.getByLabelText("Display name") as HTMLInputElement;
+    expect(input.value).toBe("");
+    const user = userEvent.setup();
+    await user.type(input, "Typed Name");
+    expect(input.value).toBe("Typed Name");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AUTH-13 (17-02): the /auth/profile consume side of the OAuth chain. The
+// callback 302 delivers the return path as the ?from= query param — the ONLY
+// carrier across the full-page-load boundary (router state cannot cross a
+// page load). The screen merges it with the RequireAuth-carried router state:
+// state.from keeps precedence, both ride the ONE shared hardened
+// isSafeReturnPath, and every unsafe form fails closed to "/". The raw query
+// value is never rendered — only navigated-to after validation (T-17-07).
+// ---------------------------------------------------------------------------
+
+/**
+ * The auth-profile landing harness: the production CompleteProfileScreen on
+ * its real route, reached from a URL-style initial entry (a string entry
+ * parses its search; an object entry carries search + router state together).
+ * Probes at the plausible landing targets make the navigate target assertable.
+ */
+function renderProfileLanding(
+  entry: string | { pathname: string; search?: string; state?: unknown },
+) {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/auth/profile" element={<CompleteProfileScreen />} />
+        <Route path="/chats/room-1" element={<div>room-probe</div>} />
+        <Route path="/favorites" element={<div>favorites-probe</div>} />
+        <Route path="/" element={<div>home-probe</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** Drives the completion form submit: replaces the display-name field content
+ * (deterministic whether or not the AUTH-09 prefill populated it) and selects
+ * hostel/batch — the two fields the shared form contract still requires. */
+async function saveCompletedProfile(
+  user: ReturnType<typeof userEvent.setup>,
+  name = "Deep Link Recipient",
+) {
+  expect(await screen.findByText("Set up your profile")).toBeTruthy();
+  const input = screen.getByLabelText("Display name") as HTMLInputElement;
+  await user.clear(input);
+  await user.type(input, name);
+  const triggers = () =>
+    document.querySelectorAll<HTMLElement>('[data-slot="select-trigger"]');
+  await user.click(triggers()[0]!); // hostel
+  await user.click(await screen.findByRole("option", { name: "BH1" }));
+  await user.click(triggers()[1]!); // batch
+  await user.click(
+    await screen.findByRole("option", { name: batchLabel(2023) }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save & continue" }));
+}
+
+describe("CompleteProfileScreen ?from= consume (AUTH-13)", () => {
+  beforeEach(() => {
+    useSession.setState({
+      status: "needs-profile",
+      user: NEEDS_PROFILE_USER,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (path === "/api/users/me" && method === "PUT") {
+          // PROFILED_PAYLOAD (the chain section below) — profileComplete true,
+          // so the save flips the store to authenticated and navigates.
+          return jsonRes(PROFILED_PAYLOAD);
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+  });
+
+  it("carries the OAuth ?from= query through the validated consume to the deep link (no router state)", async () => {
+    renderProfileLanding("/auth/profile?from=/chats/room-1");
+    const user = userEvent.setup();
+    await saveCompletedProfile(user);
+    // The save flips the store — a scalar waitFor target (the store status is
+    // a plain string, no DOM in play). The landing assertion deliberately
+    // stays OUTSIDE waitFor: RTL waitFor rewrites its timeout error through
+    // getElementError, embedding a prettyDOM dump that breaks TAP RED-evidence
+    // parseability (16-02 scalar-first lesson). act flushes the navigation
+    // render that the store flip scheduled.
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await act(async () => {});
+    expect(screen.queryByText("room-probe")).not.toBeNull();
+  });
+
+  it("keeps router-state from precedence — state.from wins over the ?from= query", async () => {
+    renderProfileLanding({
+      pathname: "/auth/profile",
+      search: "?from=/chats/room-1",
+      state: { from: "/favorites" },
+    });
+    const user = userEvent.setup();
+    await saveCompletedProfile(user);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await act(async () => {});
+    expect(screen.queryByText("favorites-probe")).not.toBeNull();
+    expect(screen.queryByText("room-probe")).toBeNull();
+  });
+
+  it("fails closed to / for the backslash bypass vector in the query (?from=/\\evil.com)", async () => {
+    renderProfileLanding("/auth/profile?from=/\\evil.com");
+    const user = userEvent.setup();
+    await saveCompletedProfile(user);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await act(async () => {});
+    expect(screen.queryByText("home-probe")).not.toBeNull();
+    expect(screen.queryByText("room-probe")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 05-04 S9: the from-carry return path (D-15 email deep-link payoff). RequireAuth's
 // anonymous branch carries the requested path to /auth; the auth screens' success
 // handlers return there after sign-in — but only for VALIDATED same-origin paths
@@ -680,6 +857,27 @@ describe("isSafeReturnPath (S9/T-05-10 open-redirect gate)", () => {
     expect(isSafeReturnPath(null)).toBe(false);
     expect(isSafeReturnPath(undefined)).toBe(false);
     expect(isSafeReturnPath({ path: "/" })).toBe(false);
+  });
+
+  it("rejects the backslash WHATWG bypass, backslash-anchored forms, and control characters (the hardened shared validator — AUTH-13 consolidation)", () => {
+    // The WHATWG bypass the retired client-local validator accepted: a server
+    // 302 Location normalizes the backslash to a slash, so "/\evil.com"
+    // redirects off-origin (Pitfall 2 / 16-02 D-02). The shared validator's
+    // second-character rule rejects it.
+    expect(isSafeReturnPath("/\\evil.com")).toBe(false);
+    expect(isSafeReturnPath("/\\evil.com/x")).toBe(false);
+    // Backslash-ANCHORED forms (backslash immediately after the leading
+    // slash) fail closed with it. A MID-path backslash stays legal — the
+    // WHATWG parser normalizes it to a slash yielding a same-origin path
+    // ("/a\b" → "/a/b"), so rejecting it would break real return paths; the
+    // bypass exists only in the anchored position.
+    expect(isSafeReturnPath("/\\a")).toBe(false);
+    // Control characters (charCode < 32 or exactly 127) fail closed — no
+    // CRLF/header smuggling, no silently truncated Location values.
+    expect(isSafeReturnPath("\n")).toBe(false);
+    expect(isSafeReturnPath("\u0000")).toBe(false);
+    expect(isSafeReturnPath("\u007f")).toBe(false);
+    expect(isSafeReturnPath("/chats\nroom-1")).toBe(false);
   });
 });
 
