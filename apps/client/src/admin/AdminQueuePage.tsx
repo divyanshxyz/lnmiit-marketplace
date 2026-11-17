@@ -10,6 +10,9 @@ import { Link } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/skeleton";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
@@ -29,7 +32,7 @@ import { BanConfirmDialog, TakeDownConfirmDialog } from "./ModerationDialogs";
 // newest-first (server order) — evidence-view rows for admins ONLY (the route's
 // RequireAuth + role gate is UX-only; the server's router-level
 // requireAuth()+requireAdmin stays authoritative, and a 403 from any admin API
-// mounts this page's destructive Alert slot).
+// mounts this page's ErrorState heading — the parsed server copy verbatim).
 //
 // Rows carry the target block (LISTING: 48px thumb + truncated title + muted
 // price — the title links ONLY while the listing is live; USER: 32px initials
@@ -53,6 +56,18 @@ import { BanConfirmDialog, TakeDownConfirmDialog } from "./ModerationDialogs";
 // Resolved rows render the action Badge (shared MODERATION_ACTION_LABELS) +
 // the D-04 audit byline "by {adminName} · {timeAgo}" and NO action buttons.
 //
+// Restyle wave (18-05): the h1 re-housed into the PageHeader masthead; the
+// page-scope queue failure (the 403 requireAdmin copy verbatim per D-02, else
+// the fixed network cause) re-housed into ErrorState (the WR-03
+// server-message convention, the 18-03/18-04 sibling precedent) with the ONE
+// "Try again" re-firing the queue query; the empty re-housed into EmptyState
+// WITHOUT an action (the good state keeps NO CTA — E5); a failed dialog-less
+// dismiss STAYS the destructive Alert above the list (Alert = row/panel
+// scope, ErrorState = page scope); resolved rows stamp their action on the
+// D-13 stamp signature (variant "stamp", muted ink — the Area-2 stamp
+// component, never a second treatment); the report-reason Badge stays a
+// category chip (outline).
+//
 // Server-truth posture (the 04-04 rule extends to moderation): success closes
 // the owning dialog and invalidates the queue + touched surfaces — rows, stamps,
 // and 404 states flip from REST, NEVER an optimistic flip. No mutation uses the
@@ -62,9 +77,14 @@ import { BanConfirmDialog, TakeDownConfirmDialog } from "./ModerationDialogs";
 // (ModerationDialogs — the ConfirmDeleteDialog composition verbatim); Dismiss
 // runs directly.
 
-// Copywriting Contract rows (binding).
+// Copywriting Contract rows (binding). NETWORK_ERROR_COPY is split into
+// cause/next-step for the ErrorState re-house (the FeedPage P10 precedent);
+// the combined constant stays the WR-03 sentinel — the AdminApiError fallback
+// and the dismiss-failure Alert keep it.
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
+const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
+const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_HEADING = "No open reports";
 const EMPTY_BODY =
   "When members report listings or users, they'll show up here for review.";
@@ -188,45 +208,39 @@ export function AdminQueuePage() {
   });
 
   const rows = queue.data ?? [];
-  // The parsed server message (all !ok responses ride AdminApiError — the 403
-  // requireAdmin copy verbatim per D-02); a raw thrown fetch (offline) gets
-  // the fixed network fallback — the DetailError query-failure convention.
+  // WR-03 server-message convention (the P10/18-03/18-04 sibling precedent):
+  // the parsed server message renders verbatim in the ErrorState heading when
+  // present (all !ok responses ride AdminApiError — the 403 requireAdmin copy
+  // verbatim per D-02); the fixed cause renders otherwise (a raw thrown fetch
+  // falls back to the combined sentinel, so the comparison routes it to the
+  // cause).
   const queueError =
     queue.error instanceof AdminApiError
       ? queue.error.message
       : NETWORK_ERROR_COPY;
-  // ONE destructive slot above the list (E5/E6): the queue fetch failure/403,
-  // or a failed dialog-less dismiss. The "Try again" affordance belongs to the
-  // query failure only.
-  const pageError = queue.isError
-    ? queueError
-    : dismissMutation.isError
-      ? dismissMutation.error instanceof AdminApiError
-        ? dismissMutation.error.message
-        : NETWORK_ERROR_COPY
-      : null;
+  const queryErrorHeading =
+    queue.isError && queueError !== NETWORK_ERROR_COPY
+      ? queueError
+      : NETWORK_ERROR_CAUSE;
+  // The mutation-failure Alert keeps the row/panel scope rule (ErrorState
+  // replaces the page only — the MyListingsPage precedent): a failed
+  // dialog-less dismiss renders the destructive Alert above the list, NO
+  // "Try again" (the affordance belongs to the query failure's ErrorState).
+  const pageError = dismissMutation.isError
+    ? dismissMutation.error instanceof AdminApiError
+      ? dismissMutation.error.message
+      : NETWORK_ERROR_COPY
+    : null;
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6">
       <div className="flex flex-col gap-4">
-        <h1 className="font-heading text-xl font-semibold">Moderation</h1>
+        {/* PageHeader masthead (18-05): title only — no meta/actions slots. */}
+        <PageHeader title="Moderation" />
 
         {pageError && (
           <Alert variant="destructive">
-            <AlertDescription className="flex items-center justify-between gap-3">
-              <span>{pageError}</span>
-              {queue.isError && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => void queue.refetch()}
-                >
-                  Try again
-                </Button>
-              )}
-            </AlertDescription>
+            <AlertDescription>{pageError}</AlertDescription>
           </Alert>
         )}
 
@@ -240,15 +254,30 @@ export function AdminQueuePage() {
               />
             ))}
           </div>
-        ) : queue.isError ? null : rows.length === 0 ? (
-          // Empty queue — the good state; NO CTA (UI-SPEC E5).
-          <div className="flex flex-col gap-2 py-16 text-center">
-            <h2 className="font-heading text-xl font-semibold">
-              {EMPTY_HEADING}
-            </h2>
-            <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-              {EMPTY_BODY}
-            </p>
+        ) : queue.isError ? (
+          // Page-scope queue failure (the 18-03/18-04 sibling precedent):
+          // re-housed into ErrorState — the parsed server message verbatim in
+          // the heading slot when present (the 403 requireAdmin copy), the
+          // fixed cause otherwise; body = the next-step sentence; the ONE
+          // "Try again" re-fires the queue query. No rows render from stale
+          // data.
+          <div className="mt-6">
+            <ErrorState
+              heading={queryErrorHeading}
+              body={NETWORK_ERROR_NEXT_STEP}
+              action={
+                <Button type="button" onClick={() => void queue.refetch()}>
+                  Try again
+                </Button>
+              }
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          // Empty queue — the good state; NO CTA (UI-SPEC E5). Re-housed into
+          // the EmptyState geometry (18-05) rendered WITHOUT an action — the
+          // absent action renders no button shell.
+          <div className="mt-6">
+            <EmptyState heading={EMPTY_HEADING} body={EMPTY_BODY} />
           </div>
         ) : (
           <div className="divide-y divide-border">
@@ -429,11 +458,15 @@ export function AdminQueuePage() {
                     </div>
                   ) : (
                     // Resolved: the action Badge + the D-04 audit byline, and
-                    // NO action buttons.
+                    // NO action buttons. The action Badge rides the D-13
+                    // stamp signature (18-05): variant "stamp" + muted ink —
+                    // the Area-2 stamp component reused, labels verbatim from
+                    // the shared map; the reason Badge above stays a category
+                    // chip (outline).
                     row.resolution && (
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge
-                          variant="outline"
+                          variant="stamp"
                           className="text-muted-foreground"
                         >
                           {MODERATION_ACTION_LABELS[row.resolution.action]}

@@ -166,7 +166,10 @@ describe("AdminQueuePage — row anatomy (S-admin)", () => {
     mountQueue(stubQueue([LISTING_ROW]));
     expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
     expect(screen.getByText("₹1,500")).toBeTruthy();
-    expect(screen.getByText("Scam or fraud")).toBeTruthy();
+    // The reason chip stays a category chip (outline) — never a stamp (D-13).
+    const reasonChip = screen.getByText("Scam or fraud");
+    expect(reasonChip.className).toContain("border-border");
+    expect(reasonChip.className).not.toContain("border-current");
     expect(screen.getByText("Seller asked for UPI upfront.")).toBeTruthy();
     expect(screen.getByText(/Reported by Reporter Rita · /)).toBeTruthy();
     expect(
@@ -195,7 +198,19 @@ describe("AdminQueuePage — row anatomy (S-admin)", () => {
 
   it("renders a resolved row: action Badge from the shared map + audit byline, and NO action buttons", async () => {
     mountQueue(stubQueue([RESOLVED_ROW]));
-    expect(await screen.findByText("Taken down")).toBeTruthy();
+    // Re-pinned (18-05): the action label rides the D-13 stamp signature —
+    // variant "stamp" with the muted ink on the rounded-xs stamp geometry,
+    // NOT the old outline chip (border-border retires from this badge).
+    const stamp = await screen.findByText("Taken down");
+    expect(stamp).toBeTruthy();
+    for (const cls of [
+      "text-muted-foreground",
+      "rounded-xs",
+      "border-current",
+    ]) {
+      expect(stamp.className).toContain(cls);
+    }
+    expect(stamp.className).not.toContain("border-border");
     expect(screen.getByText(/by Admin Ava · /)).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Take down listing" }),
@@ -484,6 +499,14 @@ describe("AdminQueuePage — dismiss, empty, and error states", () => {
     expect(
       await screen.findByRole("heading", { name: "No open reports" }),
     ).toBeTruthy();
+    // Re-pinned onto the EmptyState seam (18-05 re-house) — copy byte-identical;
+    // the heading rides the component's h2 (the heading role survives) and the
+    // re-house renders EmptyState WITHOUT an action.
+    const emptyState = document.querySelector('[data-slot="empty-state"]');
+    expect(emptyState).not.toBeNull();
+    expect(emptyState!.querySelector("h2")?.textContent).toBe(
+      "No open reports",
+    );
     expect(
       screen.getByText(
         "When members report listings or users, they'll show up here for review.",
@@ -493,9 +516,21 @@ describe("AdminQueuePage — dismiss, empty, and error states", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("mounts the destructive alert + Try again on a 403 (the server's requireAdmin stays authoritative)", async () => {
+  it("re-houses the 403 into ErrorState with the server copy verbatim in the heading slot and Try again re-firing the queue (the server's requireAdmin stays authoritative)", async () => {
     mountQueue(stubQueue(() => jsonRes(FORBIDDEN_BODY, 403)));
     expect(await screen.findByText("Admin access required.")).toBeTruthy();
+    // Re-pinned onto the ErrorState seam (18-05 re-house) with the WR-03
+    // server-message convention: the parsed 403 copy rides the heading slot
+    // verbatim; the fixed cause is absent; the body is the next-step sentence.
+    const errorState = document.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState!.querySelector("h2")?.textContent).toBe(
+      "Admin access required.",
+    );
+    expect(
+      screen.getByText("Check your connection and try again."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Can't reach the marketplace")).toBeNull();
     const retry = screen.getByRole("button", { name: "Try again" });
     expect(retry).toBeTruthy();
     await userEvent.click(retry);
@@ -504,7 +539,7 @@ describe("AdminQueuePage — dismiss, empty, and error states", () => {
     );
   });
 
-  it("mounts the fixed network fallback in the alert slot when the fetch throws", async () => {
+  it("re-houses the fixed network fallback into ErrorState when the fetch throws", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -512,11 +547,17 @@ describe("AdminQueuePage — dismiss, empty, and error states", () => {
       }),
     );
     mountQueue(vi.fn());
+    // Re-pinned onto the ErrorState seam (18-05 re-house): the fixed cause
+    // rides the heading slot and the next-step sentence the body — the
+    // combined sentinel no longer renders as one string.
     expect(
-      await screen.findByText(
-        "Can't reach the marketplace. Check your connection and try again.",
-      ),
+      await screen.findByText("Check your connection and try again."),
     ).toBeTruthy();
+    const errorState = document.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState!.querySelector("h2")?.textContent).toBe(
+      "Can't reach the marketplace",
+    );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });
