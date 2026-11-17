@@ -128,6 +128,30 @@ describe("GoogleSignInButton — fallback lane", () => {
     });
     expect(anchor.getAttribute("data-slot")).toBe("google-signin-fallback");
   });
+
+  it("a loader rejection logs console.warn with the typed rejection reason; the anchor stays (D-16 fix 3)", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    // NO window.google — the bounded timeout is the rejection path a
+    // blocked/offline script rides. 17-USER-SETUP.md:112's contingency checks
+    // the browser console for the loader's diagnostics: the typed Errors
+    // minted by the loader must surface on console.warn, and the anchor-stays
+    // behavior is unchanged.
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    render(<GoogleSignInButton />);
+    await vi.advanceTimersByTimeAsync(8000);
+    // The rejection reason reaches warn (the empty catch logged nothing — RED
+    // against the pre-fix code).
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const reason = warnSpy.mock.calls[0]?.[0] as Error;
+    expect(reason).toBeInstanceOf(Error);
+    expect(reason.message).toContain("GIS script did not load within 8000ms");
+    // The anchor-stays behavior is byte-unchanged by this fix.
+    expect(
+      document.querySelector('[data-slot="google-signin-fallback"]'),
+    ).not.toBeNull();
+  });
 });
 
 describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
