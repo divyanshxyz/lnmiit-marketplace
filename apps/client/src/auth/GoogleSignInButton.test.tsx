@@ -162,6 +162,34 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     ).toBeNull();
   });
 
+  it("a partial API without callable renderButton leaves the fallback anchor mounted (D-16 fix 1, 17-REVIEW WR-01)", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    // The stub-google-api pattern extended to the FAILURE shape: initialize is
+    // present (the loader's feature-detect passes) but renderButton is ABSENT —
+    // a partial/foreign API object. 17-REVIEW WR-01: the unconditional
+    // pre-renderButton DOM clear detaches the anchor before the throw, and the
+    // swallowing catch leaves an empty slot for the component's lifetime — the
+    // guard must keep the anchor serving the door instead.
+    const api = { initialize: vi.fn() } as unknown as GsiApiStub;
+    (window as unknown as { google?: unknown }).google = {
+      accounts: { id: api },
+    };
+    const { GoogleSignInButton } = await importComponentAndStore();
+    render(<GoogleSignInButton />);
+    // The loader resolved through the feature-detect path (initialize called
+    // once) — the swap effect then met the partial API. The anchor must STILL
+    // be mounted with its data-slot: no DOM mutation may precede the guard.
+    // Bare-assertion failure shape (the 17-02 lesson): querySelector keeps RED
+    // a scalar null-check — getByRole's element error embeds a prettyDOM dump
+    // that broke TAP evidence parseability.
+    await waitFor(() => expect(api.initialize).toHaveBeenCalledTimes(1));
+    const anchor = document.querySelector(
+      '[data-slot="google-signin-fallback"]',
+    );
+    expect(anchor).not.toBeNull();
+    expect(anchor?.getAttribute("data-slot")).toBe("google-signin-fallback");
+  });
+
   it("initialize is called exactly once per page across a double mount (Pitfall 3)", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
     const api = stubGoogleApi();
