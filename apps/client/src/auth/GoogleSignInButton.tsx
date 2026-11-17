@@ -218,8 +218,13 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
         });
         if (!cancelled) setGisReady(true); // only AFTER renderButton succeeded
       })
-      .catch(() => {
-        // Loader rejection/timeout/missing API — do nothing: the anchor stays.
+      .catch((reason: unknown) => {
+        // D-16 fix 3 (17-UI-REVIEW fix 2): the typed loader Errors (timeout /
+        // blocked script / missing API) surface on the console —
+        // 17-USER-SETUP.md:112's contingency checks the browser console for
+        // the loader's diagnostics. The anchor-stays behavior is unchanged:
+        // the rejection keeps the fallback anchor serving the door (D-01).
+        console.warn(reason);
       });
     return () => {
       cancelled = true;
