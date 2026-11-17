@@ -235,10 +235,10 @@ export function CompleteProfileScreen() {
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <Card className="max-w-sm p-6">
         <CardHeader>
-          <CardTitle className="font-heading text-2xl font-semibold">
+          <CardTitle className="font-heading text-[28px] leading-[1.2] font-semibold">
             Set up your profile
           </CardTitle>
-          <CardDescription>
+          <CardDescription className="text-base">
             How you&apos;ll appear to other students on the marketplace.
           </CardDescription>
         </CardHeader>

@@ -125,10 +125,10 @@ export function ProfileScreen() {
       <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
         <Card className="max-w-sm p-6">
           <CardHeader>
-            <CardTitle className="font-heading text-2xl font-semibold">
+            <CardTitle className="font-heading text-[28px] leading-[1.2] font-semibold">
               Edit your profile
             </CardTitle>
-            <CardDescription>
+            <CardDescription className="text-base">
               Update how you appear to other students.
             </CardDescription>
           </CardHeader>
@@ -168,7 +168,7 @@ export function ProfileScreen() {
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <Card className="max-w-sm p-6">
         <CardHeader>
-          <CardTitle className="font-heading text-2xl font-semibold">
+          <CardTitle className="font-heading text-[28px] leading-[1.2] font-semibold">
             Your profile
           </CardTitle>
         </CardHeader>
@@ -181,12 +181,12 @@ export function ProfileScreen() {
           <div className="flex items-center gap-4">
             <div
               aria-hidden
-              className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
+              className="flex size-12 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
             >
               {initialsOf(user.displayName ?? user.email)}
             </div>
             <h2
-              className="min-w-0 truncate text-xl font-semibold"
+              className="min-w-0 truncate font-heading text-xl font-semibold"
               title={user.displayName ?? user.email}
             >
               {user.displayName ?? user.email}
@@ -194,7 +194,7 @@ export function ProfileScreen() {
           </div>
           {/* Fixed order: Verified, hostel, batch — nulls omitted entirely. */}
           <div className="flex flex-wrap items-center gap-2">
-            <Badge className="badge-verified-glow">
+            <Badge variant="stamp" className="text-primary badge-verified-glow">
               <BadgeCheck />
               Verified
             </Badge>
@@ -228,10 +228,7 @@ export function ProfileScreen() {
               {CONFIRM_BODY}
             </Dialog.Description>
             <div className="flex justify-end gap-2">
-              <Dialog.Close
-                render={<Button variant="outline" />}
-                className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-sm font-medium hover:bg-muted"
-              >
+              <Dialog.Close render={<Button variant="outline" />}>
                 Stay signed in
               </Dialog.Close>
               <Button

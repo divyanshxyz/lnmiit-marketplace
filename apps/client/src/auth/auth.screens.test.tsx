@@ -1359,3 +1359,171 @@ describe("the Google-door OAuth chain carries from — AUTH-13 (roadmap criterio
     expect(screen.queryByText("home-probe")).not.toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// UI-13 restyle re-voices (18-06 — the auth wave's wrap-only commit): the five
+// CardTitles ride the display rung (font-heading text-[28px] leading-[1.2]
+// font-semibold — copy byte-identical on all five), every auth CardDescription
+// adds text-base (the body-prose rung over the primitive's muted default), the
+// VerifyOtp "Change email" link retires the accent ink for text-foreground
+// (the P9 body-links rule closes its last violation), and the ProfileScreen
+// Verified badge joins the stamp signature with the P10 seller-card ink. The
+// byte-locked P17 contract (door slot, fallback anchor, divider, banner
+// machinery, --g-* tokens, Card max-w-sm p-6 geometry) is pinned by the
+// describes ABOVE and receives zero diff here.
+// ---------------------------------------------------------------------------
+
+/** The display-rung class set every re-voiced CardTitle must carry. */
+const DISPLAY_RUNG_CLASSES = [
+  "font-heading",
+  "text-[28px]",
+  "leading-[1.2]",
+  "font-semibold",
+] as const;
+
+describe("auth restyle re-voices (UI-13, 18-06)", () => {
+  it("RequestOtp: title rides the display rung; description adds the body-prose size", () => {
+    renderAuthWithState({});
+    const title = document.querySelector('[data-slot="card-title"]');
+    expect(title?.textContent).toBe("Sign in to LNMIIT Marketplace");
+    for (const cls of DISPLAY_RUNG_CLASSES) {
+      expect(title?.className).toContain(cls);
+    }
+    // The old 24px heading rung is retired.
+    expect(title?.className).not.toContain("text-2xl");
+    const description = document.querySelector(
+      '[data-slot="card-description"]',
+    );
+    expect(description?.textContent).toBe(
+      "Use your campus email — we'll send a 6-digit code.",
+    );
+    expect(description?.className).toContain("text-base");
+    expect(description?.className).toContain("text-muted-foreground");
+  });
+
+  it("VerifyOtp: title + description re-voice; the Change-email link retires the accent ink (P9 body-links closure)", () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/auth/verify",
+            state: { email: "student@lnmiit.ac.in" },
+          },
+        ]}
+      >
+        <VerifyOtpScreen />
+      </MemoryRouter>,
+    );
+    const title = document.querySelector('[data-slot="card-title"]');
+    expect(title?.textContent).toBe("Verify your email");
+    for (const cls of DISPLAY_RUNG_CLASSES) {
+      expect(title?.className).toContain(cls);
+    }
+    expect(title?.className).not.toContain("text-2xl");
+    const description = document.querySelector(
+      '[data-slot="card-description"]',
+    );
+    expect(description?.className).toContain("text-base");
+    // The link ink re-pin: text-foreground, underline kept — text-primary gone.
+    const link = screen.getByText("Change email");
+    expect(link.className).toContain("text-foreground");
+    expect(link.className).not.toContain("text-primary");
+    expect(link.className).toContain("underline");
+    expect(link.className).toContain("underline-offset-4");
+  });
+
+  it("CompleteProfile: title + description re-voice (prefill untouched — D-17)", () => {
+    useSession.setState({
+      status: "needs-profile",
+      user: NEEDS_PROFILE_USER,
+    });
+    render(
+      <MemoryRouter>
+        <CompleteProfileScreen />
+      </MemoryRouter>,
+    );
+    const title = document.querySelector('[data-slot="card-title"]');
+    expect(title?.textContent).toBe("Set up your profile");
+    for (const cls of DISPLAY_RUNG_CLASSES) {
+      expect(title?.className).toContain(cls);
+    }
+    expect(title?.className).not.toContain("text-2xl");
+    const description = document.querySelector(
+      '[data-slot="card-description"]',
+    );
+    expect(description?.className).toContain("text-base");
+  });
+
+  it("Profile read card: title re-voice, the avatar joins the secondary idiom, the name heading gains font-heading, the Verified badge joins the stamp signature", () => {
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const { container } = renderProfile();
+    const title = document.querySelector('[data-slot="card-title"]');
+    expect(title?.textContent).toBe("Your profile");
+    for (const cls of DISPLAY_RUNG_CLASSES) {
+      expect(title?.className).toContain(cls);
+    }
+    expect(title?.className).not.toContain("text-2xl");
+    // The avatar joins the tree-wide idiom — the accent tint retired
+    // (size-12 rounded-full and the text scale kept).
+    const avatar = container.querySelector("div[aria-hidden='true']");
+    for (const cls of [
+      "size-12",
+      "rounded-full",
+      "bg-secondary",
+      "text-secondary-foreground",
+      "text-sm",
+      "font-semibold",
+    ]) {
+      expect(avatar?.className).toContain(cls);
+    }
+    expect(avatar?.className).not.toContain("bg-primary/10");
+    // The name h2 gains font-heading on its existing scale.
+    const nameHeading = container.querySelector("h2");
+    expect(nameHeading?.textContent).toBe("Test Student");
+    for (const cls of [
+      "font-heading",
+      "truncate",
+      "text-xl",
+      "font-semibold",
+    ]) {
+      expect(nameHeading?.className).toContain(cls);
+    }
+    // The Verified badge joins the stamp signature (the P10 seller-card
+    // treatment): the stamp geometry rides the primary ink with the glow kept.
+    const verified = Array.from(
+      container.querySelectorAll('[data-slot="badge"]'),
+    ).find((b) => b.textContent === "Verified");
+    expect(verified).toBeTruthy();
+    for (const cls of [
+      "badge-verified-glow",
+      "text-primary",
+      "rounded-xs",
+      "border-current",
+    ]) {
+      expect(verified?.className).toContain(cls);
+    }
+    // The hostel/batch badges stay outline chips (never stamps).
+    const hostelBadge = Array.from(
+      container.querySelectorAll('[data-slot="badge"]'),
+    ).find((b) => b.textContent === "BH1");
+    expect(hostelBadge?.className).toContain("border-border");
+    expect(hostelBadge?.className).not.toContain("border-current");
+  });
+
+  it("Profile edit card: title + description re-voice via the same in-place swap (the shared controls and prefill untouched — D-17)", async () => {
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const user = userEvent.setup();
+    renderProfile();
+    await user.click(screen.getByRole("button", { name: "Edit profile" }));
+    const title = document.querySelector('[data-slot="card-title"]');
+    expect(title?.textContent).toBe("Edit your profile");
+    for (const cls of DISPLAY_RUNG_CLASSES) {
+      expect(title?.className).toContain(cls);
+    }
+    expect(title?.className).not.toContain("text-2xl");
+    const description = document.querySelector(
+      '[data-slot="card-description"]',
+    );
+    expect(description?.className).toContain("text-base");
+  });
+});

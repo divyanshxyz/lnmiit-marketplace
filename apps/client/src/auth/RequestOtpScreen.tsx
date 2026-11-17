@@ -143,10 +143,10 @@ export function RequestOtpScreen() {
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <Card className="max-w-sm p-6">
         <CardHeader>
-          <CardTitle className="font-heading text-2xl font-semibold">
+          <CardTitle className="font-heading text-[28px] leading-[1.2] font-semibold">
             Sign in to LNMIIT Marketplace
           </CardTitle>
-          <CardDescription>
+          <CardDescription className="text-base">
             Use your campus email — we&apos;ll send a 6-digit code.
           </CardDescription>
         </CardHeader>

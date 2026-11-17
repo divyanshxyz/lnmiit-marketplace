@@ -151,10 +151,10 @@ export function VerifyOtpScreen() {
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <Card className="max-w-sm p-6">
         <CardHeader>
-          <CardTitle className="font-heading text-2xl font-semibold">
+          <CardTitle className="font-heading text-[28px] leading-[1.2] font-semibold">
             Verify your email
           </CardTitle>
-          <CardDescription>
+          <CardDescription className="text-base">
             Enter the 6-digit code we sent to {email}.
           </CardDescription>
         </CardHeader>
@@ -210,7 +210,7 @@ export function VerifyOtpScreen() {
             <Link
               to="/auth"
               state={{ email }}
-              className="text-sm text-primary underline underline-offset-4"
+              className="text-sm text-foreground underline underline-offset-4"
             >
               Change email
             </Link>
