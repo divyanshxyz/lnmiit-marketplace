@@ -162,6 +162,28 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     ).toBeNull();
   });
 
+  it("the GIS lane width clamps to the measured container lane — 279 worst-case column (D-16 fix 2)", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    const { container } = render(<GoogleSignInButton />);
+    // jsdom measures clientWidth as 0 (Pitfall 2) — stub the 375px-viewport
+    // worst-case lane (the 279px CardContent column) BEFORE the swap's async
+    // continuation reads it: render() returns after act flushes the effect,
+    // and the .then continuation only runs on the next microtask tick, so the
+    // synchronous stub lands first.
+    const slot = container.querySelector('[data-slot="google-signin"]');
+    if (!slot) throw new Error("the door slot is missing");
+    Object.defineProperty(slot, "clientWidth", {
+      value: 279,
+      configurable: true,
+    });
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    // The container-measured clamp (17-UI-REVIEW fix 1): the Google-owned
+    // 336px iframe must not spill out of a narrower lane.
+    expect(api.renderButton.mock.calls[0]?.[1]?.width).toBe("279");
+  });
+
   it("a partial API without callable renderButton leaves the fallback anchor mounted (D-16 fix 1, 17-REVIEW WR-01)", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
     // The stub-google-api pattern extended to the FAILURE shape: initialize is
