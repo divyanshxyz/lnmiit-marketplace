@@ -136,8 +136,17 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     const api = stubGoogleApi();
     const { GoogleSignInButton } = await importComponentAndStore();
     const { container } = render(<GoogleSignInButton />);
-    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    // jsdom measures clientWidth as 0 (Pitfall 2) — stub the DESKTOP lane
+    // (336, the reserved max-w-sm p-6 content width) BEFORE the swap's async
+    // continuation reads it, so the byte-exact width assertion keeps pinning
+    // the door's official max under the container-measured clamp (D-16 fix 2).
     const slot = container.querySelector('[data-slot="google-signin"]');
+    if (!slot) throw new Error("the door slot is missing");
+    Object.defineProperty(slot, "clientWidth", {
+      value: 336,
+      configurable: true,
+    });
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
     expect(api.renderButton.mock.calls[0]?.[0]).toBe(slot);
     expect(api.renderButton.mock.calls[0]?.[1]).toMatchObject({
       text: "continue_with",

@@ -208,7 +208,11 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
           text: "continue_with",
           theme: resolved === "dark" ? "outline_dark" : "outline",
           size: "large",
-          width: "336",
+          // D-16 fix 2 (17-UI-REVIEW fix 1): the container-measured clamp —
+          // the Google-owned 336px iframe must not spill out of a narrower
+          // lane (279px CardContent column at a 375px viewport). Official
+          // 400px max respected (336 is this door's max); no invented floor.
+          width: String(Math.min(336, containerRef.current.clientWidth)),
           locale: "en",
           click_listener: () => startGoogleFlow(from),
         });
