@@ -1,5 +1,5 @@
 import { isSafeReturnPath } from "@lnm/shared";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "../stores/theme";
 
 // The Google door (AUTH-06 client attach leg, 17-01): a full-width reserved
@@ -173,6 +173,10 @@ interface GoogleSignInButtonProps {
 
 export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  // D-16 fix 1 (17-REVIEW WR-01): the declarative restore flag. False keeps
+  // the fallback anchor mounted (first paint, failed swap, partial API);
+  // true only AFTER renderButton returns successfully unmounts it.
+  const [gisReady, setGisReady] = useState(false);
   const resolved = useTheme((s) => s.resolved);
   // Public OAuth identifier by design (the secret stays server-only) — absent
   // env means the GIS lane is INERT: no script injection, no throw (deliberate
@@ -180,18 +184,26 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
   // serves the door and the server lands `unavailable`).
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
-  // The swap effect: when the env is present and the loader resolves, clear
-  // the container (removing the fallback anchor) and renderButton with the
-  // exact UI-SPEC config. Re-runs on theme flips — the container is cleared
-  // and renderButton re-issued with the new theme while initialize stays
+  // The swap effect: when the env is present and the loader resolves,
+  // renderButton with the exact UI-SPEC config. Re-runs on theme flips —
+  // renderButton is re-issued with the new theme while initialize stays
   // single-call (A5); on rejection the anchor simply stays (D-01).
+  //
+  // D-16 fix 1 (17-REVIEW WR-01): the API shape is guarded BEFORE any DOM
+  // mutation. gsiApi() feature-detection proves only that
+  // window.google.accounts.id exists — a partial/foreign API without a
+  // callable renderButton returns early (the anchor stays; the door never
+  // empties). No pre-renderButton DOM clear exists: renderButton renders its
+  // own DOM synchronously and clears/appends its own node (17-REVIEW note).
+  // gisReady flips only AFTER renderButton returns — the anchor unmounts
+  // declaratively on success and re-mounts declaratively on failure.
   useEffect(() => {
     if (!clientId || !containerRef.current) return;
     let cancelled = false;
     loadGsi(clientId)
       .then((api) => {
         if (cancelled || !containerRef.current) return;
-        containerRef.current.replaceChildren();
+        if (typeof api.renderButton !== "function") return; // keep the anchor
         api.renderButton(containerRef.current, {
           text: "continue_with",
           theme: resolved === "dark" ? "outline_dark" : "outline",
@@ -200,6 +212,7 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
           locale: "en",
           click_listener: () => startGoogleFlow(from),
         });
+        if (!cancelled) setGisReady(true); // only AFTER renderButton succeeded
       })
       .catch(() => {
         // Loader rejection/timeout/missing API — do nothing: the anchor stays.
@@ -215,21 +228,23 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
       data-slot="google-signin"
       className="flex h-10 w-full"
     >
-      <button
-        type="button"
-        data-slot="google-signin-fallback"
-        onClick={() => startGoogleFlow(from)}
-        className="flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-(--g-button-stroke) bg-(--g-button-fill) px-3 text-sm font-medium text-(--g-button-ink)"
-      >
-        <img
-          src="/assets/google-g.svg"
-          alt=""
-          width={20}
-          height={20}
-          aria-hidden="true"
-        />
-        Continue with Google
-      </button>
+      {gisReady ? null : (
+        <button
+          type="button"
+          data-slot="google-signin-fallback"
+          onClick={() => startGoogleFlow(from)}
+          className="flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-(--g-button-stroke) bg-(--g-button-fill) px-3 text-sm font-medium text-(--g-button-ink)"
+        >
+          <img
+            src="/assets/google-g.svg"
+            alt=""
+            width={20}
+            height={20}
+            aria-hidden="true"
+          />
+          Continue with Google
+        </button>
+      )}
     </div>
   );
 }
