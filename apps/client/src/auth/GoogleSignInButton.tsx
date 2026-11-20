@@ -6,8 +6,23 @@ import { useTheme } from "../stores/theme";
 // 336x40 slot whose FIRST PAINT is the brand-token fallback anchor (D-01/D-02).
 // The anchor is BOTH the loading affordance and the script-failure state — no
 // separate skeleton exists (D-02). When VITE_GOOGLE_CLIENT_ID is present, the
-// GIS loader swaps Google's own renderButton into this same container (reserved
-// geometry, instant swap — no transition, Phase 20 owns motion).
+// GIS loader swaps Google's own renderButton into a DEDICATED UNMANAGED inner
+// div — the google-signin-target seam — and the fallback anchor is a SIBLING
+// of that div, toggled declaratively via hidden (never unmounted).
+//
+// DOM-ownership discipline (G-17-1, closed by 17-04): the REAL GIS renderButton
+// imperatively CLEARS the element it receives and appends its own node —
+// field-diagnosed 2026-11-20 (17-UAT): the clear gutted the React-managed
+// fallback, then the setGisReady(true) commit threw NotFoundError and React
+// unmounted the whole root — /auth rendered BLANK in real browsers. The
+// structure therefore holds three invariants: (a) renderButton is handed ONLY
+// the target div, whose children React never manages — whatever the script
+// does inside it cannot touch a React-managed node, so no commit can throw;
+// (b) the fallback is an always-mounted hidden-toggled sibling, never deleted
+// from the tree; (c) NO pre-renderButton DOM clear exists anywhere in the swap
+// effect. Theme flips re-issue renderButton into the SAME target div — the
+// real script's self-clear re-renders single-surface (18-REVIEW WR-01 resolved
+// structurally).
 //
 // Click contract (research Pattern 2): a FULL-PAGE navigation to the Phase 16
 // start route — window.location.assign only; the JSON fetch helper is never
@@ -172,10 +187,15 @@ interface GoogleSignInButtonProps {
 }
 
 export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  // The renderButton host (G-17-1): a DEDICATED inner div whose children React
+  // NEVER manages. The outer container keeps data-slot="google-signin" and
+  // carries NO ref — exactly one ref exists, on the target div.
+  const targetRef = useRef<HTMLDivElement>(null);
   // D-16 fix 1 (17-REVIEW WR-01): the declarative restore flag. False keeps
-  // the fallback anchor mounted (first paint, failed swap, partial API);
-  // true only AFTER renderButton returns successfully unmounts it.
+  // the fallback anchor mounted AND visible (first paint, failed swap,
+  // partial API); true only AFTER renderButton returns successfully — since
+  // G-17-1 the fallback is never unmounted: it stays an always-mounted
+  // hidden-toggled sibling (hidden = display:none via preflight, role-absent).
   const [gisReady, setGisReady] = useState(false);
   const resolved = useTheme((s) => s.resolved);
   // Public OAuth identifier by design (the secret stays server-only) — absent
@@ -185,34 +205,43 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
   // The swap effect: when the env is present and the loader resolves,
-  // renderButton with the exact UI-SPEC config. Re-runs on theme flips —
-  // renderButton is re-issued with the new theme while initialize stays
-  // single-call (A5); on rejection the anchor simply stays (D-01).
+  // renderButton with the exact UI-SPEC config into the UNMANAGED target div.
+  // Re-runs on theme flips — renderButton is re-issued with the new theme into
+  // the SAME target div: the real script clears its container itself (the
+  // G-17-1 field diagnosis), so the re-issue re-renders single-surface —
+  // 18-REVIEW WR-01's append-vs-replace concern is resolved structurally,
+  // because the target's children are never React-managed. On rejection the
+  // fallback simply stays visible (D-01).
   //
   // D-16 fix 1 (17-REVIEW WR-01): the API shape is guarded BEFORE any DOM
   // mutation. gsiApi() feature-detection proves only that
   // window.google.accounts.id exists — a partial/foreign API without a
-  // callable renderButton returns early (the anchor stays; the door never
-  // empties). No pre-renderButton DOM clear exists: renderButton renders its
-  // own DOM synchronously and clears/appends its own node (17-REVIEW note).
-  // gisReady flips only AFTER renderButton returns — the anchor unmounts
-  // declaratively on success and re-mounts declaratively on failure.
+  // callable renderButton returns early (the fallback stays; the door never
+  // empties). No pre-renderButton DOM clear exists: the real renderButton
+  // clears/appends its own node imperatively (the G-17-1 field diagnosis) —
+  // which is exactly why it is handed the unmanaged target div whose children
+  // React never manages, so no React commit can ever conflict with its
+  // writes. gisReady flips only AFTER renderButton returns — the fallback
+  // hides declaratively on success and re-shows declaratively on failure.
   useEffect(() => {
-    if (!clientId || !containerRef.current) return;
+    if (!clientId || !targetRef.current) return;
     let cancelled = false;
     loadGsi(clientId)
       .then((api) => {
-        if (cancelled || !containerRef.current) return;
-        if (typeof api.renderButton !== "function") return; // keep the anchor
-        api.renderButton(containerRef.current, {
+        if (cancelled || !targetRef.current) return;
+        if (typeof api.renderButton !== "function") return; // keep the fallback
+        api.renderButton(targetRef.current, {
           text: "continue_with",
           theme: resolved === "dark" ? "outline_dark" : "outline",
           size: "large",
-          // D-16 fix 2 (17-UI-REVIEW fix 1): the container-measured clamp —
+          // D-16 fix 2 (17-UI-REVIEW fix 1): the target-measured clamp —
           // the Google-owned 336px iframe must not spill out of a narrower
           // lane (279px CardContent column at a 375px viewport). Official
           // 400px max respected (336 is this door's max); no invented floor.
-          width: String(Math.min(336, containerRef.current.clientWidth)),
+          // The target div's lane is identical to the outer container's (a
+          // w-full child of the same reserved h-10 lane), so the measurement
+          // the clamp reads is unchanged by the G-17-1 restructure.
+          width: String(Math.min(336, targetRef.current.clientWidth)),
           locale: "en",
           click_listener: () => startGoogleFlow(from),
         });
@@ -232,28 +261,42 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
   }, [clientId, resolved, from]);
 
   return (
-    <div
-      ref={containerRef}
-      data-slot="google-signin"
-      className="flex h-10 w-full"
-    >
-      {gisReady ? null : (
-        <button
-          type="button"
-          data-slot="google-signin-fallback"
-          onClick={() => startGoogleFlow(from)}
-          className="flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-(--g-button-stroke) bg-(--g-button-fill) px-3 text-sm font-medium text-(--g-button-ink)"
-        >
-          <img
-            src="/assets/google-g.svg"
-            alt=""
-            width={20}
-            height={20}
-            aria-hidden="true"
-          />
-          Continue with Google
-        </button>
-      )}
+    <div data-slot="google-signin" className="grid h-10 w-full">
+      {/* The renderButton host (G-17-1): the real GIS script imperatively
+          clears/appends inside the element it is handed, so it receives this
+          dedicated inner div whose children React NEVER manages — no React
+          commit can ever throw removeChild against Google's writes. NO React
+          children, ever, and no pre-renderButton clear anywhere. */}
+      <div
+        ref={targetRef}
+        data-slot="google-signin-target"
+        className="col-start-1 row-start-1 h-10 w-full"
+      />
+      {/* The fallback anchor (D-01/D-02): an ALWAYS-MOUNTED sibling of the
+          target — never its child — sharing the same grid cell so the reserved
+          336x40 lane serves whichever surface is active with zero shift. The
+          hidden toggle (bound to gisReady) is declarative: first paint shows
+          it, the successful swap hides it, a failed swap re-shows it — it is
+          never
+          deleted from the tree (G-17-1). Tailwind 4 preflight's [hidden]
+          { display: none !important } makes the toggle win over the anchor's
+          display classes. */}
+      <button
+        type="button"
+        data-slot="google-signin-fallback"
+        hidden={gisReady}
+        onClick={() => startGoogleFlow(from)}
+        className="col-start-1 row-start-1 flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-(--g-button-stroke) bg-(--g-button-fill) px-3 text-sm font-medium text-(--g-button-ink)"
+      >
+        <img
+          src="/assets/google-g.svg"
+          alt=""
+          width={20}
+          height={20}
+          aria-hidden="true"
+        />
+        Continue with Google
+      </button>
     </div>
   );
 }

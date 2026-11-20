@@ -10,9 +10,11 @@ import type { Mock } from "vitest";
 //      navigates full-page to the start URL.
 //   2. GIS lane — with window.google.accounts.id stubbed (simulating an
 //      already-loaded script) and the env present, renderButton receives the
-//      container and the EXACT UI-SPEC config; initialize stays single-call
-//      across remounts; theme flips re-issue renderButton into a cleared
-//      container.
+//      dedicated unmanaged target div (data-slot="google-signin-target") and
+//      the EXACT UI-SPEC config; initialize stays single-call across remounts;
+//      theme flips re-issue renderButton into the SAME unmanaged target while
+//      the fallback stays mounted behind the hidden toggle (G-17-1). The
+//      container-clearing crash class (the REAL GIS mutation) is pinned too.
 //
 // Harness idiom (07 both-env-shape): the component's GIS loader singleton is
 // MODULE-SCOPED state, so vi.resetModules() in beforeEach + dynamic re-import
@@ -155,23 +157,27 @@ describe("GoogleSignInButton — fallback lane", () => {
 });
 
 describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
-  it("renderButton receives the container and the exact UI-SPEC config; the anchor is removed after the swap", async () => {
+  it("renderButton receives the unmanaged target and the exact UI-SPEC config; the anchor is hidden after the swap", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
     const api = stubGoogleApi();
     const { GoogleSignInButton } = await importComponentAndStore();
     const { container } = render(<GoogleSignInButton />);
     // jsdom measures clientWidth as 0 (Pitfall 2) — stub the DESKTOP lane
-    // (336, the reserved max-w-sm p-6 content width) BEFORE the swap's async
-    // continuation reads it, so the byte-exact width assertion keeps pinning
-    // the door's official max under the container-measured clamp (D-16 fix 2).
-    const slot = container.querySelector('[data-slot="google-signin"]');
-    if (!slot) throw new Error("the door slot is missing");
-    Object.defineProperty(slot, "clientWidth", {
+    // (336, the reserved max-w-sm p-6 content width) on the TARGET div before
+    // the swap's async continuation reads it, so the byte-exact width
+    // assertion keeps pinning the door's official max under the
+    // target-measured clamp (D-16 fix 2). The target is a w-full child of the
+    // same reserved container, so the measured lane is identical.
+    const target = container.querySelector(
+      '[data-slot="google-signin-target"]',
+    );
+    if (!target) throw new Error("the unmanaged render target is missing");
+    Object.defineProperty(target, "clientWidth", {
       value: 336,
       configurable: true,
     });
     await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
-    expect(api.renderButton.mock.calls[0]?.[0]).toBe(slot);
+    expect(api.renderButton.mock.calls[0]?.[0]).toBe(target);
     expect(api.renderButton.mock.calls[0]?.[1]).toMatchObject({
       text: "continue_with",
       theme: "outline",
@@ -190,9 +196,18 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     expect(
       Object.keys(api.renderButton.mock.calls[0]?.[1] ?? {}).sort(),
     ).toEqual(["click_listener", "locale", "size", "text", "theme", "width"]);
-    expect(
-      container.querySelector('[data-slot="google-signin-fallback"]'),
-    ).toBeNull();
+    // Re-pinned (G-17-1): the fallback is never deleted from the tree — it
+    // stays mounted as a hidden-toggled sibling (hidden attribute set, so it
+    // drops out of the accessibility tree and every getByRole pin survives).
+    const fallback = container.querySelector(
+      '[data-slot="google-signin-fallback"]',
+    );
+    expect(fallback).not.toBeNull();
+    expect(fallback?.hasAttribute("hidden")).toBe(true);
+    const inaccessibleFallback = screen.queryByRole("button", {
+      name: "Continue with Google",
+    });
+    expect(inaccessibleFallback).toBeNull();
   });
 
   it("the GIS lane width clamps to the measured container lane — 279 worst-case column (D-16 fix 2)", async () => {
@@ -201,13 +216,17 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     const { GoogleSignInButton } = await importComponentAndStore();
     const { container } = render(<GoogleSignInButton />);
     // jsdom measures clientWidth as 0 (Pitfall 2) — stub the 375px-viewport
-    // worst-case lane (the 279px CardContent column) BEFORE the swap's async
-    // continuation reads it: render() returns after act flushes the effect,
-    // and the .then continuation only runs on the next microtask tick, so the
-    // synchronous stub lands first.
-    const slot = container.querySelector('[data-slot="google-signin"]');
-    if (!slot) throw new Error("the door slot is missing");
-    Object.defineProperty(slot, "clientWidth", {
+    // worst-case lane (the 279px CardContent column) on the TARGET div before
+    // the swap's async continuation reads it: render() returns after act
+    // flushes the effect, and the .then continuation only runs on the next
+    // microtask tick, so the synchronous stub lands first. The target div's
+    // lane is identical to the outer container's (D-16 fix 2 reads the target
+    // since the G-17-1 restructure).
+    const target = container.querySelector(
+      '[data-slot="google-signin-target"]',
+    );
+    if (!target) throw new Error("the unmanaged render target is missing");
+    Object.defineProperty(target, "clientWidth", {
       value: 279,
       configurable: true,
     });
@@ -288,7 +307,7 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     junk.unmount();
   });
 
-  it("theme flip clears the container and re-issues renderButton with outline_dark while initialize stays single-call", async () => {
+  it("theme flip re-issues renderButton into the same unmanaged target with outline_dark while initialize stays single-call", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
     const api = stubGoogleApi();
     const { GoogleSignInButton, useTheme } = await importComponentAndStore();
@@ -298,17 +317,28 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
 
     useTheme.setState({ resolved: "dark" });
     await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(2));
-    // The swap re-issued into a CLEARED container (the first GIS render —
-    // anchor or iframe — is gone), with the dark theme, and initialize
-    // stayed single-call (A5).
+    // The swap re-issued into the SAME unmanaged target div (the real script
+    // clears its container itself — the G-17-1 field diagnosis — so the
+    // re-issue re-renders single-surface; 18-REVIEW WR-01 resolved
+    // structurally), with the dark theme, and initialize stayed single-call
+    // (A5).
     expect(api.renderButton.mock.calls[1]?.[1]?.theme).toBe("outline_dark");
     expect(api.renderButton.mock.calls[1]?.[0]).toBe(
-      container.querySelector('[data-slot="google-signin"]'),
+      container.querySelector('[data-slot="google-signin-target"]'),
     );
     expect(api.initialize).toHaveBeenCalledTimes(1);
-    expect(
-      container.querySelector('[data-slot="google-signin-fallback"]'),
-    ).toBeNull();
+    // Re-pinned (G-17-1): the fallback is never deleted from the tree — it
+    // stays mounted as a hidden-toggled sibling (hidden attribute set, so it
+    // drops out of the accessibility tree and every getByRole pin survives).
+    const fallback = container.querySelector(
+      '[data-slot="google-signin-fallback"]',
+    );
+    expect(fallback).not.toBeNull();
+    expect(fallback?.hasAttribute("hidden")).toBe(true);
+    const inaccessibleFallback = screen.queryByRole("button", {
+      name: "Continue with Google",
+    });
+    expect(inaccessibleFallback).toBeNull();
   });
 
   it("a container-clearing renderButton — the real GIS mutation — cannot gut the React root (G-17-1)", async () => {
