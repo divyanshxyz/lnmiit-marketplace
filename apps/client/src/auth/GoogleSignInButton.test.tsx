@@ -204,10 +204,16 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     );
     expect(fallback).not.toBeNull();
     expect(fallback?.hasAttribute("hidden")).toBe(true);
-    const inaccessibleFallback = screen.queryByRole("button", {
+    // Re-pinned (G-17-2, strengthened single-surface pin): queryByRole throws
+    // on multiple matches, so this query resolving to exactly one element
+    // whose data-slot is the overlay seam simultaneously proves the hidden
+    // fallback stays role-absent AND pins the overlay's accessible name —
+    // post-swap the ONLY accessible button named "Continue with Google" is
+    // the capture overlay.
+    const soleDoor = screen.queryByRole("button", {
       name: "Continue with Google",
     });
-    expect(inaccessibleFallback).toBeNull();
+    expect(soleDoor?.getAttribute("data-slot")).toBe("google-signin-overlay");
   });
 
   it("the GIS lane width clamps to the measured container lane — 279 worst-case column (D-16 fix 2)", async () => {
@@ -364,10 +370,14 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     );
     expect(fallback).not.toBeNull();
     expect(fallback?.hasAttribute("hidden")).toBe(true);
-    const inaccessibleFallback = screen.queryByRole("button", {
+    // Re-pinned (G-17-2, strengthened single-surface pin): the query finding
+    // exactly one element — the overlay seam — IS the persistence proof (it
+    // survived the effect re-run) and simultaneously proves the hidden
+    // fallback stays role-absent after the flip.
+    const soleDoor = screen.queryByRole("button", {
       name: "Continue with Google",
     });
-    expect(inaccessibleFallback).toBeNull();
+    expect(soleDoor?.getAttribute("data-slot")).toBe("google-signin-overlay");
   });
 
   it("a container-clearing renderButton — the real GIS mutation — cannot gut the React root (G-17-1)", async () => {
@@ -406,10 +416,14 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     );
     expect(fallback).not.toBeNull();
     expect(fallback?.hasAttribute("hidden")).toBe(true);
-    const inaccessibleFallback = screen.queryByRole("button", {
+    // Re-pinned (G-17-2, strengthened single-surface pin): the query resolving
+    // to exactly the overlay seam additionally proves the overlay SURVIVES a
+    // container-clearing renderButton — it is React-managed, outside the
+    // target the script clears — and remains the only accessible door.
+    const soleDoor = screen.queryByRole("button", {
       name: "Continue with Google",
     });
-    expect(inaccessibleFallback).toBeNull();
+    expect(soleDoor?.getAttribute("data-slot")).toBe("google-signin-overlay");
     // ...and the outer seam is still mounted — the React root never unmounted.
     expect(
       container.querySelector('[data-slot="google-signin"]'),

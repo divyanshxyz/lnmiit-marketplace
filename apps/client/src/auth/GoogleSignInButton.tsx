@@ -32,6 +32,22 @@ import { useTheme } from "../stores/theme";
 // server re-validates at embed, google.auth.service.ts:103). Junk or absent
 // `from` yields the bare start URL (fail closed).
 //
+// Capture overlay (G-17-2, closed by 17-05): field-diagnosed 2026-11-21
+// (17-UAT, two independent browsers), the LIVE GIS build opens its OWN flow on
+// button click — a chooser popup plus an id_token sign-in popup — even with
+// only the click listener configured (the 17-RESEARCH premise "the click
+// listener initiates no GIS flow" is refuted; the popups dead-end and in Edge
+// stick on a blank transform page). While the swap has succeeded, a
+// transparent, keyboard-accessible, React-managed overlay therefore sits ABOVE
+// the unmanaged target — the container's last child, absolutely positioned
+// over the identical reserved lane — and intercepts every pointer event before
+// Google's iframe can receive one, then drives the SAME startGoogleFlow
+// navigation. It carries the interactive button role and the accessible name
+// because the iframe's own accessibility is unreachable cross-origin; the
+// click listener stays wired as the defense-in-depth belt driving the same
+// navigation if GIS's surface ever receives a click anyway. Pre-swap the
+// overlay is absent and the visible fallback handles its own clicks natively.
+//
 // Styling is the CONTAINER only — the GIS-rendered button is Google-owned fixed
 // geometry (UI-SPEC standing rule 2): no CSS/filter overrides inside it, ever.
 // The anchor's colors ride the --g-* custom properties declared in index.css
@@ -261,7 +277,7 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
   }, [clientId, resolved, from]);
 
   return (
-    <div data-slot="google-signin" className="grid h-10 w-full">
+    <div data-slot="google-signin" className="relative grid h-10 w-full">
       {/* The renderButton host (G-17-1): the real GIS script imperatively
           clears/appends inside the element it is handed, so it receives this
           dedicated inner div whose children React NEVER manages — no React
@@ -297,6 +313,42 @@ export function GoogleSignInButton({ from }: GoogleSignInButtonProps) {
         />
         Continue with Google
       </button>
+      {/* The capture overlay (G-17-2, closed by 17-05): while the swap has
+          succeeded, this transparent, keyboard-accessible, React-managed
+          overlay is the container's LAST child — a positioned element paints
+          above the in-flow target and the hidden fallback in the same stacking
+          context, so no z-index arms race exists — and owns every pointer
+          event over the branded button: Google's cross-origin iframe never
+          receives one, so GIS's own dead-ending chooser + id_token transform
+          popups never open (the 17-RESEARCH premise refuted, 17-UAT
+          G-17-2). Click, Enter, and Space all drive the SAME startGoogleFlow
+          navigation; the interactive button role and accessible name live
+          here because the iframe's own accessibility is unreachable
+          cross-origin. It is NEVER a child of the target div and never
+          replaces the fallback — fully React-owned, so it persists untouched
+          across renderButton re-issues (theme flips), while the click
+          listener stays wired as the defense-in-depth belt driving the same
+          navigation if GIS's surface ever receives a click anyway. Its
+          className carries positioning utilities ONLY — transparency IS the
+          fix, the GIS button stays pixel-identical. Pre-swap it is absent
+          (conditionally rendered) and the visible fallback handles its own
+          clicks natively. */}
+      {gisReady && (
+        <div
+          data-slot="google-signin-overlay"
+          role="button"
+          tabIndex={0}
+          aria-label="Continue with Google"
+          onClick={() => startGoogleFlow(from)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              startGoogleFlow(from);
+            }
+          }}
+          className="absolute inset-0 cursor-pointer"
+        />
+      )}
     </div>
   );
 }
