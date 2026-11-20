@@ -310,4 +310,50 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
       container.querySelector('[data-slot="google-signin-fallback"]'),
     ).toBeNull();
   });
+
+  it("a container-clearing renderButton — the real GIS mutation — cannot gut the React root (G-17-1)", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    // Mirror the REAL GIS mutation observed in the field (G-17-1): renderButton
+    // imperatively CLEARS the element it receives and appends its own node.
+    // jsdom never fetches the external script (Pitfall 7), so a stub that
+    // reproduces the real DOM behavior is the only way CI can see the crash
+    // class — a no-op stub is blind to exactly the mutation that blanked /auth
+    // (the clear gutted the React-managed fallback, then the gisReady commit
+    // threw NotFoundError and React unmounted the whole root).
+    api.renderButton.mockImplementation((target: HTMLElement) => {
+      target.replaceChildren();
+      const gisNode = document.createElement("div");
+      gisNode.setAttribute("data-testid", "gis-button-node");
+      target.appendChild(gisNode);
+    });
+    const { GoogleSignInButton } = await importComponentAndStore();
+    const { container } = render(<GoogleSignInButton />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    // Post-commit invariants: Google's node landed INSIDE the dedicated
+    // unmanaged target — React never manages the target's children, so the
+    // clear/append cannot touch a React-managed node...
+    const target = container.querySelector(
+      '[data-slot="google-signin-target"]',
+    );
+    expect(target).not.toBeNull();
+    expect(
+      target?.querySelector('[data-testid="gis-button-node"]'),
+    ).not.toBeNull();
+    // ...the fallback is never deleted from the tree — it stays mounted as a
+    // hidden-toggled sibling (hidden attribute set, therefore role-absent)...
+    const fallback = container.querySelector(
+      '[data-slot="google-signin-fallback"]',
+    );
+    expect(fallback).not.toBeNull();
+    expect(fallback?.hasAttribute("hidden")).toBe(true);
+    const inaccessibleFallback = screen.queryByRole("button", {
+      name: "Continue with Google",
+    });
+    expect(inaccessibleFallback).toBeNull();
+    // ...and the outer seam is still mounted — the React root never unmounted.
+    expect(
+      container.querySelector('[data-slot="google-signin"]'),
+    ).not.toBeNull();
+  });
 });
