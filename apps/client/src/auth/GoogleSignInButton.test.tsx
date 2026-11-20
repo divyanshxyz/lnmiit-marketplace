@@ -236,7 +236,7 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     expect(api.renderButton.mock.calls[0]?.[1]?.width).toBe("279");
   });
 
-  it("a partial API without callable renderButton leaves the fallback anchor mounted (D-16 fix 1, 17-REVIEW WR-01)", async () => {
+  it("a partial API without callable renderButton leaves the fallback anchor mounted and the overlay absent — the visible fallback still navigates (D-16 fix 1, 17-REVIEW WR-01, G-17-2)", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
     // The stub-google-api pattern extended to the FAILURE shape: initialize is
     // present (the loader's feature-detect passes) but renderButton is ABSENT —
@@ -248,6 +248,7 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     (window as unknown as { google?: unknown }).google = {
       accounts: { id: api },
     };
+    const assignMock = stubLocationAssign();
     const { GoogleSignInButton } = await importComponentAndStore();
     render(<GoogleSignInButton />);
     // The loader resolved through the feature-detect path (initialize called
@@ -262,6 +263,21 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     );
     expect(anchor).not.toBeNull();
     expect(anchor?.getAttribute("data-slot")).toBe("google-signin-fallback");
+    // The swap never succeeded, so the capture overlay must NOT exist — the
+    // visible fallback owns the lane while the swap is pending (G-17-2's
+    // pre-swap contract). Bare-scalar absence pin.
+    const overlay = document.querySelector(
+      '[data-slot="google-signin-overlay"]',
+    );
+    expect(overlay).toBeNull();
+    // The pre-swap fallback click still navigates full-page — the visible
+    // fallback handles its own clicks natively while the swap never succeeded.
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Continue with Google" }),
+    );
+    expect(assignMock).toHaveBeenCalledTimes(1);
+    expect(assignMock).toHaveBeenCalledWith("/api/auth/google/start");
   });
 
   it("initialize is called exactly once per page across a double mount (Pitfall 3)", async () => {
@@ -307,9 +323,10 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     junk.unmount();
   });
 
-  it("theme flip re-issues renderButton into the same unmanaged target with outline_dark while initialize stays single-call", async () => {
+  it("theme flip re-issues renderButton into the same unmanaged target with outline_dark while the capture overlay persists and initialize stays single-call", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
     const api = stubGoogleApi();
+    const assignMock = stubLocationAssign();
     const { GoogleSignInButton, useTheme } = await importComponentAndStore();
     const { container } = render(<GoogleSignInButton />);
     await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
@@ -327,6 +344,18 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
       container.querySelector('[data-slot="google-signin-target"]'),
     );
     expect(api.initialize).toHaveBeenCalledTimes(1);
+    // Theme-flip persistence (G-17-2 property 3): the React-managed capture
+    // overlay survives the effect re-run — renderButton re-issues into the
+    // unmanaged target underneath while the overlay keeps owning the click.
+    // Presence scalar FIRST (the 17-02 lesson) — at HEAD this is a clean RED.
+    const overlay = container.querySelector(
+      '[data-slot="google-signin-overlay"]',
+    );
+    expect(overlay).not.toBeNull();
+    const user = userEvent.setup();
+    await user.click(overlay!);
+    expect(assignMock).toHaveBeenCalledTimes(1);
+    expect(assignMock).toHaveBeenCalledWith("/api/auth/google/start");
     // Re-pinned (G-17-1): the fallback is never deleted from the tree — it
     // stays mounted as a hidden-toggled sibling (hidden attribute set, so it
     // drops out of the accessibility tree and every getByRole pin survives).
@@ -385,5 +414,77 @@ describe("GoogleSignInButton — GIS lane (stubbed API)", () => {
     expect(
       container.querySelector('[data-slot="google-signin"]'),
     ).not.toBeNull();
+  });
+
+  it("the capture overlay owns the click after the swap — exactly one navigation, GIS's own surface never fires (G-17-2)", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    const assignMock = stubLocationAssign();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    const { container } = render(<GoogleSignInButton from="/chats/room-1" />);
+    // jsdom measures clientWidth as 0 (Pitfall 2) — the established
+    // target-lane stub keeps the swap on the desktop-lane shape.
+    const target = container.querySelector(
+      '[data-slot="google-signin-target"]',
+    );
+    if (!target) throw new Error("the unmanaged render target is missing");
+    Object.defineProperty(target, "clientWidth", {
+      value: 336,
+      configurable: true,
+    });
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    // Bare-scalar FIRST (the 17-02 lesson): the overlay seam's presence and
+    // contract, then the interception proof. At HEAD every assertion below the
+    // swap is RED — the overlay does not exist yet, so the presence scalar
+    // fails with a clean AssertionError.
+    const overlay = container.querySelector(
+      '[data-slot="google-signin-overlay"]',
+    );
+    expect(overlay).not.toBeNull();
+    expect(overlay?.getAttribute("role")).toBe("button");
+    expect(overlay?.getAttribute("aria-label")).toBe("Continue with Google");
+    expect(overlay?.getAttribute("tabindex")).toBe("0");
+    // The overlay is NEVER a child of the target div (G-17-1's invariant) and
+    // its positioning host is the outer google-signin container.
+    expect(target.contains(overlay!)).toBe(false);
+    expect(overlay?.closest('[data-slot="google-signin"]') ?? null).toBe(
+      container.querySelector('[data-slot="google-signin"]'),
+    );
+    // Click ownership: EXACTLY ONE assign to the from-carrier start URL — the
+    // count of 1 proves the config's click listener was not additionally
+    // invoked (both surfaces navigate through the same assign; Google's
+    // cross-origin iframe never received a pointer event to fire its own).
+    const user = userEvent.setup();
+    await user.click(overlay!);
+    expect(assignMock).toHaveBeenCalledTimes(1);
+    expect(assignMock).toHaveBeenCalledWith(
+      "/api/auth/google/start?from=%2Fchats%2Froom-1",
+    );
+  });
+
+  it("the overlay is keyboard-operable — Enter and Space drive the same navigation (G-17-2)", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-client-id");
+    const api = stubGoogleApi();
+    const assignMock = stubLocationAssign();
+    const { GoogleSignInButton } = await importComponentAndStore();
+    render(<GoogleSignInButton />);
+    await waitFor(() => expect(api.renderButton).toHaveBeenCalledTimes(1));
+    // Presence scalar FIRST (the 17-02 lesson) — at HEAD this is the clean RED
+    // (no overlay seam exists yet).
+    const overlay = document.querySelector(
+      '[data-slot="google-signin-overlay"]',
+    );
+    expect(overlay).not.toBeNull();
+    // The keyboard contract matches the click contract: the GIS iframe's own
+    // accessibility is unreachable cross-origin, so the overlay carries it.
+    // (From is absent here, so both keys fail closed to the bare start URL.)
+    const user = userEvent.setup();
+    (overlay as HTMLElement).focus();
+    await user.keyboard("{Enter}");
+    expect(assignMock).toHaveBeenCalledTimes(1);
+    expect(assignMock).toHaveBeenCalledWith("/api/auth/google/start");
+    await user.keyboard(" ");
+    expect(assignMock).toHaveBeenCalledTimes(2);
+    expect(assignMock).toHaveBeenLastCalledWith("/api/auth/google/start");
   });
 });
