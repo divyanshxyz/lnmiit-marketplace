@@ -1,5 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -786,5 +790,72 @@ describe("App", () => {
     expect(
       await screen.findByRole("heading", { name: "Marketplace" }),
     ).toBeTruthy();
+  });
+});
+
+// 19-02 STATES-03: the OfflineBanner wiring pins. The strip lives in AppShell
+// strictly between </header> and {children}, so every shell route shows it
+// while offline and it is GONE on the standalone auth screens (no shell —
+// designed; auth requires the network anyway). /safety is the harness route
+// (renders inside the shell, fires zero data fetches). The offline seam is
+// onlineManager.setOnline — the same one-source seam the hook and banner
+// suites pin; hygiene resets with setOnline(true) so offline state never
+// leaks between tests.
+describe("App offline banner (19-02 STATES-03)", () => {
+  const BANNER_COPY = "You’re offline. Some things may be out of date.";
+
+  function stubBootFetch() {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  it("renders no offline banner while online", async () => {
+    stubBootFetch();
+    renderApp(["/safety"]);
+    expect(await screen.findByRole("heading", { name: "Safety" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows the offline banner under the shell header while offline and clears it on reconnect", async () => {
+    stubBootFetch();
+    renderApp(["/safety"]);
+    expect(await screen.findByRole("heading", { name: "Safety" })).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const strip = screen.getByRole("status");
+    // Strictly between </header> and {children}: the strip's previous
+    // sibling IS the shell header element.
+    expect(strip.previousElementSibling?.tagName).toBe("HEADER");
+    expect(strip.textContent).toBe(BANNER_COPY);
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("never renders the banner on the /auth screen even while offline (no shell — designed)", async () => {
+    stubBootFetch();
+    renderApp(["/auth"]);
+    expect(
+      await screen.findByText("Sign in to LNMIIT Marketplace"),
+    ).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

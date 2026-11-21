@@ -23,6 +23,7 @@ import { Button } from "./button";
 import { ChatRoomPage } from "./chats/ChatRoomPage";
 import { ChatsHubPage } from "./chats/ChatsHubPage";
 import { Logo } from "./components/Logo";
+import { OfflineBanner } from "./components/OfflineBanner";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
 import { initSocketBridge } from "./lib/socket";
@@ -324,6 +325,7 @@ function AppShell({ children }: { children: ReactNode }) {
           </Button>
         </div>
       </header>
+      <OfflineBanner />
       {children}
     </div>
   );
