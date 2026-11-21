@@ -1,7 +1,8 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useSearchParams } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderListings, SESSION_USER } from "../test/listings-ui";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
@@ -779,5 +780,178 @@ describe("FeedPage — keepPreviousData swap behavior (MOTION-03)", () => {
     resolveTextbooks(jsonRes({ items: [CARD_B], nextCursor: null }));
     expect(await screen.findByText("Cuddle mattress 6x3")).toBeTruthy();
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+  });
+});
+
+// STATES-03 stale-data label (19-03): the byte-locked muted "Offline — showing
+// saved data" row at the data-region top while offline AND the feed query
+// holds rendered data (isSuccess) — ONE mount covering ALL success
+// sub-branches (grid, filtered empty, campus empty; a saved empty result is
+// still saved data), never over skeletons/errors, clearing the moment
+// connectivity returns. The offline seam is onlineManager.setOnline — the ONE
+// source (19-02's useIsOffline); hygiene resets with setOnline(true) in both
+// hooks so offline state never leaks across tests. Choreography note: a query
+// mounted while ALREADY offline with no cache pauses (networkMode 'online')
+// and holds skeletons, so every presence pin renders data online FIRST, then
+// flips the manager — the network-dropped-mid-session path the label exists
+// for.
+describe("FeedPage — offline stale-data label (19-03, STATES-03)", () => {
+  const OFFLINE_LABEL = "Offline — showing saved data";
+
+  beforeEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    onlineManager.setOnline(true);
+  });
+
+  it("shows the byte-locked label above the grid while offline with rendered data, absent while online", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [CARD_A], nextCursor: null })),
+    );
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    // Online: absent (fresh data needs no stale-data truth).
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const label = screen.getByText(OFFLINE_LABEL);
+    expect(label.getAttribute("role")).toBe("status");
+    expect(label.className).toContain("text-sm");
+    expect(label.className).toContain("text-muted-foreground");
+    // The 14px label rung — never text-xs (the type scale gains no fifth size).
+    expect(label.className).not.toContain("text-xs");
+    // ONE mount ABOVE the success content — the label precedes the grid.
+    const gridTitle = screen.getByText("Hero Sprint pro cycle");
+    expect(
+      label.compareDocumentPosition(gridTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(container.querySelector('[data-slot="empty-state"]')).toBeNull();
+  });
+
+  it("covers the filtered-empty sub-branch — the label rides above the no-results EmptyState while offline", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [], nextCursor: null })),
+    );
+    renderListings(<FeedPage />, {
+      route: "/?q=zzz",
+      session: "anonymous",
+    });
+    expect(
+      await screen.findByText("Nothing matches your filters"),
+    ).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const label = screen.getByText(OFFLINE_LABEL);
+    expect(label.getAttribute("role")).toBe("status");
+    expect(label.className).toContain("text-sm");
+    expect(label.className).toContain("text-muted-foreground");
+    // A saved empty result is still saved data — the label precedes it.
+    const emptyHeading = screen.getByText("Nothing matches your filters");
+    expect(
+      label.compareDocumentPosition(emptyHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Clear all filters" }),
+    ).toBeTruthy();
+  });
+
+  it("covers the campus-empty sub-branch — the label rides above the first-run EmptyState while offline", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [], nextCursor: null })),
+    );
+    renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    expect(await screen.findByText("No listings yet")).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const label = screen.getByText(OFFLINE_LABEL);
+    expect(label.getAttribute("role")).toBe("status");
+    expect(label.className).toContain("text-sm");
+    expect(label.className).toContain("text-muted-foreground");
+    const emptyHeading = screen.getByText("No listings yet");
+    expect(
+      label.compareDocumentPosition(emptyHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Sign in to post" }),
+    ).toBeTruthy();
+  });
+
+  it("never renders over skeletons — the label is absent while the first load is held offline (isPending)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    // The paused first load keeps the skeletons; the isSuccess gate holds.
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+  });
+
+  it("never renders over the error branch — the label is absent while offline after a failed fetch", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 500 })),
+    );
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    expect(await screen.findByText("Can't reach the marketplace")).toBeTruthy();
+    expect(container.querySelector('[data-slot="error-state"]')).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(container.querySelector('[data-slot="error-state"]')).toBeTruthy();
+  });
+
+  it("clears the moment connectivity returns — setOnline(true) drops the label while the grid stays", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [CARD_A], nextCursor: null })),
+    );
+    renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.getByText(OFFLINE_LABEL)).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
   });
 });

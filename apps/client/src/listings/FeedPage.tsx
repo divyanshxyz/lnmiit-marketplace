@@ -25,6 +25,7 @@ import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { formatPrice, rupeesToPaise } from "../lib/priceFormat";
 import { useFavoriteSlugs, useFavoriteToggle } from "../lib/useFavorites";
+import { useIsOffline } from "../lib/useOffline";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
 import { CompactCardStrip } from "./compactCardStrip";
@@ -53,6 +54,14 @@ const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_CAMPUS_BODY =
   "The marketplace is just getting started. Be the first to post something in under a minute.";
 const EMPTY_RESULTS_BODY = "Try fewer filters or different keywords.";
+// STATES-03 stale-data label (19-03; the 19-CONTEXT byte lock — em dash U+2014,
+// no period, no action verb): the muted list-surface truth shown while offline
+// AND the query holds rendered data. Text-only row at the 14px label rung
+// (never text-xs); the isSuccess gate keeps it off skeletons/errors by
+// construction; it clears when the reconnect refetch lands fresh data. It
+// co-exists with the shell OfflineBanner by design (two inks: warning strip
+// vs muted row).
+const OFFLINE_LABEL = "Offline — showing saved data";
 
 // Untrusted URL params (T-03-08 trust boundary): each filter axis must parse
 // against the shared enum/number contracts before it reaches the query key or the
@@ -125,6 +134,9 @@ export function FeedPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const status = useSession((s) => s.status);
   const user = useSession((s) => s.user);
+  // STATES-03 (19-03): the ONE offline source (19-02's hook) — gates the
+  // stale-data label below together with the feed query's isSuccess.
+  const isOffline = useIsOffline();
 
   // Parsed filter state (D-04 URL contract): values are shared-enum keys; min/max
   // are numeric rupee strings.
@@ -816,107 +828,123 @@ export function FeedPage() {
             }
           />
         </div>
-      ) : items.length === 0 ? (
-        hasAnyParam ? (
-          // No results (locked copy, §Copywriting Contract) re-housed into
-          // the EmptyState geometry — exactly one recovery CTA.
-          <div className="mt-6">
-            <EmptyState
-              heading="Nothing matches your filters"
-              body={EMPTY_RESULTS_BODY}
-              action={
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={clearAllFilters}
-                >
-                  Clear all filters
-                </Button>
-              }
-            />
-          </div>
-        ) : (
-          // Campus empty (locked copy) re-housed into EmptyState; the CTA
-          // branch is the session rule verbatim — authenticated defaults to
-          // "Post a listing", visitors get the outline "Sign in to post".
-          <div className="mt-6">
-            <EmptyState
-              heading="No listings yet"
-              body={EMPTY_CAMPUS_BODY}
-              action={
-                status === "authenticated" ? (
-                  <Button
-                    type="button"
-                    onClick={() => navigate("/listings/new")}
-                  >
-                    Post a listing
-                  </Button>
-                ) : (
+      ) : (
+        <>
+          {/* STATES-03 stale-data label (19-03): ONE mount at the data-region
+              top covering ALL success sub-branches (grid, filtered empty,
+              campus empty — a saved empty result is still saved data; the
+              planner decision adopting 19-RESEARCH Open Question 2). The
+              isSuccess gate excludes skeletons/errors by construction; the
+              label clears when the reconnect refetch lands fresh data. */}
+          {isOffline && feed.isSuccess && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {OFFLINE_LABEL}
+            </p>
+          )}
+          {items.length === 0 ? (
+            hasAnyParam ? (
+              // No results (locked copy, §Copywriting Contract) re-housed into
+              // the EmptyState geometry — exactly one recovery CTA.
+              <div className="mt-6">
+                <EmptyState
+                  heading="Nothing matches your filters"
+                  body={EMPTY_RESULTS_BODY}
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={clearAllFilters}
+                    >
+                      Clear all filters
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              // Campus empty (locked copy) re-housed into EmptyState; the CTA
+              // branch is the session rule verbatim — authenticated defaults
+              // to "Post a listing", visitors get the outline "Sign in to
+              // post".
+              <div className="mt-6">
+                <EmptyState
+                  heading="No listings yet"
+                  body={EMPTY_CAMPUS_BODY}
+                  action={
+                    status === "authenticated" ? (
+                      <Button
+                        type="button"
+                        onClick={() => navigate("/listings/new")}
+                      >
+                        Post a listing
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => navigate("/auth")}
+                      >
+                        Sign in to post
+                      </Button>
+                    )
+                  }
+                />
+              </div>
+            )
+          ) : (
+            <>
+              {!rawQ && (
+                <div className="flex items-baseline justify-between gap-4 pt-6 pb-4">
+                  <h2 className="font-heading text-xl font-semibold tracking-tight">
+                    Active listings
+                  </h2>
+                  <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                    {items.length} {items.length === 1 ? "listing" : "listings"}
+                  </p>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4">
+                {items.map((item) => (
+                  <ListingCard
+                    key={item.slug}
+                    listing={item}
+                    saved={savedSlugsSet.has(item.slug)}
+                    heartDisabled={
+                      heartsDisabled || inFlightHeartSlug === item.slug
+                    }
+                    onToggleSave={() => toggleSave(item)}
+                  />
+                ))}
+                {/* load-more skeletons append while the next page fetches. */}
+                {feed.isFetchingNextPage &&
+                  Array.from({ length: 4 }, (_, index) => (
+                    <SkeletonCard key={`more-${index}`} />
+                  ))}
+              </div>
+              {feed.hasNextPage ? (
+                <div className="flex flex-col items-center gap-2 pt-8">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => navigate("/auth")}
+                    onClick={() => feed.fetchNextPage()}
+                    disabled={feed.isFetchingNextPage}
                   >
-                    Sign in to post
+                    {feed.isFetchingNextPage ? "Loading…" : "Load more"}
                   </Button>
-                )
-              }
-            />
-          </div>
-        )
-      ) : (
-        <>
-          {!rawQ && (
-            <div className="flex items-baseline justify-between gap-4 pt-6 pb-4">
-              <h2 className="font-heading text-xl font-semibold tracking-tight">
-                Active listings
-              </h2>
-              <p className="font-mono text-xs text-muted-foreground tabular-nums">
-                {items.length} {items.length === 1 ? "listing" : "listings"}
-              </p>
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4">
-            {items.map((item) => (
-              <ListingCard
-                key={item.slug}
-                listing={item}
-                saved={savedSlugsSet.has(item.slug)}
-                heartDisabled={
-                  heartsDisabled || inFlightHeartSlug === item.slug
-                }
-                onToggleSave={() => toggleSave(item)}
-              />
-            ))}
-            {/* load-more skeletons append while the next page fetches. */}
-            {feed.isFetchingNextPage &&
-              Array.from({ length: 4 }, (_, index) => (
-                <SkeletonCard key={`more-${index}`} />
-              ))}
-          </div>
-          {feed.hasNextPage ? (
-            <div className="flex flex-col items-center gap-2 pt-8">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => feed.fetchNextPage()}
-                disabled={feed.isFetchingNextPage}
-              >
-                {feed.isFetchingNextPage ? "Loading…" : "Load more"}
-              </Button>
-              {feed.isFetchNextPageError && (
-                <p
-                  role="alert"
-                  className="text-center text-xs text-destructive"
-                >
-                  Failed to load more listings. Tap Load more to retry.
+                  {feed.isFetchNextPageError && (
+                    <p
+                      role="alert"
+                      className="text-center text-xs text-destructive"
+                    >
+                      Failed to load more listings. Tap Load more to retry.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="pt-8 text-center text-xs text-muted-foreground">
+                  You&apos;ve reached the end
                 </p>
               )}
-            </div>
-          ) : (
-            <p className="pt-8 text-center text-xs text-muted-foreground">
-              You&apos;ve reached the end
-            </p>
+            </>
           )}
         </>
       )}
