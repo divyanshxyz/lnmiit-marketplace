@@ -1,7 +1,8 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
 import { FavoritesPage } from "./FavoritesPage";
 
@@ -377,5 +378,95 @@ describe("FavoritesPage — keepPreviousData remount/refetch silence (MOTION-03)
     );
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+  });
+});
+
+// STATES-03 stale-data label (19-03): the byte-locked muted "Offline — showing
+// saved data" row at the data-region top while offline AND the favorites query
+// holds rendered data (isSuccess), never over skeletons/errors, clearing the
+// moment connectivity returns. The offline seam is onlineManager.setOnline —
+// the ONE source (19-02's useIsOffline); hygiene resets with setOnline(true)
+// in both hooks so offline state never leaks across tests, and every presence
+// pin renders data online FIRST, then flips the manager (a query mounted
+// already-offline with no cache pauses and holds skeletons).
+describe("FavoritesPage — offline stale-data label (19-03, STATES-03)", () => {
+  const OFFLINE_LABEL = "Offline — showing saved data";
+
+  beforeEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    onlineManager.setOnline(true);
+  });
+
+  it("shows the byte-locked label above the grid while offline with rendered data, absent while online", async () => {
+    mountFavorites([SAVED_AVAILABLE]);
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const label = screen.getByText(OFFLINE_LABEL);
+    expect(label.getAttribute("role")).toBe("status");
+    expect(label.className).toContain("text-sm");
+    expect(label.className).toContain("text-muted-foreground");
+    // The 14px label rung — never text-xs.
+    expect(label.className).not.toContain("text-xs");
+    // ONE mount ABOVE the success content — the label precedes the grid.
+    expect(
+      label.compareDocumentPosition(screen.getByText("Hero Sprint pro cycle")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("never renders over skeletons — absent while the first load is held offline (isPending)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const { container } = renderListings(
+      <Routes>
+        <Route path="/favorites" element={<FavoritesPage />} />
+      </Routes>,
+      { route: "/favorites", session: "authenticated" },
+    );
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    // The paused first load keeps the skeletons; the isSuccess gate holds.
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+  });
+
+  it("never renders over the error branch — absent while offline after a failed fetch", async () => {
+    const { container } = mountFavorites([], 200, 500);
+    expect(await screen.findByText("Something broke.")).toBeTruthy();
+    expect(container.querySelector('[data-slot="error-state"]')).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(container.querySelector('[data-slot="error-state"]')).toBeTruthy();
+  });
+
+  it("clears the moment connectivity returns — setOnline(true) drops the label while the grid stays", async () => {
+    mountFavorites([SAVED_AVAILABLE]);
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.getByText(OFFLINE_LABEL)).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
   });
 });

@@ -25,6 +25,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/skeleton";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
+import { useIsOffline } from "../lib/useOffline";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
 import { ListingCard } from "./ListingCard";
 
@@ -65,6 +66,14 @@ const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_HEADING = "You haven't posted anything yet";
 const EMPTY_BODY =
   "Something in your room you no longer use? Post it in under a minute.";
+// STATES-03 stale-data label (19-03; the 19-CONTEXT byte lock — em dash
+// U+2014, no period, no action verb): the muted list-surface truth shown
+// while offline AND the query holds rendered data. Text-only row at the
+// 14px label rung (never text-xs); the isSuccess gate keeps it off
+// skeletons/errors by construction; it clears when the reconnect refetch
+// lands fresh data. Co-exists with the shell OfflineBanner by design (two
+// inks: warning strip vs muted row).
+const OFFLINE_LABEL = "Offline — showing saved data";
 
 /** Failure carrying the HTTP status so onError can run the 409 self-correction
  * invalidation (roadmap criterion 2 — the race loser re-renders server truth). */
@@ -139,6 +148,10 @@ export function MyListingsPage() {
     slug: string;
     title: string;
   } | null>(null);
+
+  // STATES-03 (19-03): the ONE offline source (19-02's hook) — gates the
+  // stale-data label below together with the mine query's isSuccess.
+  const isOffline = useIsOffline();
 
   const mine = useQuery({
     queryKey: ["my-listings"],
@@ -286,106 +299,124 @@ export function MyListingsPage() {
               }
             />
           </div>
-        ) : items.length === 0 ? (
-          // Empty (locked copy, §Copywriting Contract) re-housed into the
-          // EmptyState geometry — copy byte-identical; the CTA stays the
-          // default-variant "Post a listing".
-          <div className="mt-6">
-            <EmptyState
-              heading={EMPTY_HEADING}
-              body={EMPTY_BODY}
-              action={
-                <Button type="button" onClick={() => navigate("/listings/new")}>
-                  Post a listing
-                </Button>
-              }
-            />
-          </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {items.map((item) => {
-              // D-09 (06-05): a moderator-removed row renders NO owner actions
-              // — rowTransition returns null for marker rows regardless of
-              // status (a tombstone has no status) and Edit/Delete never
-              // render (both 404 on a tombstone — the UI never offers a dead
-              // click). The card body still renders normally with the stamp
-              // from ListingCard; the row renders empty for tombstones.
-              const action = item.moderatorRemoved
-                ? null
-                : rowTransition(item.status);
-              const rowPending =
-                transitionMutation.isPending &&
-                transitionMutation.variables?.slug === item.slug;
-              return (
-                <div key={item.slug} className="flex flex-col gap-2">
-                  <ListingCard listing={item} stampAllStatuses />
-                  {/* Owner row — OUTSIDE the card's whole-card Link (compose
-                      route); xs buttons per the S5 contract. The row wraps to
-                      a second line rather than clipping (E6). Suppressed
-                      entirely on moderator-removed rows (D-09). */}
-                  {!item.moderatorRemoved && (
-                    <div className="flex flex-wrap gap-2">
-                      {action && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          disabled={rowPending}
-                          onClick={() => {
-                            transitionMutation.reset();
-                            transitionMutation.mutate({
-                              slug: item.slug,
-                              target: action.target,
-                            });
-                          }}
-                        >
-                          {rowPending ? (
-                            <Loader2
-                              aria-hidden="true"
-                              className="animate-spin"
-                            />
-                          ) : (
-                            <action.Icon aria-hidden="true" />
+          <>
+            {/* STATES-03 stale-data label (19-03): ONE mount at the
+                data-region top; the isSuccess gate excludes skeletons/errors
+                by construction and the label clears when the reconnect
+                refetch lands fresh data. */}
+            {isOffline && mine.isSuccess && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {OFFLINE_LABEL}
+              </p>
+            )}
+            {items.length === 0 ? (
+              // Empty (locked copy, §Copywriting Contract) re-housed into the
+              // EmptyState geometry — copy byte-identical; the CTA stays the
+              // default-variant "Post a listing".
+              <div className="mt-6">
+                <EmptyState
+                  heading={EMPTY_HEADING}
+                  body={EMPTY_BODY}
+                  action={
+                    <Button
+                      type="button"
+                      onClick={() => navigate("/listings/new")}
+                    >
+                      Post a listing
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {items.map((item) => {
+                  // D-09 (06-05): a moderator-removed row renders NO owner
+                  // actions — rowTransition returns null for marker rows
+                  // regardless of status (a tombstone has no status) and
+                  // Edit/Delete never render (both 404 on a tombstone — the
+                  // UI never offers a dead click). The card body still renders
+                  // normally with the stamp from ListingCard; the row renders
+                  // empty for tombstones.
+                  const action = item.moderatorRemoved
+                    ? null
+                    : rowTransition(item.status);
+                  const rowPending =
+                    transitionMutation.isPending &&
+                    transitionMutation.variables?.slug === item.slug;
+                  return (
+                    <div key={item.slug} className="flex flex-col gap-2">
+                      <ListingCard listing={item} stampAllStatuses />
+                      {/* Owner row — OUTSIDE the card's whole-card Link (compose
+                          route); xs buttons per the S5 contract. The row wraps to
+                          a second line rather than clipping (E6). Suppressed
+                          entirely on moderator-removed rows (D-09). */}
+                      {!item.moderatorRemoved && (
+                        <div className="flex flex-wrap gap-2">
+                          {action && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={rowPending}
+                              onClick={() => {
+                                transitionMutation.reset();
+                                transitionMutation.mutate({
+                                  slug: item.slug,
+                                  target: action.target,
+                                });
+                              }}
+                            >
+                              {rowPending ? (
+                                <Loader2
+                                  aria-hidden="true"
+                                  className="animate-spin"
+                                />
+                              ) : (
+                                <action.Icon aria-hidden="true" />
+                              )}
+                              {rowPending ? action.busyLabel : action.label}
+                            </Button>
                           )}
-                          {rowPending ? action.busyLabel : action.label}
-                        </Button>
+                          {/* D-04: Edit hidden when SOLD — the server rejects
+                            edits after SOLD; an absent status keeps the
+                            Phase 3 row. */}
+                          {item.status !== "SOLD" && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              onClick={() =>
+                                navigate(`/listings/${item.slug}/edit`)
+                              }
+                            >
+                              <Pencil aria-hidden="true" />
+                              Edit
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="xs"
+                            onClick={() => {
+                              deleteMutation.reset();
+                              setPendingDelete({
+                                slug: item.slug,
+                                title: item.title,
+                              });
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                            Delete
+                          </Button>
+                        </div>
                       )}
-                      {/* D-04: Edit hidden when SOLD — the server rejects edits
-                        after SOLD; an absent status keeps the Phase 3 row. */}
-                      {item.status !== "SOLD" && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() =>
-                            navigate(`/listings/${item.slug}/edit`)
-                          }
-                        >
-                          <Pencil aria-hidden="true" />
-                          Edit
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="xs"
-                        onClick={() => {
-                          deleteMutation.reset();
-                          setPendingDelete({
-                            slug: item.slug,
-                            title: item.title,
-                          });
-                        }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        Delete
-                      </Button>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
 

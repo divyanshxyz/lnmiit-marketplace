@@ -10,6 +10,7 @@ import { Skeleton } from "@/skeleton";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { useFavoriteToggle } from "../lib/useFavorites";
+import { useIsOffline } from "../lib/useOffline";
 import { useSession } from "../stores/session";
 import { ListingCard } from "./ListingCard";
 
@@ -41,6 +42,14 @@ const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
 const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const EMPTY_HEADING = "No favorites yet";
 const EMPTY_BODY = "Tap the heart on any listing to keep track of it here.";
+// STATES-03 stale-data label (19-03; the 19-CONTEXT byte lock — em dash
+// U+2014, no period, no action verb): the muted list-surface truth shown
+// while offline AND the query holds rendered data. Text-only row at the
+// 14px label rung (never text-xs); the isSuccess gate keeps it off
+// skeletons/errors by construction; it clears when the reconnect refetch
+// lands fresh data. Co-exists with the shell OfflineBanner by design (two
+// inks: warning strip vs muted row).
+const OFFLINE_LABEL = "Offline — showing saved data";
 
 // First-load skeleton (the P10 SkeletonCard shape, 18-03 re-voice — the SAME
 // default-size shape as MyListingsPage's) — 8 Card placeholders mirroring the
@@ -66,6 +75,10 @@ export function FavoritesPage() {
   // Identity-scoped cache key (04-review M-02): another account's (or a past
   // session's) cached items never render here — a new identity is a new key.
   const userId = useSession((s) => s.user?.id ?? null);
+
+  // STATES-03 (19-03): the ONE offline source (19-02's hook) — gates the
+  // stale-data label below together with the favorites query's isSuccess.
+  const isOffline = useIsOffline();
 
   const favorites = useQuery({
     queryKey: ["favorites", "items", userId],
@@ -133,38 +146,51 @@ export function FavoritesPage() {
               }
             />
           </div>
-        ) : items.length === 0 ? (
-          // Empty (locked copy, §Copywriting Contract) re-housed into the
-          // EmptyState geometry — copy byte-identical; the CTA stays the
-          // outline "Browse listings" navigating to the feed.
-          <div className="mt-6">
-            <EmptyState
-              heading={EMPTY_HEADING}
-              body={EMPTY_BODY}
-              action={
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => navigate("/")}
-                >
-                  Browse listings
-                </Button>
-              }
-            />
-          </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {items.map((item) => (
-              <ListingCard
-                key={item.slug}
-                listing={item}
-                saved
-                heartDisabled={toggle.isPending}
-                onToggleSave={() => unsave(item)}
-                stampAllStatuses
-              />
-            ))}
-          </div>
+          <>
+            {/* STATES-03 stale-data label (19-03): ONE mount at the
+                data-region top; the isSuccess gate excludes skeletons/errors
+                by construction and the label clears when the reconnect
+                refetch lands fresh data. */}
+            {isOffline && favorites.isSuccess && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {OFFLINE_LABEL}
+              </p>
+            )}
+            {items.length === 0 ? (
+              // Empty (locked copy, §Copywriting Contract) re-housed into the
+              // EmptyState geometry — copy byte-identical; the CTA stays the
+              // outline "Browse listings" navigating to the feed.
+              <div className="mt-6">
+                <EmptyState
+                  heading={EMPTY_HEADING}
+                  body={EMPTY_BODY}
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => navigate("/")}
+                    >
+                      Browse listings
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {items.map((item) => (
+                  <ListingCard
+                    key={item.slug}
+                    listing={item}
+                    saved
+                    heartDisabled={toggle.isPending}
+                    onToggleSave={() => unsave(item)}
+                    stampAllStatuses
+                  />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </main>
