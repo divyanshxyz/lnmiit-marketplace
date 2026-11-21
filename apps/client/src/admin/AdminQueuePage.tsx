@@ -3,7 +3,12 @@ import {
   REPORT_REASON_LABELS,
   type AdminQueueRow,
 } from "@lnm/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ImagePlus, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -142,6 +147,7 @@ export function AdminQueuePage() {
   const queue = useQuery({
     queryKey: ["admin", "reports"],
     queryFn: fetchAdminQueue,
+    placeholderData: keepPreviousData,
   });
 
   // Mount-per-open dialog state (the 06-04 ReportDialog rule): the state

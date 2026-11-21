@@ -8,7 +8,7 @@ import {
   type ListingCard as ListingCardData,
 } from "@lnm/shared";
 import { Popover } from "@base-ui/react/popover";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -222,6 +222,7 @@ export function FeedPage() {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
   });
 
   const items = useMemo(

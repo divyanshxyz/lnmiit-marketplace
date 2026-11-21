@@ -1,5 +1,10 @@
 import { feedResponseSchema, type ListingStatus } from "@lnm/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
@@ -147,6 +152,7 @@ export function MyListingsPage() {
       }
       return feedResponseSchema.parse(await res.json());
     },
+    placeholderData: keepPreviousData,
   });
 
   const deleteMutation = useMutation({

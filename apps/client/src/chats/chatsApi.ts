@@ -11,6 +11,7 @@ import {
   type MessagesPage,
 } from "@lnm/shared";
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -82,6 +83,7 @@ export function useChatRooms() {
       }
       return chatRoomsResponseSchema.parse(await res.json()).rooms;
     },
+    placeholderData: keepPreviousData,
   });
 }
 

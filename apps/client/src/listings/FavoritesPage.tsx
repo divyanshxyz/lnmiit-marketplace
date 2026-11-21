@@ -1,5 +1,5 @@
 import { savedListingsResponseSchema, type SavedListing } from "@lnm/shared";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
@@ -79,6 +79,7 @@ export function FavoritesPage() {
       }
       return savedListingsResponseSchema.parse(await res.json());
     },
+    placeholderData: keepPreviousData,
   });
 
   const items = favorites.data?.items ?? [];
