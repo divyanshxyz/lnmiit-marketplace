@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -9,7 +13,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminQueuePage } from "./AdminQueuePage";
 import { useSession } from "../stores/session";
 import { SESSION_USER } from "../test/listings-ui";
@@ -616,5 +620,95 @@ describe("AdminQueuePage — keepPreviousData remount/refetch silence (MOTION-03
     );
     expect(screen.getByText("Bad Actor")).toBeTruthy();
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+  });
+});
+
+// STATES-03 stale-data label (19-03): the byte-locked muted "Offline — showing
+// saved data" row at the data-region top while offline AND the queue query
+// holds rendered data (isSuccess), never over skeletons/errors, clearing the
+// moment connectivity returns. The offline seam is onlineManager.setOnline —
+// the ONE source (19-02's useIsOffline); hygiene resets with setOnline(true)
+// in both hooks so offline state never leaks across tests, and every presence
+// pin renders data online FIRST, then flips the manager (a query mounted
+// already-offline with no cache pauses and holds skeletons).
+describe("AdminQueuePage — offline stale-data label (19-03, STATES-03)", () => {
+  const OFFLINE_LABEL = "Offline — showing saved data";
+
+  beforeEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    onlineManager.setOnline(true);
+  });
+
+  it("shows the byte-locked label above the list while offline with rendered rows, absent while online", async () => {
+    mountQueue(stubQueue([LISTING_ROW]));
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const label = screen.getByText(OFFLINE_LABEL);
+    expect(label.getAttribute("role")).toBe("status");
+    expect(label.className).toContain("text-sm");
+    expect(label.className).toContain("text-muted-foreground");
+    // The 14px label rung — never text-xs.
+    expect(label.className).not.toContain("text-xs");
+    // ONE mount ABOVE the success content — the label precedes the list.
+    expect(
+      label.compareDocumentPosition(screen.getByText("Hero Sprint pro cycle")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("never renders over skeletons — absent while the first load is held offline (isPending)", async () => {
+    let release!: (res: Response) => void;
+    const deferred = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    mountQueue(stubQueue(() => deferred));
+    expect(
+      document.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    // The paused first load keeps the skeletons; the isSuccess gate holds.
+    expect(
+      document.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    release(jsonRes([]));
+  });
+
+  it("never renders over the error branch — absent while offline after a failed fetch", async () => {
+    mountQueue(
+      stubQueue(() =>
+        jsonRes({ error: { code: "INTERNAL", message: "boom" } }, 500),
+      ),
+    );
+    expect(await screen.findByText("boom")).toBeTruthy();
+    expect(document.querySelector('[data-slot="error-state"]')).not.toBeNull();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(document.querySelector('[data-slot="error-state"]')).not.toBeNull();
+  });
+
+  it("clears the moment connectivity returns — setOnline(true) drops the label while the rows stay", async () => {
+    mountQueue(stubQueue([LISTING_ROW]));
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.getByText(OFFLINE_LABEL)).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
   });
 });

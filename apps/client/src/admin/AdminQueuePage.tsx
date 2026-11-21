@@ -22,6 +22,7 @@ import { Skeleton } from "@/skeleton";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { timeAgo } from "../lib/timeAgo";
+import { useIsOffline } from "../lib/useOffline";
 import { useSession } from "../stores/session";
 import {
   banUser,
@@ -94,6 +95,14 @@ const EMPTY_HEADING = "No open reports";
 const EMPTY_BODY =
   "When members report listings or users, they'll show up here for review.";
 const GONE_LISTING_COPY = "Listing no longer available";
+// STATES-03 stale-data label (19-03; the 19-CONTEXT byte lock — em dash
+// U+2014, no period, no action verb): the muted list-surface truth shown
+// while offline AND the query holds rendered data. Text-only row at the
+// 14px label rung (never text-xs); the isSuccess gate keeps it off
+// skeletons/errors by construction; it clears when the reconnect refetch
+// lands fresh data. Co-exists with the shell OfflineBanner by design (two
+// inks: warning strip vs muted row).
+const OFFLINE_LABEL = "Offline — showing saved data";
 
 /** Initials for the avatar circle — the seller-card pattern
  * (ListingDetailPage.initialsOf; a local copy keeps the queue self-contained). */
@@ -143,6 +152,10 @@ function banSuppressed(row: AdminQueueRow, viewerId: string | null): boolean {
 export function AdminQueuePage() {
   const queryClient = useQueryClient();
   const sessionUser = useSession((s) => s.user);
+
+  // STATES-03 (19-03): the ONE offline source (19-02's hook) — gates the
+  // stale-data label below together with the queue query's isSuccess.
+  const isOffline = useIsOffline();
 
   const queue = useQuery({
     queryKey: ["admin", "reports"],
@@ -278,216 +291,232 @@ export function AdminQueuePage() {
               }
             />
           </div>
-        ) : rows.length === 0 ? (
-          // Empty queue — the good state; NO CTA (UI-SPEC E5). Re-housed into
-          // the EmptyState geometry (18-05) rendered WITHOUT an action — the
-          // absent action renders no button shell.
-          <div className="mt-6">
-            <EmptyState heading={EMPTY_HEADING} body={EMPTY_BODY} />
-          </div>
         ) : (
-          <div className="divide-y divide-border">
-            {rows.map((row) => {
-              // Per-row pending scope: THIS row's actions all disable while
-              // its mutation is in flight; other rows stay interactive (E6).
-              const rowPending =
-                (takedownMutation.isPending &&
-                  takedownMutation.variables?.reportId === row.id) ||
-                (banMutation.isPending &&
-                  banMutation.variables?.reportId === row.id) ||
-                (dismissMutation.isPending &&
-                  dismissMutation.variables === row.id);
-              const open = row.status === "OPEN";
-              const reporterName = row.reporterName ?? "Student";
-              return (
-                <div key={row.id} className="flex flex-col gap-2 px-4 py-3">
-                  {/* Target block — LISTING thumb or USER initials. */}
-                  {row.targetType === "LISTING" && row.listing ? (
-                    <div className="flex items-center gap-3">
-                      {row.listing.coverPublicId ? (
-                        <img
-                          src={deliveryUrl(row.listing.coverPublicId, "card")}
-                          alt=""
-                          className="size-12 flex-none rounded-md object-cover"
-                        />
-                      ) : (
-                        <div className="flex size-12 flex-none items-center justify-center rounded-md bg-muted text-muted-foreground">
-                          <ImagePlus aria-hidden="true" />
-                        </div>
-                      )}
-                      <div className="flex min-w-0 flex-col">
-                        {/* The title links ONLY while the listing is live —
+          <>
+            {/* STATES-03 stale-data label (19-03): ONE mount at the
+                data-region top; the isSuccess gate excludes skeletons/errors
+                by construction and the label clears when the reconnect
+                refetch lands fresh data. */}
+            {isOffline && queue.isSuccess && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {OFFLINE_LABEL}
+              </p>
+            )}
+            {rows.length === 0 ? (
+              // Empty queue — the good state; NO CTA (UI-SPEC E5). Re-housed
+              // into the EmptyState geometry (18-05) rendered WITHOUT an
+              // action — the absent action renders no button shell.
+              <div className="mt-6">
+                <EmptyState heading={EMPTY_HEADING} body={EMPTY_BODY} />
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {rows.map((row) => {
+                  // Per-row pending scope: THIS row's actions all disable while
+                  // its mutation is in flight; other rows stay interactive (E6).
+                  const rowPending =
+                    (takedownMutation.isPending &&
+                      takedownMutation.variables?.reportId === row.id) ||
+                    (banMutation.isPending &&
+                      banMutation.variables?.reportId === row.id) ||
+                    (dismissMutation.isPending &&
+                      dismissMutation.variables === row.id);
+                  const open = row.status === "OPEN";
+                  const reporterName = row.reporterName ?? "Student";
+                  return (
+                    <div key={row.id} className="flex flex-col gap-2 px-4 py-3">
+                      {/* Target block — LISTING thumb or USER initials. */}
+                      {row.targetType === "LISTING" && row.listing ? (
+                        <div className="flex items-center gap-3">
+                          {row.listing.coverPublicId ? (
+                            <img
+                              src={deliveryUrl(
+                                row.listing.coverPublicId,
+                                "card",
+                              )}
+                              alt=""
+                              className="size-12 flex-none rounded-md object-cover"
+                            />
+                          ) : (
+                            <div className="flex size-12 flex-none items-center justify-center rounded-md bg-muted text-muted-foreground">
+                              <ImagePlus aria-hidden="true" />
+                            </div>
+                          )}
+                          <div className="flex min-w-0 flex-col">
+                            {/* The title links ONLY while the listing is live —
                             a tombstoned/deleted target renders plain text. */}
-                        {row.listing.live ? (
-                          <Link
-                            to={`/listings/${row.listing.slug}`}
-                            className="w-fit truncate text-sm font-semibold hover:underline"
-                            title={row.listing.title}
+                            {row.listing.live ? (
+                              <Link
+                                to={`/listings/${row.listing.slug}`}
+                                className="w-fit truncate text-sm font-semibold hover:underline"
+                                title={row.listing.title}
+                              >
+                                {row.listing.title}
+                              </Link>
+                            ) : (
+                              <span
+                                className="truncate text-sm font-semibold"
+                                title={row.listing.title}
+                              >
+                                {row.listing.title}
+                              </span>
+                            )}
+                            <span className="text-sm text-muted-foreground">
+                              {formatPrice(row.listing.price)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : row.user ? (
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="flex size-8 flex-none items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
+                            aria-hidden="true"
                           >
-                            {row.listing.title}
-                          </Link>
-                        ) : (
+                            {initialsOf(row.user.displayName ?? "Student")}
+                          </div>
                           <span
                             className="truncate text-sm font-semibold"
-                            title={row.listing.title}
+                            title={row.user.displayName ?? "Student"}
                           >
-                            {row.listing.title}
+                            {row.user.displayName ?? "Student"}
                           </span>
-                        )}
-                        <span className="text-sm text-muted-foreground">
-                          {formatPrice(row.listing.price)}
-                        </span>
-                      </div>
-                    </div>
-                  ) : row.user ? (
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="flex size-8 flex-none items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
-                        aria-hidden="true"
-                      >
-                        {initialsOf(row.user.displayName ?? "Student")}
-                      </div>
-                      <span
-                        className="truncate text-sm font-semibold"
-                        title={row.user.displayName ?? "Student"}
-                      >
-                        {row.user.displayName ?? "Student"}
-                      </span>
-                    </div>
-                  ) : null}
+                        </div>
+                      ) : null}
 
-                  {/* Report meta — reason badge, optional detail (wraps FULLY:
+                      {/* Report meta — reason badge, optional detail (wraps FULLY:
                       moderation evidence never truncates), reporter byline. */}
-                  <div className="flex flex-col gap-1">
-                    <Badge variant="outline" className="w-fit">
-                      {REPORT_REASON_LABELS[row.reason]}
-                    </Badge>
-                    {row.detail && (
-                      <p className="text-sm break-words">{row.detail}</p>
-                    )}
-                    <p className="text-sm text-muted-foreground">
-                      Reported by {reporterName} · {timeAgo(row.createdAt)}
-                    </p>
-                  </div>
+                      <div className="flex flex-col gap-1">
+                        <Badge variant="outline" className="w-fit">
+                          {REPORT_REASON_LABELS[row.reason]}
+                        </Badge>
+                        {row.detail && (
+                          <p className="text-sm break-words">{row.detail}</p>
+                        )}
+                        <p className="text-sm text-muted-foreground">
+                          Reported by {reporterName} · {timeAgo(row.createdAt)}
+                        </p>
+                      </div>
 
-                  {open ? (
-                    <div className="flex flex-wrap gap-2">
-                      {row.targetType === "LISTING" ? (
-                        row.listing?.live ? (
+                      {open ? (
+                        <div className="flex flex-wrap gap-2">
+                          {row.targetType === "LISTING" ? (
+                            row.listing?.live ? (
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                disabled={rowPending}
+                                onClick={() => {
+                                  takedownMutation.reset();
+                                  setPendingTakedown({
+                                    reportId: row.id,
+                                    listingId: row.targetId,
+                                    // Belt-and-braces: this button only renders
+                                    // when the listing is present AND live, so the
+                                    // fallback is unreachable — but a click
+                                    // handler must be structurally incapable of a
+                                    // TypeError on wire data.
+                                    title: row.listing?.title ?? "",
+                                  });
+                                }}
+                              >
+                                Take down listing
+                              </Button>
+                            ) : (
+                              // Gone since reporting (tombstoned/deleted) — or a
+                              // member-seeded stale targetId with no Listing row
+                              // (listing null on the wire) — the SAME muted degrade
+                              // line; the row degrades, never breaks; Dismiss stays
+                              // below.
+                              <span className="self-center text-sm text-muted-foreground">
+                                {GONE_LISTING_COPY}
+                              </span>
+                            )
+                          ) : null}
+                          {!banSuppressed(row, sessionUser?.id ?? null) && (
+                            <Button
+                              type="button"
+                              variant="destructive"
+                              size="sm"
+                              disabled={rowPending}
+                              onClick={() => {
+                                banMutation.reset();
+                                setPendingBan({
+                                  reportId: row.id,
+                                  userId:
+                                    row.targetType === "USER"
+                                      ? row.targetId
+                                      : // Belt-and-braces: suppression (the null
+                                        // clause in banSuppressed) already keeps
+                                        // this branch off listing:null rows, but a
+                                        // click handler must be structurally
+                                        // incapable of a TypeError on wire data.
+                                        (row.listing?.sellerId ?? ""),
+                                  // LISTING rows carry no seller name on the wire —
+                                  // the {name} Student fallback (UI-SPEC E6).
+                                  name: row.user?.displayName ?? "Student",
+                                });
+                              }}
+                            >
+                              {row.targetType === "USER"
+                                ? "Ban user"
+                                : "Ban seller"}
+                            </Button>
+                          )}
                           <Button
                             type="button"
-                            variant="destructive"
+                            variant="outline"
                             size="sm"
                             disabled={rowPending}
                             onClick={() => {
-                              takedownMutation.reset();
-                              setPendingTakedown({
-                                reportId: row.id,
-                                listingId: row.targetId,
-                                // Belt-and-braces: this button only renders
-                                // when the listing is present AND live, so the
-                                // fallback is unreachable — but a click
-                                // handler must be structurally incapable of a
-                                // TypeError on wire data.
-                                title: row.listing?.title ?? "",
-                              });
+                              // No confirmation — dismiss is the frictionless
+                              // outcome; busy label while in flight.
+                              dismissMutation.reset();
+                              dismissMutation.mutate(row.id);
                             }}
                           >
-                            Take down listing
+                            {dismissMutation.isPending &&
+                            dismissMutation.variables === row.id ? (
+                              <>
+                                <Loader2
+                                  aria-hidden="true"
+                                  className="animate-spin"
+                                />
+                                Dismissing…
+                              </>
+                            ) : (
+                              "Dismiss report"
+                            )}
                           </Button>
-                        ) : (
-                          // Gone since reporting (tombstoned/deleted) — or a
-                          // member-seeded stale targetId with no Listing row
-                          // (listing null on the wire) — the SAME muted degrade
-                          // line; the row degrades, never breaks; Dismiss stays
-                          // below.
-                          <span className="self-center text-sm text-muted-foreground">
-                            {GONE_LISTING_COPY}
-                          </span>
+                        </div>
+                      ) : (
+                        // Resolved: the action Badge + the D-04 audit byline, and
+                        // NO action buttons. The action Badge rides the D-13
+                        // stamp signature (18-05): variant "stamp" + muted ink —
+                        // the Area-2 stamp component reused, labels verbatim from
+                        // the shared map; the reason Badge above stays a category
+                        // chip (outline).
+                        row.resolution && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge
+                              variant="stamp"
+                              className="text-muted-foreground"
+                            >
+                              {MODERATION_ACTION_LABELS[row.resolution.action]}
+                            </Badge>
+                            <span className="text-sm text-muted-foreground">
+                              by {row.resolution.adminName ?? "Student"} ·{" "}
+                              {timeAgo(row.resolution.createdAt)}
+                            </span>
+                          </div>
                         )
-                      ) : null}
-                      {!banSuppressed(row, sessionUser?.id ?? null) && (
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          disabled={rowPending}
-                          onClick={() => {
-                            banMutation.reset();
-                            setPendingBan({
-                              reportId: row.id,
-                              userId:
-                                row.targetType === "USER"
-                                  ? row.targetId
-                                  : // Belt-and-braces: suppression (the null
-                                    // clause in banSuppressed) already keeps
-                                    // this branch off listing:null rows, but a
-                                    // click handler must be structurally
-                                    // incapable of a TypeError on wire data.
-                                    (row.listing?.sellerId ?? ""),
-                              // LISTING rows carry no seller name on the wire —
-                              // the {name} Student fallback (UI-SPEC E6).
-                              name: row.user?.displayName ?? "Student",
-                            });
-                          }}
-                        >
-                          {row.targetType === "USER"
-                            ? "Ban user"
-                            : "Ban seller"}
-                        </Button>
                       )}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={rowPending}
-                        onClick={() => {
-                          // No confirmation — dismiss is the frictionless
-                          // outcome; busy label while in flight.
-                          dismissMutation.reset();
-                          dismissMutation.mutate(row.id);
-                        }}
-                      >
-                        {dismissMutation.isPending &&
-                        dismissMutation.variables === row.id ? (
-                          <>
-                            <Loader2
-                              aria-hidden="true"
-                              className="animate-spin"
-                            />
-                            Dismissing…
-                          </>
-                        ) : (
-                          "Dismiss report"
-                        )}
-                      </Button>
                     </div>
-                  ) : (
-                    // Resolved: the action Badge + the D-04 audit byline, and
-                    // NO action buttons. The action Badge rides the D-13
-                    // stamp signature (18-05): variant "stamp" + muted ink —
-                    // the Area-2 stamp component reused, labels verbatim from
-                    // the shared map; the reason Badge above stays a category
-                    // chip (outline).
-                    row.resolution && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge
-                          variant="stamp"
-                          className="text-muted-foreground"
-                        >
-                          {MODERATION_ACTION_LABELS[row.resolution.action]}
-                        </Badge>
-                        <span className="text-sm text-muted-foreground">
-                          by {row.resolution.adminName ?? "Student"} ·{" "}
-                          {timeAgo(row.resolution.createdAt)}
-                        </span>
-                      </div>
-                    )
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
 

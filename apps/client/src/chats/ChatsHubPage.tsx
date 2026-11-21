@@ -16,6 +16,7 @@ import { Skeleton } from "@/skeleton";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 import { timeAgo } from "../lib/timeAgo";
+import { useIsOffline } from "../lib/useOffline";
 import { useChatRooms } from "./chatsApi";
 
 // Chats hub (S7, D-10, 05-04): the /chats inbox — ALL of the user's rooms,
@@ -54,6 +55,15 @@ const EMPTY_HEADING = "No chats yet";
 const EMPTY_BODY =
   "Start a chat from any listing to negotiate with the seller.";
 const NO_MESSAGES_PREVIEW = "No messages yet";
+// STATES-03 stale-data label (19-03; the 19-CONTEXT byte lock — em dash
+// U+2014, no period, no action verb): the muted list-surface truth shown
+// while offline AND the query holds rendered data. Text-only row at the
+// 14px label rung (never text-xs); the isSuccess gate keeps it off
+// skeletons/errors by construction; it clears when the reconnect refetch
+// lands fresh data. Co-exists with the shell OfflineBanner (the warning
+// network truth) and — on the chat room, a different surface — the room's
+// own ConnectionBanner; both untouched here.
+const OFFLINE_LABEL = "Offline — showing saved data";
 
 /** The D-10 line-2 preview for a room's last event: TEXT/SYSTEM bodies, the
  * offer card line (the shared labels + price formatter — the hub preview uses
@@ -180,6 +190,9 @@ function HubRow({ room }: { room: ChatRoomSummary }) {
 
 export function ChatsHubPage() {
   const navigate = useNavigate();
+  // STATES-03 (19-03): the ONE offline source (19-02's hook) — gates the
+  // stale-data label below together with the rooms query's isSuccess.
+  const isOffline = useIsOffline();
   const rooms = useChatRooms();
   const items = rooms.data ?? [];
   // WR-03 server-message convention (the P10 precedent): the parsed server
@@ -223,33 +236,48 @@ export function ChatsHubPage() {
               }
             />
           </div>
-        ) : items.length === 0 ? (
-          // E3 empty: the documented copy + the "Browse listings" path into
-          // the discovery loop (the hub is the inbox — chats start at a
-          // listing), re-housed into the EmptyState geometry — copy and the
-          // outline CTA variant byte-identical (the 18-03 saved-page
-          // precedent).
-          <div className="mt-6">
-            <EmptyState
-              heading={EMPTY_HEADING}
-              body={EMPTY_BODY}
-              action={
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => navigate("/")}
-                >
-                  Browse listings
-                </Button>
-              }
-            />
-          </div>
         ) : (
-          <div className="divide-y divide-border">
-            {items.map((room) => (
-              <HubRow key={room.id} room={room} />
-            ))}
-          </div>
+          <>
+            {/* STATES-03 stale-data label (19-03): ONE mount at the
+                data-region top — above the room-row list; the isSuccess gate
+                excludes skeletons/errors by construction and the label clears
+                when the reconnect refetch lands fresh data. The room's own
+                ConnectionBanner is a different surface (chat room) and is
+                untouched here. */}
+            {isOffline && rooms.isSuccess && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {OFFLINE_LABEL}
+              </p>
+            )}
+            {items.length === 0 ? (
+              // E3 empty: the documented copy + the "Browse listings" path into
+              // the discovery loop (the hub is the inbox — chats start at a
+              // listing), re-housed into the EmptyState geometry — copy and the
+              // outline CTA variant byte-identical (the 18-03 saved-page
+              // precedent).
+              <div className="mt-6">
+                <EmptyState
+                  heading={EMPTY_HEADING}
+                  body={EMPTY_BODY}
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => navigate("/")}
+                    >
+                      Browse listings
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {items.map((room) => (
+                  <HubRow key={room.id} room={room} />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </main>

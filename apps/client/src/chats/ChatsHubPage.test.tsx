@@ -1,7 +1,8 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSession } from "../stores/session";
 import { renderListings } from "../test/listings-ui";
 import { ChatsHubPage } from "./ChatsHubPage";
@@ -408,5 +409,100 @@ describe("ChatsHubPage — keepPreviousData remount/refetch silence (MOTION-03)"
     await waitFor(() => expect(screen.queryByText("Riya Seller")).toBeNull());
     expect(screen.getByText("Arjun Buyer")).toBeTruthy();
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+  });
+});
+
+// STATES-03 stale-data label (19-03): the byte-locked muted "Offline — showing
+// saved data" row at the data-region top (above the room-row list) while
+// offline AND the rooms query holds rendered data (isSuccess), never over
+// skeletons/errors, clearing the moment connectivity returns. The offline seam
+// is onlineManager.setOnline — the ONE source (19-02's useIsOffline); hygiene
+// resets with setOnline(true) in both hooks so offline state never leaks
+// across tests, and every presence pin renders data online FIRST, then flips
+// the manager (a query mounted already-offline with no cache pauses and holds
+// skeletons). The chat room's own ConnectionBanner is a different surface and
+// untouched here.
+describe("ChatsHubPage — offline stale-data label (19-03, STATES-03)", () => {
+  const OFFLINE_LABEL = "Offline — showing saved data";
+
+  beforeEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    onlineManager.setOnline(true);
+  });
+
+  it("shows the byte-locked label above the room rows while offline with rendered data, absent while online", async () => {
+    mountHub({ rooms: [hubRoom()] });
+    expect(await screen.findByText("Riya Seller")).toBeTruthy();
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const label = screen.getByText(OFFLINE_LABEL);
+    expect(label.getAttribute("role")).toBe("status");
+    expect(label.className).toContain("text-sm");
+    expect(label.className).toContain("text-muted-foreground");
+    // The 14px label rung — never text-xs.
+    expect(label.className).not.toContain("text-xs");
+    // ONE mount ABOVE the success content — the label precedes the rows.
+    expect(
+      label.compareDocumentPosition(screen.getByText("Riya Seller")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("never renders over skeletons — absent while the first load is held offline (isPending)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const { container } = renderListings(
+      <Routes>
+        <Route path="/chats" element={<ChatsHubPage />} />
+      </Routes>,
+      { route: "/chats", session: "authenticated" },
+    );
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    // The paused first load keeps the skeletons; the isSuccess gate holds.
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+  });
+
+  it("never renders over the error branch — absent while offline after a failed fetch", async () => {
+    const { container } = mountHub(
+      { error: { code: "INTERNAL", message: "boom" } },
+      500,
+    );
+    expect(await screen.findByText("boom")).toBeTruthy();
+    expect(container.querySelector('[data-slot="error-state"]')).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(container.querySelector('[data-slot="error-state"]')).toBeTruthy();
+  });
+
+  it("clears the moment connectivity returns — setOnline(true) drops the label while the rows stay", async () => {
+    mountHub({ rooms: [hubRoom()] });
+    expect(await screen.findByText("Riya Seller")).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(screen.getByText(OFFLINE_LABEL)).toBeTruthy();
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
+    expect(screen.getByText("Riya Seller")).toBeTruthy();
   });
 });
