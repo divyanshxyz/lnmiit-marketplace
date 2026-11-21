@@ -1,6 +1,6 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { Link, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
 import { FavoritesPage } from "./FavoritesPage";
@@ -317,5 +317,65 @@ describe("FavoritesPage — optimistic unsave (S6.4/E14)", () => {
     ).toBeTruthy();
     expect(screen.getByText("Sold")).toBeTruthy();
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+  });
+});
+
+// MOTION-03 keepPreviousData (19-01): this surface's identity-scoped key
+// changes only on session transitions this phase does not choreograph, so the
+// honest pins are remount/refetch silence: pre-seeded data renders with no
+// skeleton, and a held background refetch never unmounts the rendered data to
+// a skeleton. Assertions key on skeleton DOM presence (isPending semantics),
+// never isLoading.
+describe("FavoritesPage — keepPreviousData remount/refetch silence (MOTION-03)", () => {
+  it("renders pre-seeded data immediately with no skeleton and never unmounts it mid-refetch", async () => {
+    // The wire is HELD: nothing but the pre-seed can put data on the page, and
+    // the background refetch it triggers stays observable.
+    let resolveRefetch!: (res: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveRefetch = resolve;
+          }),
+      ),
+    );
+    const { queryClient, container } = renderListings(
+      <Routes>
+        <Route path="/seed" element={<Link to="/favorites">enter</Link>} />
+        <Route path="/favorites" element={<FavoritesPage />} />
+        <Route path="/" element={<p data-testid="feed-probe">feed</p>} />
+      </Routes>,
+      { route: "/seed", session: "authenticated" },
+    );
+    // (a) PRE-seed the identity-scoped key (the harness fixture user "u1")
+    // before the page ever mounts.
+    queryClient.setQueryData(["favorites", "items", "u1"], {
+      items: [SAVED_AVAILABLE, SAVED_SOLD],
+    });
+    await userEvent.click(screen.getByRole("link", { name: "enter" }));
+    // The cached payload renders IMMEDIATELY — no skeleton phase, no
+    // empty-state flash.
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(screen.getByText("Cuddle mattress 6x3")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    expect(container.querySelector('[data-slot="empty-state"]')).toBeNull();
+    // (b) Held background refetch: the rendered data NEVER unmounts to a
+    // skeleton mid-refetch — the swap-silence contract at the surface level.
+    act(() => {
+      void queryClient.invalidateQueries({
+        queryKey: ["favorites", "items", "u1"],
+      });
+    });
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(screen.getByText("Cuddle mattress 6x3")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    // The refetch lands server truth; the data swaps in place.
+    resolveRefetch(jsonRes({ items: [SAVED_AVAILABLE] }));
+    await waitFor(() =>
+      expect(screen.queryByText("Cuddle mattress 6x3")).toBeNull(),
+    );
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
   });
 });

@@ -706,3 +706,78 @@ describe("FeedPage — hearts (04-05, FAV-01)", () => {
     await waitFor(() => expect(idsCalls).toBe(2));
   });
 });
+
+// MOTION-03 keepPreviousData swap behavior (19-01): the ONE sanctioned
+// data-layer change — param swaps swap data in place (no skeleton flash, no
+// empty-state flash between swap and result), skeletons show only on first
+// load / never-seen keys on a fresh cache. Assertions key on skeleton DOM
+// presence (isPending semantics), never isLoading; no isPlaceholderData-keyed
+// UI is asserted — the flag's UI contract is silence.
+describe("FeedPage — keepPreviousData swap behavior (MOTION-03)", () => {
+  it("renders the previous grid through a committed param swap — no skeleton flash, no empty-state flash — then swaps the new dataset in", async () => {
+    // Two responses for TWO keys: the default key answers instantly; the
+    // CYCLES variant is HELD so the mid-swap render is assertable
+    // deterministically.
+    let resolveCycles!: (res: Response) => void;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes("category=CYCLES")) {
+        return new Promise<Response>((resolve) => {
+          resolveCycles = resolve;
+        });
+      }
+      return Promise.resolve(jsonRes({ items: [CARD_A], nextCursor: null }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    await screen.findByText("Hero Sprint pro cycle");
+    // The key swap commits through the REAL affordance: the Cycles chip click
+    // (never by poking the cache).
+    await user.click(screen.getByRole("button", { name: "Cycles" }));
+    // Mid-swap (the CYCLES fetch is in flight and held): the previous grid
+    // still renders — zero SkeletonCard elements, zero empty-state elements
+    // (both absence assertions explicit).
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    expect(container.querySelector('[data-slot="empty-state"]')).toBeNull();
+    expect(screen.queryByText("Nothing matches your filters")).toBeNull();
+    expect(screen.queryByText("No listings yet")).toBeNull();
+    // The new first page lands -> the swap completes in place.
+    resolveCycles(jsonRes({ items: [CARD_B], nextCursor: null }));
+    expect(await screen.findByText("Cuddle mattress 6x3")).toBeTruthy();
+    expect(screen.queryByText("Hero Sprint pro cycle")).toBeNull();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    expect(container.querySelector('[data-slot="empty-state"]')).toBeNull();
+  });
+
+  it("renders skeletons on a first load of a never-seen key on a fresh cache — once — then data", async () => {
+    let resolveTextbooks!: (res: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveTextbooks = resolve;
+          }),
+      ),
+    );
+    // Fresh cache (the harness mounts a new QueryClient per render): the
+    // TEXTBOOKS key has never been seen and nothing previous exists to hold
+    // as placeholder — the first load legitimately skeletons once.
+    const { container } = renderListings(<FeedPage />, {
+      route: "/?category=TEXTBOOKS",
+      session: "anonymous",
+    });
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Cuddle mattress 6x3")).toBeNull();
+    expect(screen.queryByText("No listings yet")).toBeNull();
+    resolveTextbooks(jsonRes({ items: [CARD_B], nextCursor: null }));
+    expect(await screen.findByText("Cuddle mattress 6x3")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+  });
+});

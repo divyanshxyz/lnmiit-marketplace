@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -559,5 +560,61 @@ describe("AdminQueuePage — dismiss, empty, and error states", () => {
       "Can't reach the marketplace",
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+// MOTION-03 keepPreviousData (19-01): the queue key is constant (no
+// user-action variable part), so the honest pins are remount/refetch silence:
+// pre-seeded rows render with no skeleton, and a held background refetch
+// never unmounts them to a skeleton. Assertions key on skeleton DOM presence
+// (isPending semantics), never isLoading.
+describe("AdminQueuePage — keepPreviousData remount/refetch silence (MOTION-03)", () => {
+  it("renders pre-seeded rows immediately with no skeleton and never unmounts them mid-refetch", async () => {
+    // The wire is HELD: nothing but the pre-seed can put rows on the page, and
+    // the background refetch it triggers stays observable.
+    let resolveRefetch!: (res: Response) => void;
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          return new Promise<Response>((resolve) => {
+            resolveRefetch = resolve;
+          });
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    useSession.setState({ status: "authenticated", user: SESSION_USER });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // (a) PRE-seed the queue key on the fresh client — before the page ever
+    // mounts (the cached shape IS the parsed rows array).
+    queryClient.setQueryData(["admin", "reports"], [LISTING_ROW]);
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AdminQueuePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    expect(document.querySelector('[data-slot="empty-state"]')).toBeNull();
+    // (b) Held background refetch: the rendered rows NEVER unmount to a
+    // skeleton mid-refetch — the swap-silence contract at the surface level.
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "reports"] });
+    });
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    // The refetch lands server truth; the rows swap in place.
+    resolveRefetch(jsonRes([USER_ROW]));
+    await waitFor(() =>
+      expect(screen.queryByText("Hero Sprint pro cycle")).toBeNull(),
+    );
+    expect(screen.getByText("Bad Actor")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { Link, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useSession } from "../stores/session";
 import { renderListings } from "../test/listings-ui";
@@ -344,5 +344,69 @@ describe("ChatsHubPage — E3 state matrix", () => {
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Browse listings" }));
     expect(await screen.findByText("home-probe")).toBeTruthy();
+  });
+});
+
+// MOTION-03 keepPreviousData (19-01): the identity-scoped rooms key changes
+// only on session transitions this phase does not choreograph, so the honest
+// pins are remount/refetch silence: pre-seeded rooms render with no skeleton,
+// and a held background refetch never unmounts them to a skeleton.
+// Assertions key on skeleton DOM presence (isPending semantics), never
+// isLoading.
+describe("ChatsHubPage — keepPreviousData remount/refetch silence (MOTION-03)", () => {
+  it("renders pre-seeded rooms immediately with no skeleton and never unmounts them mid-refetch", async () => {
+    // The wire is HELD: nothing but the pre-seed can put rows on the page, and
+    // the background refetch it triggers stays observable.
+    let resolveRefetch!: (res: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveRefetch = resolve;
+          }),
+      ),
+    );
+    const { queryClient, container } = renderListings(
+      <Routes>
+        <Route path="/seed" element={<Link to="/chats">enter</Link>} />
+        <Route path="/chats" element={<ChatsHubPage />} />
+        <Route path="/" element={<div>home-probe</div>} />
+      </Routes>,
+      { route: "/seed", session: "authenticated" },
+    );
+    // (a) PRE-seed the identity-scoped key (the harness fixture user "u1")
+    // before the page ever mounts — the cached shape IS the rooms array (the
+    // queryFn returns the parsed response's rooms).
+    queryClient.setQueryData(["chats", "rooms", "u1"], [hubRoom()]);
+    await userEvent.click(screen.getByRole("link", { name: "enter" }));
+    // The cached rows render IMMEDIATELY — no skeleton phase, no empty-state
+    // flash.
+    expect(screen.getByText("Riya Seller")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    expect(container.querySelector('[data-slot="empty-state"]')).toBeNull();
+    // (b) Held background refetch: the rendered rows NEVER unmount to a
+    // skeleton mid-refetch — the swap-silence contract at the surface level.
+    act(() => {
+      void queryClient.invalidateQueries({
+        queryKey: ["chats", "rooms", "u1"],
+      });
+    });
+    expect(screen.getByText("Riya Seller")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
+    // The refetch lands server truth; the rows swap in place.
+    resolveRefetch(
+      jsonRes({
+        rooms: [
+          hubRoom({
+            id: "room-2",
+            counterpart: { id: "user-3", displayName: "Arjun Buyer" },
+          }),
+        ],
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText("Riya Seller")).toBeNull());
+    expect(screen.getByText("Arjun Buyer")).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
   });
 });
