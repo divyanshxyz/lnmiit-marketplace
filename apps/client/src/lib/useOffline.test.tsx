@@ -1,6 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useIsOffline } from "./useOffline";
 
 // STATES-03 (19-02): the ONE offline truth — `useIsOffline` over TanStack
 // Query's module-level `onlineManager`, wrapped with React's
@@ -16,30 +17,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 // state never leaks across files (jsdom's navigator.onLine is true by
 // default — A6). The hook's getServerSnapshot (returns false) is asserted as
 // the module's documented contract in useOffline.ts's comment header — CSR
-// app, never runtime-tested here.
-//
-// 16-02 TDD-RED seam: the hook module does not exist at RED, so the suite
-// imports it through a CAUGHT dynamic import whose specifier is a
-// string-annotated variable (HOOK_MODULE) — a static import would be an
-// INVALID_RED load failure and a literal specifier would trip tsc's TS2307 at
-// the RED commit's typecheck gate. A failed import is caught and the binding
-// falls back to a throwing stub, so every target test fails on its own body
-// (bare, TAP-parseable) instead of crashing the file at load. GREEN re-pins
-// this to the plain static import.
-
-const HOOK_MODULE: string = "./useOffline";
-let useIsOffline: () => boolean;
-
-beforeAll(async () => {
-  try {
-    const mod = await import(HOOK_MODULE);
-    useIsOffline = mod.useIsOffline;
-  } catch {
-    useIsOffline = () => {
-      throw new Error("useOffline.ts is not minted yet (RED)");
-    };
-  }
-});
+// app, never runtime-tested here. (TDD provenance: the RED commit imported
+// the then-missing module through the 16-02 caught-dynamic-import seam and
+// was gate-validated RED_EVIDENCE_OK; GREEN re-pinned to this plain static
+// import.)
 
 beforeEach(() => {
   onlineManager.setOnline(true);
