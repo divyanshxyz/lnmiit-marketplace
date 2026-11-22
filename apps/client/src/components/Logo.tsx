@@ -32,7 +32,7 @@ export function Logo({ className, showLabel = true }: LogoProps) {
     >
       <div
         data-slot="logo-mark"
-        className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground ring-1 ring-primary/25 transition-transform duration-150 group-hover:scale-105 group-active:scale-95"
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground ring-1 ring-primary/25 transition-transform duration-(--motion-fast) group-hover:scale-105 group-active:scale-95"
       >
         <svg
           viewBox="0 0 24 24"

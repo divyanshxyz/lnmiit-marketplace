@@ -1370,3 +1370,33 @@ describe("ListingDetailPage — admin Take-down block (06-05, D-03)", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
+
+// 20-01 Task 2 (MOTION-01): the selected-thumb re-voice (opacity animates at
+// the token duration; the ring steps snap — box-shadow stays outside the list)
+// and the quiet links' color steps ride the token. jsdom performs no layout —
+// the class list IS the contract. Additive pins; zero existing assertions touched.
+describe("ListingDetailPage — MOTION-01 thumb + quiet-link recipes (20-01)", () => {
+  it("the gallery thumbs carry the opacity transition list at the token duration", async () => {
+    const { container } = mountDetail();
+    await screen.findByText("Hero Sprint pro cycle");
+    const thumbs = container.querySelectorAll("button[aria-pressed]");
+    expect(thumbs.length).toBeGreaterThan(0);
+    for (const thumb of thumbs) {
+      expect(thumb.className).toContain("transition-[opacity]");
+      expect(thumb.className).toContain("duration-(--motion-fast)");
+      expect(thumb.className).toContain("ease-(--ease-standard)");
+    }
+  });
+
+  it("the quiet links carry the token duration on their color steps", async () => {
+    mountDetail();
+    await screen.findByText("Hero Sprint pro cycle");
+    const all = screen.getByRole("link", { name: "All listings" });
+    expect(all.className).toContain("transition-colors");
+    expect(all.className).toContain("duration-(--motion-fast)");
+    expect(all.className).toContain("ease-(--ease-standard)");
+    const safety = screen.getByRole("link", { name: "Safety tips" });
+    expect(safety.className).toContain("transition-colors");
+    expect(safety.className).toContain("duration-(--motion-fast)");
+  });
+});

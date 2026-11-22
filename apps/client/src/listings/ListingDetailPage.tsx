@@ -320,7 +320,7 @@ function Gallery({
             aria-label={`View image ${index + 1}`}
             aria-pressed={index === active}
             onClick={() => setActive(index)}
-            className={`size-16 flex-none overflow-hidden rounded-lg bg-card p-0.5 transition-colors ${
+            className={`size-16 flex-none overflow-hidden rounded-lg bg-card p-0.5 transition-[opacity] duration-(--motion-fast) ease-(--ease-standard) ${
               index === active
                 ? "ring-2 ring-primary"
                 : "opacity-75 ring-1 ring-foreground/10 hover:opacity-100"
@@ -789,7 +789,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
         >
           <Link
             to="/"
-            className="inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             All listings
@@ -989,7 +989,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
               </div>
               <Link
                 to="/safety"
-                className="inline-flex w-fit items-center rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="inline-flex w-fit items-center rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground"
               >
                 Safety tips
               </Link>

@@ -37,6 +37,11 @@ describe("Logo component", () => {
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
     expect(svg?.querySelectorAll("path").length).toBe(3);
+
+    // 20-01 Task 2 (MOTION-01): the mark rides the motion token — duration-150
+    // is retired for duration-(--motion-fast); scale behavior unchanged.
+    expect(mark?.className).toContain("duration-(--motion-fast)");
+    expect(mark?.className).not.toContain("duration-150");
   });
 
   it("renders the brand name with font-heading and truncate classes", () => {

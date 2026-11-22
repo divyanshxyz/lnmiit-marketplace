@@ -76,3 +76,22 @@ describe("CompactCardStrip", () => {
     ).toBeGreaterThan(0);
   });
 });
+
+// 20-01 Task 2 (MOTION-01): the strip tile Link gives the opacity hover step at
+// the token duration (the Logo's established idiom for link-ish tiles).
+// jsdom performs no layout — the class list IS the contract. Additive pin.
+describe("CompactCardStrip — MOTION-01 tile hover recipe (20-01)", () => {
+  it("the tile Link carries the opacity hover step at the token duration", () => {
+    const { container } = renderListings(
+      <CompactCardStrip heading="Recently viewed" items={[ITEM_A]} />,
+    );
+    const link = container.querySelector(
+      'a[href="/listings/hero-sprint-pro-ab12cd34"]',
+    );
+    expect(link).not.toBeNull();
+    expect(link?.className).toContain("transition-[opacity]");
+    expect(link?.className).toContain("duration-(--motion-fast)");
+    expect(link?.className).toContain("ease-(--ease-standard)");
+    expect(link?.className).toContain("hover:opacity-90");
+  });
+});

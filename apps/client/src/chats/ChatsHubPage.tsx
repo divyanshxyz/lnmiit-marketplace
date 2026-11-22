@@ -141,7 +141,7 @@ function HubRow({ room }: { room: ChatRoomSummary }) {
   return (
     <Link
       to={`/chats/${room.id}`}
-      className="flex items-center gap-3 px-4 py-3"
+      className="flex items-center gap-3 px-4 py-3 transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:bg-accent"
     >
       {room.listing.coverPublicId ? (
         <img

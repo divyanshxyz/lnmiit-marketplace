@@ -72,7 +72,7 @@ export function CompactCardStrip({
           <Link
             key={item.slug}
             to={`/listings/${item.slug}`}
-            className="w-40 flex-none snap-start"
+            className="w-40 flex-none snap-start transition-[opacity] duration-(--motion-fast) ease-(--ease-standard) hover:opacity-90"
           >
             <StripImage publicId={item.coverPublicId} />
             <p className="mt-1 font-mono text-sm font-semibold tabular-nums">

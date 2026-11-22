@@ -556,3 +556,20 @@ describe("ChatsHubPage — identity-flip placeholder guard (CR-01)", () => {
     expect(screen.queryByText("Riya Seller")).toBeNull();
   });
 });
+
+// 20-01 Task 2 (MOTION-01): the hub-row Link gives the locked hover recipe —
+// background steps to --accent (the hover-surface token, NOT the brand accent)
+// at the token duration/ease. jsdom performs no layout — the class list IS the
+// contract. Additive pin; zero existing assertions touched.
+describe("ChatsHubPage — MOTION-01 hub-row hover recipe (20-01)", () => {
+  it("the hub-row Link carries the accent hover step at the token duration", async () => {
+    const { container } = mountHub({ rooms: [hubRoom()] });
+    await screen.findByText("Riya Seller");
+    const link = container.querySelector('a[href="/chats/room-1"]');
+    expect(link).not.toBeNull();
+    expect(link?.className).toContain("transition-colors");
+    expect(link?.className).toContain("duration-(--motion-fast)");
+    expect(link?.className).toContain("ease-(--ease-standard)");
+    expect(link?.className).toContain("hover:bg-accent");
+  });
+});

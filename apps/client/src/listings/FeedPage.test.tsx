@@ -1210,3 +1210,37 @@ describe("FeedPage — no-results echo wrap guard (WR-02)", () => {
     expect(h2?.className).toContain("break-words");
   });
 });
+
+// 20-01 Task 2 (MOTION-01): the two quiet-link Buttons follow the UI-SPEC row
+// LITERALLY — the consumer className carries transition-colors + the token
+// duration/ease. Pitfall-1 consequence (documented, decided): the consumer
+// transition class narrows the re-pinned base property list on these ghost
+// buttons, so their 1px press snaps (hover color step still animates).
+// Additive pin; zero existing assertions touched.
+describe("FeedPage — MOTION-01 quiet-link Button consumer classes (20-01)", () => {
+  it("the Clear all buttons carry the consumer color-step classes at the token duration", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [], nextCursor: null })),
+    );
+    renderListings(
+      <>
+        <FeedPage />
+        <SearchProbe />
+      </>,
+      { route: "/?q=zzz", session: "anonymous" },
+    );
+    await screen.findByText("No results for “zzz”");
+    // Exact name: the plan's two ghost quiet links read "Clear all"; the
+    // EmptyState's outline recovery CTA ("Clear all filters") is a different
+    // surface outside the MOTION-01 quiet-link rows.
+    const buttons = screen.getAllByRole("button", { name: "Clear all" });
+    expect(buttons.length).toBe(2);
+    for (const button of buttons) {
+      expect(button.className).toContain("text-muted-foreground");
+      expect(button.className).toContain("transition-colors");
+      expect(button.className).toContain("duration-(--motion-fast)");
+      expect(button.className).toContain("ease-(--ease-standard)");
+    }
+  });
+});

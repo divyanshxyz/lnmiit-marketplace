@@ -567,7 +567,7 @@ export function FeedPage() {
               type="button"
               size="sm"
               variant="ghost"
-              className="text-xs text-muted-foreground hover:text-foreground"
+              className="text-xs text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground"
               onClick={clearAllFilters}
             >
               Clear all
@@ -775,7 +775,7 @@ export function FeedPage() {
               type="button"
               size="sm"
               variant="ghost"
-              className="shrink-0 self-start text-muted-foreground hover:text-foreground sm:self-auto"
+              className="shrink-0 self-start text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground sm:self-auto"
               onClick={clearAllFilters}
             >
               Clear all
