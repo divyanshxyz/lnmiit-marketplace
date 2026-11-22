@@ -11,7 +11,6 @@ import {
   type MessagesPage,
 } from "@lnm/shared";
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -83,7 +82,13 @@ export function useChatRooms() {
       }
       return chatRoomsResponseSchema.parse(await res.json()).rooms;
     },
-    placeholderData: keepPreviousData,
+    // The keepPreviousData placeholder is deliberately ABSENT here (CR-01, 19
+    // fix leg): the key's only variable part is the session identity — a
+    // placeholder would serve the previous account's rooms (counterpart names,
+    // last-message previews) to the new identity as "success" (query-core
+    // retains the observer's last-query reference across the key change; no
+    // cache purge can reach it), defeating the M-02 scoping.
+    // Remount/refetch silence comes from the cache, never from a placeholder.
   });
 }
 

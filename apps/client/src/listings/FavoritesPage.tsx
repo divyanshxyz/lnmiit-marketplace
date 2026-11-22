@@ -1,5 +1,5 @@
 import { savedListingsResponseSchema, type SavedListing } from "@lnm/shared";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
@@ -92,7 +92,13 @@ export function FavoritesPage() {
       }
       return savedListingsResponseSchema.parse(await res.json());
     },
-    placeholderData: keepPreviousData,
+    // The keepPreviousData placeholder is deliberately ABSENT here (CR-01, 19
+    // fix leg): the key's only variable part is the session identity — a
+    // placeholder would serve the previous account's rows to the new identity
+    // as "success" (query-core retains the observer's last-query reference
+    // across the key change; the identity purge below cannot reach it),
+    // defeating the M-02 scoping alongside. Remount/refetch silence comes from
+    // the cache (stale-while-revalidate), never from a placeholder.
   });
 
   const items = favorites.data?.items ?? [];
