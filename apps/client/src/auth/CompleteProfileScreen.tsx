@@ -259,7 +259,9 @@ export function CompleteProfileScreen() {
               disabled={isSubmitting}
               aria-busy={isSubmitting || undefined}
             >
-              {isSubmitting && <Loader2 className="animate-spin" />}
+              {isSubmitting && (
+                <Loader2 aria-hidden="true" className="animate-spin" />
+              )}
               {isSubmitting ? "Saving…" : "Save & continue"}
             </Button>
           </form>

@@ -197,7 +197,9 @@ export function VerifyOtpScreen() {
             disabled={verifying}
             aria-busy={verifying || undefined}
           >
-            {verifying && <Loader2 className="animate-spin" />}
+            {verifying && (
+              <Loader2 aria-hidden="true" className="animate-spin" />
+            )}
             {verifying ? "Verifying…" : "Verify & continue"}
           </Button>
           <Separator />

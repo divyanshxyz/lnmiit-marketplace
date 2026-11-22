@@ -34,7 +34,11 @@ import { describe, expect, it } from "vitest";
 
 /** Resolves the repo root from cwd: a dir holding both apps/ and packages/. */
 function findRepoRoot(): string {
-  const candidates = [process.cwd(), join(process.cwd(), "..")];
+  const candidates = [
+    process.cwd(),
+    join(process.cwd(), ".."),
+    join(process.cwd(), "..", ".."),
+  ];
   for (const candidate of candidates) {
     const apps = statSync(join(candidate, "apps"), { throwIfNoEntry: false });
     const pkgs = statSync(join(candidate, "packages"), {

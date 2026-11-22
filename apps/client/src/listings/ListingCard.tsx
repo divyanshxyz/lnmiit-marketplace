@@ -243,8 +243,11 @@ export function ListingCard({
         className={cn(
           "aspect-square w-full object-cover",
           "transition-[opacity] duration-(--motion-base) ease-(--ease-standard)",
-          loadedCoverSrc === coverSrc ? "opacity-100" : COVER_UNLOADED_CLASSES,
-          dimmed && "opacity-60",
+          loadedCoverSrc === coverSrc
+            ? dimmed
+              ? "opacity-60"
+              : "opacity-100"
+            : COVER_UNLOADED_CLASSES,
         )}
       />
     ) : (

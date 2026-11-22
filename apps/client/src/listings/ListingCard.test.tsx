@@ -523,10 +523,17 @@ describe("ListingCard — SOLD dimming (UI-03)", () => {
     ["SOLD", { status: "SOLD" as ListingStatus }, "Sold"],
     ["Taken down", { moderatorRemoved: true }, "Taken down"],
   ])(
-    "dims the cover img to opacity-60 on a %s payload",
+    "dims the LOADED cover img to opacity-60 on a %s payload — the unloaded cover keeps the bury (review WR-01 re-pin)",
     (_name, overrides, label) => {
       renderListings(<ListingCard listing={{ ...BASE, ...overrides }} />);
       const img = document.querySelector("img");
+      // Unloaded: the buried triple survives the dim (the dim override is
+      // scoped to the loaded branch — 20-UI-SPEC MOTION-07).
+      expect(img?.className).toContain("opacity-0");
+      expect(img?.className).toContain("animate-pulse");
+      expect(img?.className).not.toContain("opacity-60");
+      fireEvent.load(img as HTMLImageElement);
+      // Loaded: the dim applies on the same opacity transition.
       expect(img?.className).toContain("opacity-60");
       // The stamp is a sibling overlay — full contrast (no opacity utility).
       const stamp = screen.getByText(label);
@@ -549,8 +556,8 @@ describe("ListingCard — SOLD dimming (UI-03)", () => {
 // onLoad drops them (the reduced-motion kill-switch zeroes the pulse
 // tree-wide) — and onError swaps the img for the bg-muted + ImagePlus
 // fallback, so an unavailable photo renders the null-cover square instead of
-// the browser's broken-image glyph. Swap-when-loaded, never an opacity wash:
-// the img is never below full opacity (the strip's opacity-0→100 fade is the
+// the browser's broken-image glyph. The MOTION-07 fade: the img buries at opacity-0 over the
+// pulsing muted square until load (or the cache-hit consult) reveals it (the strip's opacity-0→100 fade is the
 // detector's buried-raster rule), the img stays the Card's first child
 // (zero-churn untouched), and the aspect-square box reserves the cell so the
 // grid never shifts while bytes are in flight. State rides the src string, so
@@ -592,12 +599,14 @@ describe("ListingCard — cover loading/error states (critique P1)", () => {
     expect(document.querySelector('[data-slot="card"] svg')).not.toBeNull();
   });
 
-  it("keeps the SOLD dim on both the skeleton and the loaded cover (dim is src-state-independent)", () => {
+  it("keeps the SOLD dim morph on the loaded cover — the skeleton stays buried while unloaded (review WR-01 re-pin)", () => {
     renderListings(<ListingCard listing={{ ...BASE, status: "SOLD" }} />);
     const img = document.querySelector("img") as HTMLImageElement;
-    expect(img.className).toContain("opacity-60");
+    // Unloaded: the buried triple (the dim does not pre-apply).
+    expect(img.className).toContain("opacity-0");
     expect(img.className).toContain("animate-pulse");
     fireEvent.load(img);
+    // Loaded: the dim morph applies on the same opacity transition.
     expect(img.className).toContain("opacity-60");
     expect(img.className).not.toContain("animate-pulse");
   });

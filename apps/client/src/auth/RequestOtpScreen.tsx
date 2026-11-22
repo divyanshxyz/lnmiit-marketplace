@@ -217,7 +217,9 @@ export function RequestOtpScreen() {
               disabled={isSubmitting}
               aria-busy={isSubmitting || undefined}
             >
-              {isSubmitting && <Loader2 className="animate-spin" />}
+              {isSubmitting && (
+                <Loader2 aria-hidden="true" className="animate-spin" />
+              )}
               {isSubmitting ? "Sending…" : "Send code"}
             </Button>
           </form>

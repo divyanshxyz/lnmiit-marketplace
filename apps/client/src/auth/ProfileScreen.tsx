@@ -150,7 +150,9 @@ export function ProfileScreen() {
                   disabled={saving}
                   aria-busy={saving || undefined}
                 >
-                  {saving && <Loader2 className="animate-spin" />}
+                  {saving && (
+                    <Loader2 aria-hidden="true" className="animate-spin" />
+                  )}
                   {saving ? "Saving…" : "Save changes"}
                 </Button>
                 <Button
@@ -215,17 +217,18 @@ export function ProfileScreen() {
             variant="destructive"
             onClick={() => setConfirmOpen(true)}
             disabled={signingOut}
-            aria-busy={signingOut || undefined}
           >
-            {signingOut && <Loader2 className="animate-spin" />}
+            {signingOut && (
+              <Loader2 aria-hidden="true" className="animate-spin" />
+            )}
             Log out everywhere
           </Button>
         </CardContent>
       </Card>
       <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
         <Dialog.Portal>
-          <Dialog.Backdrop className="fixed inset-0 bg-black/50 duration-(--motion-enter) ease-(--ease-standard) data-open:animate-in data-open:fade-in data-closed:animate-out data-closed:duration-(--motion-exit) data-closed:fade-out" />
-          <Dialog.Popup className="fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-card-foreground ring-1 ring-foreground/10 duration-(--motion-enter) ease-(--ease-standard) data-open:animate-in data-open:fade-in data-open:slide-in-from-bottom-2 data-closed:animate-out data-closed:duration-(--motion-exit) data-closed:fade-out data-closed:slide-out-to-bottom-2">
+          <Dialog.Backdrop className="fixed inset-0 bg-black/50 transition-none duration-(--motion-enter) ease-(--ease-standard) data-open:animate-in data-open:fade-in data-closed:animate-out data-closed:duration-(--motion-exit) data-closed:fade-out" />
+          <Dialog.Popup className="fixed top-1/2 left-1/2 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-card p-6 text-card-foreground ring-1 ring-foreground/10 transition-none duration-(--motion-enter) ease-(--ease-standard) data-open:animate-in data-open:fade-in data-open:slide-in-from-bottom-2 data-closed:animate-out data-closed:duration-(--motion-exit) data-closed:fade-out data-closed:slide-out-to-bottom-2">
             <Dialog.Title className="font-heading text-xl font-semibold">
               {CONFIRM_TITLE}
             </Dialog.Title>
@@ -240,7 +243,11 @@ export function ProfileScreen() {
                 variant="destructive"
                 onClick={logoutEverywhere}
                 disabled={signingOut}
+                aria-busy={signingOut || undefined}
               >
+                {signingOut && (
+                  <Loader2 aria-hidden="true" className="animate-spin" />
+                )}
                 Log out everywhere
               </Button>
             </div>
