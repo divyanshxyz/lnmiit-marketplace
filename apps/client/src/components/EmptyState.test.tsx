@@ -104,3 +104,42 @@ describe("EmptyState (10-UI-SPEC §6 empty geometry)", () => {
     expect(emptySlot).not.toBe(errorSlot);
   });
 });
+
+// 19-04 STATES-05 additive pins: the ONE optional illustration slot. The
+// geometry pins above are byte-identical — these cases only prove the new
+// prop's conditional-render semantics (the same house rule as the action).
+describe("EmptyState illustration slot (19-04 STATES-05)", () => {
+  it("renders the illustration node as the first child above the heading", () => {
+    const { container } = render(
+      <EmptyState
+        heading="No listings yet"
+        body="Be the first."
+        illustration={<svg data-testid="slot-illustration" />}
+      />,
+    );
+    const root = container.querySelector(
+      '[data-slot="empty-state"]',
+    ) as HTMLElement;
+    const illustration = container.querySelector(
+      "[data-testid='slot-illustration']",
+    ) as HTMLElement;
+    expect(illustration).not.toBeNull();
+    // First child under the frozen rhythm: nothing rides above it and the
+    // h2 heading follows directly.
+    expect(illustration.parentElement).toBe(root);
+    expect(illustration.previousElementSibling).toBeNull();
+    expect(illustration.nextElementSibling?.tagName).toBe("H2");
+  });
+
+  it("renders no illustration shell when the prop is absent (fresh render after cleanup)", () => {
+    const absent = render(
+      <EmptyState heading="No listings yet" body="Be the first." />,
+    );
+    const root = absent.container.querySelector(
+      '[data-slot="empty-state"]',
+    ) as HTMLElement;
+    // Conditional-render house rule: with no illustration (and no action)
+    // the h2 heading IS the first child — no wrapper, no extra shell.
+    expect(root.firstElementChild?.tagName).toBe("H2");
+  });
+});

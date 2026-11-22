@@ -13,8 +13,11 @@ import type { ReactNode } from "react";
 // table assigns per state — "Clear all filters" / "Post a listing" / "Sign in
 // to post" / "Back to feed"). Conditional-render house rule: an absent action
 // renders no button shell; the locked copy lives in the CONSUMERS, not here.
-// Zero icons, zero illustrations this phase (the one-size 16px icon contract
-// holds; state icons/illustrations land with Phase 12's STATES-05 budget).
+// The STATES-05 illustration budget landed (19-04): exactly three sanctioned
+// illustrations (the 404 compass, the auth-gate campus tag, the first-run-feed
+// pinned board) ride the ONE optional illustration slot below, rendered as
+// the first child under the frozen gap-3 rhythm. The component itself stays
+// icon-free (the one-size 16px icon contract holds everywhere else).
 // Single export (react-refresh/only-export-components is warn tree-wide,
 // lint runs --max-warnings 0); data-slot="error-state"'s sibling — ErrorState
 // shares this geometry under its own seam for page-scope failures.
@@ -26,14 +29,24 @@ interface EmptyStateProps {
   body: ReactNode;
   /** The single recovery action (a default or outline Button per the copy table). */
   action?: ReactNode;
+  /** The optional STATES-05 illustration (one of the three sanctioned inline
+   * SVGs) — rendered as the FIRST child when present; an absent prop renders
+   * no shell (the same conditional-render house rule as the action). */
+  illustration?: ReactNode;
 }
 
-export function EmptyState({ heading, body, action }: EmptyStateProps) {
+export function EmptyState({
+  heading,
+  body,
+  action,
+  illustration,
+}: EmptyStateProps) {
   return (
     <div
       data-slot="empty-state"
       className="flex flex-col items-center gap-3 py-16 text-center"
     >
+      {illustration != null ? illustration : null}
       <h2 className="font-heading text-xl font-semibold">{heading}</h2>
       <p className="max-w-sm text-sm text-muted-foreground">{body}</p>
       {action != null ? action : null}
