@@ -183,7 +183,7 @@ describe("FeedPage — empty and error states", () => {
     expect(screen.getByRole("button", { name: "Post a listing" })).toBeTruthy();
   });
 
-  it("renders the results-empty state for matching-nothing params and keeps the query header", async () => {
+  it("renders the results-empty state with the echo heading for the committed query and keeps the query header (19-05 re-pin — the heading string moved onto the echo)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => jsonRes({ items: [], nextCursor: null })),
@@ -196,9 +196,10 @@ describe("FeedPage — empty and error states", () => {
       </>,
       { route: "/?q=zzz", session: "anonymous" },
     );
-    expect(
-      await screen.findByText("Nothing matches your filters"),
-    ).toBeTruthy();
+    // 19-05: with a committed q the filtered-empty heading echoes the ACTIVE
+    // filter (the static fallback string moved onto the none-of-three fallback
+    // case) — re-pinned, never deleted.
+    expect(await screen.findByText("No results for “zzz”")).toBeTruthy();
     expect(
       screen.getByText("Try fewer filters or different keywords."),
     ).toBeTruthy();
@@ -837,7 +838,7 @@ describe("FeedPage — offline stale-data label (19-03, STATES-03)", () => {
     expect(container.querySelector('[data-slot="empty-state"]')).toBeNull();
   });
 
-  it("covers the filtered-empty sub-branch — the label rides above the no-results EmptyState while offline", async () => {
+  it("covers the filtered-empty sub-branch — the label rides above the no-results EmptyState while offline (19-05 re-pin — the q=zzz heading is now the echo)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => jsonRes({ items: [], nextCursor: null })),
@@ -846,9 +847,7 @@ describe("FeedPage — offline stale-data label (19-03, STATES-03)", () => {
       route: "/?q=zzz",
       session: "anonymous",
     });
-    expect(
-      await screen.findByText("Nothing matches your filters"),
-    ).toBeTruthy();
+    expect(await screen.findByText("No results for “zzz”")).toBeTruthy();
     act(() => {
       onlineManager.setOnline(false);
     });
@@ -857,7 +856,7 @@ describe("FeedPage — offline stale-data label (19-03, STATES-03)", () => {
     expect(label.className).toContain("text-sm");
     expect(label.className).toContain("text-muted-foreground");
     // A saved empty result is still saved data — the label precedes it.
-    const emptyHeading = screen.getByText("Nothing matches your filters");
+    const emptyHeading = screen.getByText("No results for “zzz”");
     expect(
       label.compareDocumentPosition(emptyHeading) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -988,7 +987,10 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
   }
 
   it("echoes the committed query — heading exactly: No results for “kettle”", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const user = userEvent.setup();
     const { container } = renderListings(
       <>
@@ -1010,7 +1012,10 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
   });
 
   it("echoes the hostel chip — heading exactly: No results in BH1 (hostel values render raw)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const user = userEvent.setup();
     const { container } = renderListings(<FeedPage />, {
       route: "/",
@@ -1021,7 +1026,10 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
   });
 
   it("echoes the category chip through the shared label — heading exactly: No results — Textbooks", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const user = userEvent.setup();
     const { container } = renderListings(<FeedPage />, {
       route: "/",
@@ -1032,7 +1040,10 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
   });
 
   it("composes all three axes in the FIXED order query → hostel → category regardless of activation order — heading exactly: No results for “kettle” in BH1 — Textbooks", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const user = userEvent.setup();
     const { container } = renderListings(<FeedPage />, {
       route: "/",
@@ -1052,7 +1063,10 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
   });
 
   it("keeps the byte-identical fallback when none of the three echo axes is set — condition-only filter renders: Nothing matches your filters", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const user = userEvent.setup();
     const { container } = renderListings(<FeedPage />, {
       route: "/",
@@ -1067,7 +1081,10 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
   });
 
   it("renders exactly ONE recovery CTA on a filtered empty — the outline Clear all filters — above the byte-locked body", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const user = userEvent.setup();
     const { container } = renderListings(<FeedPage />, {
       route: "/",
@@ -1095,7 +1112,10 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
   });
 
   it("mounts FirstRunFeedIllustration on the campus-empty branch above the byte-identical copy (illustration 3 of 3)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const { container } = renderListings(<FeedPage />, {
       route: "/",
       session: "anonymous",
@@ -1117,17 +1137,23 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
       screen.getByRole("button", { name: "Sign in to post" }),
     ).toBeTruthy();
     cleanup();
-    renderListings(<FeedPage />, { route: "/", session: "authenticated" });
+    const second = renderListings(<FeedPage />, {
+      route: "/",
+      session: "authenticated",
+    });
     expect(await screen.findByText("No listings yet")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Post a listing" })).toBeTruthy();
     expect(
-      container.querySelector('[data-slot="empty-state"]')?.firstElementChild
-        ?.tagName,
+      second.container.querySelector('[data-slot="empty-state"]')
+        ?.firstElementChild?.tagName,
     ).toBe("svg");
   });
 
   it("renders NO illustration on the no-results empty — the illustration budget is the first-run feed only", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes(EMPTY_LIST)),
+    );
     const user = userEvent.setup();
     const { container } = renderListings(<FeedPage />, {
       route: "/",

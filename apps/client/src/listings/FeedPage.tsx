@@ -18,6 +18,7 @@ import { Button } from "@/button";
 import { Card, CardContent } from "@/card";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
+import { FirstRunFeedIllustration } from "@/components/illustrations/FirstRunFeedIllustration";
 import { Input } from "@/input";
 import { Label } from "@/label";
 import { Skeleton } from "@/skeleton";
@@ -81,6 +82,31 @@ function priceParam(raw: string | null): string {
 // filter-bound label.
 function priceBoundLabel(rupees: string): string {
   return Number(rupees) === 0 ? "₹0" : formatPrice(rupeesToPaise(rupees));
+}
+
+// STATES-01 no-results echo (19-05): the filtered-empty heading echoes the
+// ACTIVE filters, composed at render from the ALREADY-PARSED filter state ONLY —
+// the same rawQ/hostel/category vars that key the feed query (T-19-05 mitigation
+// + Pitfall 5: never draft.value, never searchParams.get inside here; rawQ is
+// the committed ≥2-trimmed-char value, hostel/category are enum-whitelisted at
+// parse time). Fixed axis order query → hostel → category; absent parts drop
+// with their connectives; hostel values render raw (the shared hostelEnum
+// BH1/BH2/BH3/BH4/GH); the category label comes from the shared CATEGORY_LABELS
+// map — never re-typed. When NONE of the three echo axes is set (condition/
+// price-only filters included) the fallback heading stays byte-identical.
+// React's JSX escaping renders the curly-quoted q safely — string composition
+// only, never HTML.
+function echoHeading(rawQ: string, hostel: string, category: string): string {
+  if (!rawQ && !hostel && !category) return "Nothing matches your filters";
+  let heading = "No results";
+  if (rawQ) heading += ` for “${rawQ}”`;
+  if (hostel) heading += ` in ${hostel}`;
+  if (category) {
+    heading += ` — ${
+      CATEGORY_LABELS[category as keyof typeof CATEGORY_LABELS]
+    }`;
+  }
+  return heading;
 }
 
 // First-load skeleton (UI-SPEC): 8 Card-shaped placeholders in the real grid
@@ -843,11 +869,19 @@ export function FeedPage() {
           )}
           {items.length === 0 ? (
             hasAnyParam ? (
-              // No results (locked copy, §Copywriting Contract) re-housed into
-              // the EmptyState geometry — exactly one recovery CTA.
+              // No results (19-05 STATES-01): the ACTIVE-FILTER ECHO heading —
+              // composed at render from the already-parsed filter state via
+              // echoHeading (fixed order query → hostel → category; the
+              // byte-identical fallback when none of the three axes is set) —
+              // re-housed into the EmptyState geometry with exactly one
+              // recovery CTA. Body + CTA ride byte-identically; NO
+              // illustration here (the STATES-05 budget is the first-run feed
+              // only). No break-words: the committed q is container-bounded
+              // (≤100 chars) and the h2 wraps naturally at spaces — the
+              // geometry rides EmptyState unchanged (19-UI-SPEC backstop).
               <div className="mt-6">
                 <EmptyState
-                  heading="Nothing matches your filters"
+                  heading={echoHeading(rawQ, hostel, category)}
                   body={EMPTY_RESULTS_BODY}
                   action={
                     <Button
@@ -861,14 +895,16 @@ export function FeedPage() {
                 />
               </div>
             ) : (
-              // Campus empty (locked copy) re-housed into EmptyState; the CTA
-              // branch is the session rule verbatim — authenticated defaults
-              // to "Post a listing", visitors get the outline "Sign in to
-              // post".
+              // Campus empty (locked copy) re-housed into EmptyState — the
+              // 19-05 first-run feed gains illustration 3 of 3 above the
+              // byte-identical copy; the CTA branch is the session rule
+              // verbatim — authenticated defaults to "Post a listing",
+              // visitors get the outline "Sign in to post".
               <div className="mt-6">
                 <EmptyState
                   heading="No listings yet"
                   body={EMPTY_CAMPUS_BODY}
+                  illustration={<FirstRunFeedIllustration />}
                   action={
                     status === "authenticated" ? (
                       <Button
