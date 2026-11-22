@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/alert";
 import { Button } from "@/button";
 
@@ -60,7 +61,13 @@ export function TakeDownConfirmDialog({
             <Dialog.Close render={<Button variant="outline" disabled={busy} />}>
               Keep listing
             </Dialog.Close>
-            <Button variant="destructive" onClick={onConfirm} disabled={busy}>
+            <Button
+              variant="destructive"
+              onClick={onConfirm}
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              {busy && <Loader2 aria-hidden="true" className="animate-spin" />}
               {busy ? "Taking down…" : "Take down listing"}
             </Button>
           </div>
@@ -116,7 +123,13 @@ export function BanConfirmDialog({
             <Dialog.Close render={<Button variant="outline" disabled={busy} />}>
               Keep user
             </Dialog.Close>
-            <Button variant="destructive" onClick={onConfirm} disabled={busy}>
+            <Button
+              variant="destructive"
+              onClick={onConfirm}
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              {busy && <Loader2 aria-hidden="true" className="animate-spin" />}
               {busy ? "Banning…" : "Ban user"}
             </Button>
           </div>

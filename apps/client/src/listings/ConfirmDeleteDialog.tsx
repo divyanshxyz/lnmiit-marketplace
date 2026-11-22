@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/button";
 
 // Shared destructive confirmation for deleting a listing (UI-SPEC Copywriting
@@ -47,7 +48,13 @@ export function ConfirmDeleteDialog({
             <Dialog.Close render={<Button variant="outline" disabled={busy} />}>
               Keep listing
             </Dialog.Close>
-            <Button variant="destructive" onClick={onConfirm} disabled={busy}>
+            <Button
+              variant="destructive"
+              onClick={onConfirm}
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              {busy && <Loader2 aria-hidden="true" className="animate-spin" />}
               {busy ? "Deleting…" : "Delete listing"}
             </Button>
           </div>
