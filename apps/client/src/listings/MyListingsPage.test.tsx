@@ -720,3 +720,24 @@ describe("MyListingsPage — MOTION-04 delete-confirm pending affordance (20-03)
     expect(busy.getAttribute("aria-busy")).toBe("true");
   });
 });
+
+// 20-03 Task 2 (MOTION-04): the owner-row transition button carries aria-busy
+// while its row's transition is in flight (rowPending) and omits it at rest.
+// Additive case; zero existing assertions touched.
+describe("MyListingsPage — MOTION-04 owner-row aria-busy (20-03)", () => {
+  it("the Mark-as-sold row button carries aria-busy while pending and omits it at rest", async () => {
+    let releasePatch!: () => void;
+    const mineItems: MineItem[] = [{ ...CARD_A, status: "AVAILABLE" }, CARD_B];
+    const deferred = new Promise<Response>((resolve) => {
+      releasePatch = () => resolve(jsonRes({ ok: true }));
+    });
+    mountMine(mineItems, 200, () => deferred);
+    await screen.findByText("Hero Sprint pro cycle");
+    const rest = screen.getByRole("button", { name: "Mark as sold" });
+    expect(rest.hasAttribute("aria-busy")).toBe(false);
+    await userEvent.click(rest);
+    const busy = screen.getByRole("button", { name: "Marking as sold…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    releasePatch();
+  });
+});

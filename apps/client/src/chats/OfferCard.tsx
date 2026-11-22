@@ -127,6 +127,7 @@ export function OfferCard({
             type="button"
             size="sm"
             disabled={offerPending}
+            aria-busy={accepting || undefined}
             onClick={() => onAccept(offer.id)}
           >
             {accepting && (
@@ -139,6 +140,7 @@ export function OfferCard({
             variant="outline"
             size="sm"
             disabled={offerPending}
+            aria-busy={declining || undefined}
             onClick={() => onDecline(offer.id)}
           >
             {declining && (

@@ -1566,3 +1566,24 @@ describe("ChatRoomPage — MOTION-02 dialog choreography (20-02)", () => {
     );
   });
 });
+
+// 20-03 Task 2 (MOTION-04): the offer-amount send button carries aria-busy
+// while the POST runs and omits it at rest. Additive case.
+describe("ChatRoomPage — MOTION-04 offer-send aria-busy (20-03)", () => {
+  it("the send button carries aria-busy while sending and omits it at rest", async () => {
+    mount({
+      ...offerRoomHandlers(() => jsonRes(page([]))),
+      "POST /api/chats/room-1/offers": () => new Promise<Response>(() => {}),
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Make an offer" }),
+    );
+    const send = screen.getByRole("button", { name: "Send offer" });
+    expect(send.hasAttribute("aria-busy")).toBe(false);
+    await user.type(screen.getByLabelText("Your offer"), "1200");
+    await user.click(send);
+    const busy = screen.getByRole("button", { name: "Sending…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});

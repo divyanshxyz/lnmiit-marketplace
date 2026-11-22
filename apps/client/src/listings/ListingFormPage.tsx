@@ -606,6 +606,7 @@ function ListingForm({
             type="submit"
             className="w-full"
             disabled={isSubmitting || uploading}
+            aria-busy={isSubmitting || uploading || undefined}
           >
             {isSubmitting && <Loader2 className="animate-spin" />}
             {isSubmitting

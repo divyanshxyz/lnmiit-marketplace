@@ -329,3 +329,22 @@ describe("ReportDialog — MOTION-02 choreography (20-02)", () => {
     }
   });
 });
+
+// 20-03 Task 2 (MOTION-04): the report submit carries aria-busy while the POST
+// runs and omits it at rest. Additive case.
+describe("ReportDialog — MOTION-04 submit aria-busy (20-03)", () => {
+  it("the submit button carries aria-busy while submitting and omits it at rest", async () => {
+    const fetchMock = vi.fn(
+      () => new Promise<Response>(() => {}), // never resolves — busy while asserting
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    mountDialog(fetchMock);
+    const submit = screen.getByRole("button", { name: "Submit report" });
+    expect(submit.hasAttribute("aria-busy")).toBe(false);
+    await user.click(screen.getByText("Scam or fraud"));
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    const busy = screen.getByRole("button", { name: "Submitting…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});

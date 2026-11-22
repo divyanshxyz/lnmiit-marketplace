@@ -359,6 +359,7 @@ export function MyListingsPage() {
                               variant="outline"
                               size="xs"
                               disabled={rowPending}
+                              aria-busy={rowPending || undefined}
                               onClick={() => {
                                 transitionMutation.reset();
                                 transitionMutation.mutate({

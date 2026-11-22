@@ -856,3 +856,30 @@ describe("AdminQueuePage — MOTION-04 moderation confirm pending affordance (20
     expect(busy.getAttribute("aria-busy")).toBe("true");
   });
 });
+
+// 20-03 Task 2 (MOTION-04): the dismiss button carries aria-busy while its
+// row's dismiss is in flight and omits it at rest. Additive case.
+describe("AdminQueuePage — MOTION-04 dismiss aria-busy (20-03)", () => {
+  it("the dismiss button carries aria-busy while dismissing and omits it at rest", async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          return jsonRes([LISTING_ROW]);
+        }
+        if (init?.method === "POST" && path.endsWith("/dismiss")) {
+          return new Promise<Response>(() => {});
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    await screen.findByText("Hero Sprint pro cycle");
+    const rest = screen.getByRole("button", { name: "Dismiss report" });
+    expect(rest.hasAttribute("aria-busy")).toBe(false);
+    await userEvent.click(rest);
+    const busy = screen.getByRole("button", { name: "Dismissing…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});

@@ -145,7 +145,11 @@ export function ProfileScreen() {
                 errors={errors}
               />
               <div className="flex items-center gap-2">
-                <Button type="submit" disabled={saving}>
+                <Button
+                  type="submit"
+                  disabled={saving}
+                  aria-busy={saving || undefined}
+                >
                   {saving && <Loader2 className="animate-spin" />}
                   {saving ? "Saving…" : "Save changes"}
                 </Button>
@@ -211,6 +215,7 @@ export function ProfileScreen() {
             variant="destructive"
             onClick={() => setConfirmOpen(true)}
             disabled={signingOut}
+            aria-busy={signingOut || undefined}
           >
             {signingOut && <Loader2 className="animate-spin" />}
             Log out everywhere

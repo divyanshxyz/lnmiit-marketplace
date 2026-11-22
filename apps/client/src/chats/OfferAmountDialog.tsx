@@ -104,7 +104,7 @@ function AmountForm({
         >
           Keep typing
         </Dialog.Close>
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy} aria-busy={busy || undefined}>
           {busy && <Loader2 aria-hidden="true" className="animate-spin" />}
           {busy ? "Sending…" : "Send offer"}
         </Button>

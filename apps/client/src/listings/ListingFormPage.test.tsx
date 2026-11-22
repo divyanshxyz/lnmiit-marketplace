@@ -123,3 +123,35 @@ describe("ListingFormPage — MOTION-02 discard dialog choreography (20-02)", ()
     }
   });
 });
+
+// 20-03 Task 2 (MOTION-04): the sell-form submit carries aria-busy while the
+// POST is in flight (isSubmitting || uploading) and omits it at rest. Additive
+// case; zero existing assertions touched.
+describe("ListingFormPage — MOTION-04 submit aria-busy (20-03)", () => {
+  it("the submit button carries aria-busy while posting and omits it at rest", async () => {
+    const user = userEvent.setup();
+    useListingDraft.getState().setDraft({
+      fields: {
+        ...EMPTY_LISTING_FIELDS,
+        title: "Hero Sprint pro cycle",
+        description: "Well used cycle.",
+        category: "CYCLES",
+        price: "1200",
+        condition: "GOOD",
+        hostel: "BH1",
+      },
+      imagePublicIds: ["listings/testimg1"],
+    });
+    const fetchMock = vi.fn(
+      () => new Promise<Response>(() => {}), // never resolves — busy while asserting
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(<ListingFormPage mode="create" />);
+    await screen.findByRole("heading", { name: "Post a listing" });
+    const submit = screen.getByRole("button", { name: "Post listing" });
+    expect(submit.hasAttribute("aria-busy")).toBe(false);
+    await user.click(submit);
+    const busy = screen.getByRole("button", { name: "Posting…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});

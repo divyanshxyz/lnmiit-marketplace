@@ -192,7 +192,11 @@ export function VerifyOtpScreen() {
             </InputOTP>
             <FieldError errors={error ? [{ message: error }] : []} />
           </Field>
-          <Button onClick={verify} disabled={verifying}>
+          <Button
+            onClick={verify}
+            disabled={verifying}
+            aria-busy={verifying || undefined}
+          >
             {verifying && <Loader2 className="animate-spin" />}
             {verifying ? "Verifying…" : "Verify & continue"}
           </Button>
@@ -202,6 +206,7 @@ export function VerifyOtpScreen() {
               variant="outline"
               onClick={resend}
               disabled={resendDisabled}
+              aria-busy={resending || undefined}
             >
               {resendIn > 0
                 ? `Resend code in ${formatCountdown(resendIn)}`

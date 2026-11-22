@@ -468,6 +468,11 @@ export function AdminQueuePage() {
                             variant="outline"
                             size="sm"
                             disabled={rowPending}
+                            aria-busy={
+                              (dismissMutation.isPending &&
+                                dismissMutation.variables === row.id) ||
+                              undefined
+                            }
                             onClick={() => {
                               // No confirmation — dismiss is the frictionless
                               // outcome; busy label while in flight.

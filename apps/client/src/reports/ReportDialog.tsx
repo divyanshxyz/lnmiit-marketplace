@@ -215,7 +215,11 @@ export function ReportDialog({
                 >
                   Discard report
                 </Dialog.Close>
-                <Button type="submit" disabled={!reason || busy}>
+                <Button
+                  type="submit"
+                  disabled={!reason || busy}
+                  aria-busy={busy || undefined}
+                >
                   {busy && (
                     <Loader2 aria-hidden="true" className="animate-spin" />
                   )}
