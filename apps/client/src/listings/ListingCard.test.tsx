@@ -686,12 +686,18 @@ describe("ListingCard — MOTION-07 cover fade (20-04)", () => {
     }
   });
 
-  it("the SOLD stamp dim rides the same opacity transition and wins the merge when loaded", () => {
+  it("the SOLD stamp dim rides the same opacity transition — the bury survives while unloaded, the dim applies once loaded (review WR-01 re-pin)", () => {
     renderListings(<ListingCard listing={{ ...BASE, status: "SOLD" }} />);
     const img = document.querySelector("img") as HTMLImageElement;
-    // Unloaded: the dim overrides the declared opacity-0 through cn ordering.
-    expect(img.className).toContain("opacity-60");
+    // Unloaded+dimmed: the buried-skeleton triple SURVIVES the dim — the dim
+    // override is scoped to the loaded branch (20-UI-SPEC MOTION-07 locks the
+    // unloaded state as bg-muted animate-pulse opacity-0 in every row state).
+    expect(img.className).toContain("opacity-0");
+    expect(img.className).toContain("animate-pulse");
+    expect(img.className).toContain("bg-muted");
+    expect(img.className).not.toContain("opacity-60");
     fireEvent.load(img);
+    // Loaded+dimmed: the dim morph applies (60% on the same opacity transition).
     expect(img.className).toContain("opacity-60");
     expect(img.className).toContain("transition-[opacity]");
   });

@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import {
@@ -1654,5 +1661,35 @@ describe("VerifyOtpScreen — MOTION-04 aria-busy mint (20-03)", () => {
     await user.click(verifyAtRest);
     const busy = screen.getByRole("button", { name: "Verifying…" });
     expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});
+
+// 20-REVIEW WR-03 fix (MOTION-04 placement): the log-out mutation fires from
+// the dialog's CONFIRM button — the pending affordance (spinner + aria-busy)
+// lives THERE, while the dialog-opener behind the backdrop carries no aria-busy
+// (opening a dialog is not in-flight work). Additive case.
+describe("ProfileScreen — MOTION-04 log-out confirm aria-busy (review fix)", () => {
+  it("the confirm carries the affordance while signing out; the opener carries no aria-busy", async () => {
+    const fetchMock = vi.fn(
+      () => new Promise<Response>(() => {}), // never resolves — busy while asserting
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const user = userEvent.setup();
+    renderProfile();
+    const opener = screen.getByRole("button", { name: "Log out everywhere" });
+    // The opener opens the dialog — it is NOT in-flight work; no aria-busy.
+    expect(opener.hasAttribute("aria-busy")).toBe(false);
+    await user.click(opener);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Log out everywhere",
+    });
+    expect(confirm.hasAttribute("aria-busy")).toBe(false); // at rest (dialog open)
+    await user.click(confirm);
+    const busy = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Log out everywhere",
+    });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector("svg.animate-spin")).not.toBeNull();
   });
 });

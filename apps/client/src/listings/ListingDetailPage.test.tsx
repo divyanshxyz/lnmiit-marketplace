@@ -1443,3 +1443,25 @@ describe("ListingDetailPage — MOTION-02 zoom dialog choreography (20-02)", () 
     }
   });
 });
+
+// 20-REVIEW WR-02 fix (MOTION-04 universal letter): the detail-page owner
+// transition buttons are the same mutation class as the my-listings rows —
+// they carry aria-busy while pending and omit it at rest. Additive case.
+describe("ListingDetailPage — MOTION-04 detail transition aria-busy (review fix)", () => {
+  it("the pending transition button carries aria-busy and it is absent at rest", async () => {
+    let resolvePatch: () => void = () => {};
+    const deferred = new Promise<Response>((resolve) => {
+      resolvePatch = () => resolve(jsonRes({ ok: true }));
+    });
+    mountTransitions({ ...DETAIL, isOwner: true }, () => deferred);
+    await screen.findByText(DETAIL.title);
+    const rest = screen.getByRole("button", { name: "Mark as reserved" });
+    expect(rest.hasAttribute("aria-busy")).toBe(false);
+    await userEvent.click(rest);
+    const busy = await screen.findByRole("button", {
+      name: "Marking as reserved…",
+    });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    resolvePatch();
+  });
+});

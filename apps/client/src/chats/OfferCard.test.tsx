@@ -287,7 +287,7 @@ describe("OfferCard — room-wide pending gate", () => {
 // fireEvent.animationEnd on the Badge. Additive cases; zero existing
 // assertions touched.
 describe("OfferCard — MOTION-05 stamp settle (20-04)", () => {
-  function settleCardElement(status: RenderOptions["status"]) {
+  function settleCardElement(status: NonNullable<RenderOptions["status"]>) {
     return (
       <OfferCard
         message={offerMessage({
@@ -320,7 +320,7 @@ describe("OfferCard — MOTION-05 stamp settle (20-04)", () => {
   // read as silent (the W-probe lesson: remount ≠ rerender).
   function rerenderCard(
     view: ReturnType<typeof renderListings>,
-    status: RenderOptions["status"],
+    status: NonNullable<RenderOptions["status"]>,
   ) {
     view.rerender(
       <QueryClientProvider client={view.queryClient}>
