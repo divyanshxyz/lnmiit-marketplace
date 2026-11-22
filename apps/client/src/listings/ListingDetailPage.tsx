@@ -340,8 +340,8 @@ function Gallery({
       {zoomOpen && current && (
         <Dialog.Root open={zoomOpen} onOpenChange={setZoomOpen}>
           <Dialog.Portal>
-            <Dialog.Backdrop className="fixed inset-0 z-50 bg-background/95" />
-            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[92dvh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/15">
+            <Dialog.Backdrop className="fixed inset-0 z-50 bg-background/95 duration-(--motion-enter) ease-(--ease-standard) data-open:animate-in data-open:fade-in data-closed:animate-out data-closed:duration-(--motion-exit) data-closed:fade-out" />
+            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[92dvh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/15 duration-(--motion-enter) ease-(--ease-standard) data-open:animate-in data-open:fade-in data-open:slide-in-from-bottom-2 data-closed:animate-out data-closed:duration-(--motion-exit) data-closed:fade-out data-closed:slide-out-to-bottom-2">
               <div className="flex w-full items-center justify-between gap-4">
                 <Dialog.Title className="min-w-0 truncate font-heading text-base font-semibold text-foreground">
                   {title} ({active + 1} / {ordered.length})

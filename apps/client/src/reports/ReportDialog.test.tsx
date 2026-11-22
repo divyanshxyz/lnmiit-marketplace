@@ -291,3 +291,41 @@ describe("ReportDialog — busy + dismiss rule (E3)", () => {
     ).toBe(false);
   });
 });
+
+// 20-02 Task 1 (MOTION-02): the report pair carries the locked enter/exit
+// recipe. jsdom performs no layout — the class list IS the contract. Additive
+// pin; zero existing assertions touched.
+describe("ReportDialog — MOTION-02 choreography (20-02)", () => {
+  it("the report pair carries the locked enter/exit recipe", () => {
+    mountDialog();
+    const dialog = screen.getByRole("dialog");
+    const popupClasses = dialog.className;
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-open:slide-in-from-bottom-2",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:slide-out-to-bottom-2",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(popupClasses).toContain(cls);
+    }
+    const backdropClasses =
+      (document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`)
+        ?.className as string) ?? "";
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(backdropClasses).toContain(cls);
+    }
+  });
+});

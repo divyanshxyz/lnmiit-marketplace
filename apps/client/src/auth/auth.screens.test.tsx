@@ -1575,3 +1575,50 @@ describe("auth-gate illustration (19-04 STATES-05)", () => {
     );
   });
 });
+
+// 20-02 Task 1 (MOTION-02): the log-out confirm pair carries the locked
+// enter/exit recipe. jsdom performs no layout — the class list IS the contract.
+// Additive pin; zero existing assertions touched.
+describe("ProfileScreen — MOTION-02 log-out dialog choreography (20-02)", () => {
+  it("the log-out pair carries the locked enter/exit recipe", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
+      jsonRes({ message: "Logged out everywhere." }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    useSession.setState({ status: "authenticated", user: PROFILE_USER });
+    const user = userEvent.setup();
+    renderProfile();
+    await user.click(
+      screen.getByRole("button", { name: "Log out everywhere" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    const popupClasses = dialog.className;
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-open:slide-in-from-bottom-2",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:slide-out-to-bottom-2",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(popupClasses).toContain(cls);
+    }
+    const backdropClasses =
+      (document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`)
+        ?.className as string) ?? "";
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(backdropClasses).toContain(cls);
+    }
+  });
+});

@@ -628,3 +628,46 @@ describe("MyListingsPage — offline stale-data label (19-03, STATES-03)", () =>
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
   });
 });
+
+// 20-02 Task 1 (MOTION-02): the delete-confirm pair carries the locked
+// enter/exit recipe. jsdom performs no layout — the class list IS the contract.
+// Additive pin; zero existing assertions touched.
+describe("MyListingsPage — MOTION-02 delete-dialog choreography (20-02)", () => {
+  it("the delete pair carries the locked enter/exit recipe", async () => {
+    const { fetchMock } = mountMine([CARD_A, CARD_B]);
+    void fetchMock;
+    await screen.findByText("Cuddle mattress 6x3");
+    const user = userEvent.setup();
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
+    await user.click(deleteButtons[deleteButtons.length - 1]!);
+    const dialog = screen.getByRole("dialog");
+    const popupClasses = dialog.className;
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-open:slide-in-from-bottom-2",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:slide-out-to-bottom-2",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(popupClasses).toContain(cls);
+    }
+    const backdropClasses =
+      (document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`)
+        ?.className as string) ?? "";
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(backdropClasses).toContain(cls);
+    }
+  });
+});

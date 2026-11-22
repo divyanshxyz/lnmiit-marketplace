@@ -1400,3 +1400,46 @@ describe("ListingDetailPage — MOTION-01 thumb + quiet-link recipes (20-01)", (
     expect(safety.className).toContain("duration-(--motion-fast)");
   });
 });
+
+// 20-02 Task 1 (MOTION-02): the click-to-enlarge zoom pair carries the locked
+// enter/exit recipe; its bg-background/95 backdrop is NOT in the scrim
+// allowlist (kept as-is). jsdom performs no layout — the class list IS the
+// contract. Additive pin; zero existing assertions touched.
+describe("ListingDetailPage — MOTION-02 zoom dialog choreography (20-02)", () => {
+  it("the zoom pair carries the locked enter/exit recipe", async () => {
+    mountDetail();
+    await screen.findByText("Hero Sprint pro cycle");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enlarge image" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    const popupClasses = dialog.className;
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-open:slide-in-from-bottom-2",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:slide-out-to-bottom-2",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(popupClasses).toContain(cls);
+    }
+    const backdropClasses =
+      (document.querySelector('[class*="bg-background/95"]')
+        ?.className as string) ?? "";
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(backdropClasses).toContain(cls);
+    }
+  });
+});

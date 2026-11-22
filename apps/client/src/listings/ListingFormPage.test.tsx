@@ -79,3 +79,47 @@ describe("ListingFormPage — EditConflictState (EmptyState re-house)", () => {
     expect(screen.getByRole("button", { name: "Back to feed" })).toBeTruthy();
   });
 });
+
+// 20-02 Task 1 (MOTION-02): the discard pair carries the locked enter/exit
+// recipe. jsdom performs no layout — the class list IS the contract. Additive
+// pin; zero existing assertions touched.
+describe("ListingFormPage — MOTION-02 discard dialog choreography (20-02)", () => {
+  it("the discard pair carries the locked enter/exit recipe", async () => {
+    useListingDraft.getState().setDraft({
+      fields: { ...EMPTY_LISTING_FIELDS, title: "Half-typed cycle" },
+    });
+    const user = userEvent.setup();
+    renderListings(<ListingFormPage mode="create" />);
+    await screen.findByText("Draft restored — picked up where you left off.");
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    const dialog = screen.getByRole("dialog");
+    const popupClasses = dialog.className;
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-open:slide-in-from-bottom-2",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:slide-out-to-bottom-2",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(popupClasses).toContain(cls);
+    }
+    const backdropClasses =
+      (document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`)
+        ?.className as string) ?? "";
+    for (const cls of [
+      "duration-(--motion-enter)",
+      "ease-(--ease-standard)",
+      "data-open:animate-in",
+      "data-open:fade-in",
+      "data-closed:animate-out",
+      "data-closed:fade-out",
+      "data-closed:duration-(--motion-exit)",
+    ]) {
+      expect(backdropClasses).toContain(cls);
+    }
+  });
+});

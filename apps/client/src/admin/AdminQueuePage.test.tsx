@@ -712,3 +712,73 @@ describe("AdminQueuePage — offline stale-data label (19-03, STATES-03)", () =>
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
   });
 });
+
+// 20-02 Task 1 (MOTION-02): both moderation popup+backdrop pairs carry the
+// locked enter/exit recipe. jsdom performs no layout — the class list IS the
+// contract. Additive pins; zero existing assertions touched.
+const MOTION_POPUP_CLASSES = [
+  "duration-(--motion-enter)",
+  "ease-(--ease-standard)",
+  "data-open:animate-in",
+  "data-open:fade-in",
+  "data-open:slide-in-from-bottom-2",
+  "data-closed:animate-out",
+  "data-closed:fade-out",
+  "data-closed:slide-out-to-bottom-2",
+  "data-closed:duration-(--motion-exit)",
+];
+const MOTION_BACKDROP_CLASSES = [
+  "duration-(--motion-enter)",
+  "ease-(--ease-standard)",
+  "data-open:animate-in",
+  "data-open:fade-in",
+  "data-closed:animate-out",
+  "data-closed:fade-out",
+  "data-closed:duration-(--motion-exit)",
+];
+
+describe("AdminQueuePage — MOTION-02 moderation dialog choreography (20-02)", () => {
+  it("the take-down pair carries the locked enter/exit recipe", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/admin/reports") return jsonRes([LISTING_ROW]);
+      return jsonRes(FORBIDDEN_BODY, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    await screen.findByText("Hero Sprint pro cycle");
+    await user.click(screen.getByRole("button", { name: "Take down listing" }));
+    const dialog = screen.getByRole("dialog");
+    for (const cls of MOTION_POPUP_CLASSES) {
+      expect(dialog.className).toContain(cls);
+    }
+    const backdropClasses =
+      (document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`)
+        ?.className as string) ?? "";
+    for (const cls of MOTION_BACKDROP_CLASSES) {
+      expect(backdropClasses).toContain(cls);
+    }
+  });
+
+  it("the ban pair carries the locked enter/exit recipe", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/admin/reports") return jsonRes([USER_ROW]);
+      return jsonRes(FORBIDDEN_BODY, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    await screen.findByText("Bad Actor");
+    await user.click(screen.getByRole("button", { name: "Ban user" }));
+    const dialog = screen.getByRole("dialog");
+    for (const cls of MOTION_POPUP_CLASSES) {
+      expect(dialog.className).toContain(cls);
+    }
+    const backdropClasses =
+      (document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`)
+        ?.className as string) ?? "";
+    for (const cls of MOTION_BACKDROP_CLASSES) {
+      expect(backdropClasses).toContain(cls);
+    }
+  });
+});

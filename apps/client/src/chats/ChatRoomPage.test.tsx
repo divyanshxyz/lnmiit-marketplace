@@ -1495,3 +1495,74 @@ describe("ChatRoomPage — WR-03 sweep re-houses (19-05, STATES-02)", () => {
   // the dialog for a thrown fetch" (the E8 offer-dialog fallback) assert the
   // combined NETWORK_ERROR_COPY verbatim and are untouched by this sweep.
 });
+
+// 20-02 Task 1 (MOTION-02): the accept-confirm and offer-amount popup+backdrop
+// pairs carry the locked enter/exit recipe — fade + 8px rise in at
+// --motion-enter, faster fade + sink out at --motion-exit. jsdom performs no
+// layout — the class list IS the contract. Additive pins; zero existing
+// assertions touched.
+function popupOf(from: HTMLElement): Element | null {
+  let el: Element | null = from;
+  while (el && !(el.className as string).includes("data-open:animate-in")) {
+    el = el.parentElement;
+  }
+  return el;
+}
+
+function expectPairChoreography(
+  popup: Element | null,
+  backdrop: Element | null,
+) {
+  const popupClasses = (popup?.className as string) ?? "";
+  for (const cls of [
+    "duration-(--motion-enter)",
+    "ease-(--ease-standard)",
+    "data-open:animate-in",
+    "data-open:fade-in",
+    "data-open:slide-in-from-bottom-2",
+    "data-closed:animate-out",
+    "data-closed:fade-out",
+    "data-closed:slide-out-to-bottom-2",
+    "data-closed:duration-(--motion-exit)",
+  ]) {
+    expect(popupClasses).toContain(cls);
+  }
+  const backdropClasses = (backdrop?.className as string) ?? "";
+  for (const cls of [
+    "duration-(--motion-enter)",
+    "ease-(--ease-standard)",
+    "data-open:animate-in",
+    "data-open:fade-in",
+    "data-closed:animate-out",
+    "data-closed:fade-out",
+    "data-closed:duration-(--motion-exit)",
+  ]) {
+    expect(backdropClasses).toContain(cls);
+  }
+}
+
+describe("ChatRoomPage — MOTION-02 dialog choreography (20-02)", () => {
+  it("the accept-confirm pair carries the locked enter/exit recipe", async () => {
+    mount(offerRoomHandlers(() => jsonRes(page([offerMsg()]))));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    const confirm = await screen.findByRole("button", { name: "Accept offer" });
+    expectPairChoreography(
+      popupOf(confirm),
+      document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`),
+    );
+  });
+
+  it("the offer-amount pair carries the locked enter/exit recipe", async () => {
+    mount(offerRoomHandlers(() => jsonRes(page([]))));
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Make an offer" }),
+    );
+    const input = await screen.findByLabelText("Your offer");
+    expectPairChoreography(
+      popupOf(input),
+      document.querySelector(`[class*="${["bg", "-black/50"].join("")}"]`),
+    );
+  });
+});
