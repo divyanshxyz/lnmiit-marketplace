@@ -1,4 +1,6 @@
 import type { Message } from "@lnm/shared";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
@@ -311,6 +313,24 @@ describe("OfferCard — MOTION-05 stamp settle (20-04)", () => {
     );
   }
 
+  // RTL's rerender reconciles FROM THE ROOT, so the rerender element must
+  // carry the SAME harness wrap (QueryClientProvider > MemoryRouter) the
+  // mount used — an unwrapped element swaps the root type and REMOUNTS the
+  // tree, which would re-initialize the chip's settled status and falsely
+  // read as silent (the W-probe lesson: remount ≠ rerender).
+  function rerenderCard(
+    view: ReturnType<typeof renderListings>,
+    status: RenderOptions["status"],
+  ) {
+    view.rerender(
+      <QueryClientProvider client={view.queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          {settleCardElement(status)}
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
   it("stays silent on mount — the chip renders no settle classes", () => {
     renderListings(settleCardElement("PENDING"));
     const chip = screen.getByText("Pending");
@@ -329,7 +349,7 @@ describe("OfferCard — MOTION-05 stamp settle (20-04)", () => {
     const view = renderListings(settleCardElement("PENDING"));
     // Mount silence first — the flip is keyed on the CHANGE, never the mount.
     expect(screen.getByText("Pending").className).not.toContain("animate-in");
-    view.rerender(settleCardElement("ACCEPTED"));
+    rerenderCard(view, "ACCEPTED");
     const settled = screen.getByText("Accepted");
     for (const token of [
       "animate-in",
@@ -350,7 +370,7 @@ describe("OfferCard — MOTION-05 stamp settle (20-04)", () => {
     const view = renderListings(settleCardElement("PENDING"));
     // Same-status rerender (a refetch returning an equal status): the element
     // reconciles identically — no class flip, no settle.
-    view.rerender(settleCardElement("PENDING"));
+    rerenderCard(view, "PENDING");
     const chip = screen.getByText("Pending");
     expect(chip.className).not.toContain("animate-in");
     expect(chip.className).not.toContain("zoom-in-[98]");
@@ -359,10 +379,16 @@ describe("OfferCard — MOTION-05 stamp settle (20-04)", () => {
 
   it("clears the settle on animationend — the classes drop after the one-shot completes", () => {
     const view = renderListings(settleCardElement("PENDING"));
-    view.rerender(settleCardElement("COUNTERED"));
+    rerenderCard(view, "COUNTERED");
     const settled = screen.getByText("Countered");
     expect(settled.className).toContain("animate-in");
-    fireEvent.animationEnd(settled);
+    // jsdom ships no window.AnimationEvent, so React 19's vendor-prefix
+    // detection binds onAnimationEnd to webkitAnimationEnd in tests while
+    // real browsers bind animationend (production is correct — this is a
+    // jsdom-only registration name). Mirror the real event by dispatching
+    // the bubbling name React's test-environment listener actually binds
+    // (Pitfall-4 discipline: mirror the real event, never a timer).
+    fireEvent(settled, new Event("webkitAnimationEnd", { bubbles: true }));
     expect(settled.className).not.toContain("animate-in");
     expect(settled.className).not.toContain("zoom-in-[98]");
   });

@@ -5,8 +5,10 @@ import {
   type OfferStatus,
 } from "@lnm/shared";
 import { Loader2 } from "lucide-react";
+import { useState } from "react";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
+import { cn } from "cn";
 import { formatPrice } from "../lib/priceFormat";
 
 // The offer card (CHAT-03, S8 offer cards, 05-07): a hand-rolled block styled
@@ -56,22 +58,39 @@ type OfferMessage = Extract<Message, { kind: "OFFER" }>;
 // the stamp variant, PENDING rides the stamp variant with neutral foreground
 // ink, the replaced states the muted ink. Labels from the shared map — never
 // local strings.
+//
+// MOTION-05 (20-04): the stamp settles EXACTLY once on a real status-prop
+// change — one fade-in + one scale-0.98-to-1 settle at --motion-base
+// (the zoom token takes the number 98: calc(98 × 1%) = scale 0.98), cleared
+// on animationend (event-anchored, no timer races). Swap-silence by
+// construction: mounts and same-status refetches and socket invalidations
+// re-render identical elements → no class flip → no animation. The previous
+// status rides useState — the React-recommended derive-from-previous-render
+// adjustment, initialized with the FIRST status so a mount never settles
+// (the react-hooks/refs gate forbids reading a ref during render, so the
+// prev-ref idiom is realized as the documented state-based pattern; the flag
+// flips only on a real change).
 export function OfferStateChip({ status }: { status: OfferStatus }) {
-  if (status === "ACCEPTED") {
-    return (
-      <Badge
-        variant="stamp"
-        className="border-transparent bg-foreground text-background"
-      >
-        {OFFER_STATE_LABELS[status]}
-      </Badge>
-    );
-  }
-  if (status === "PENDING") {
-    return <Badge variant="stamp">{OFFER_STATE_LABELS[status]}</Badge>;
+  const [settledStatus, setSettledStatus] = useState<OfferStatus>(status);
+  const [settling, setSettling] = useState(false);
+  if (settledStatus !== status) {
+    setSettledStatus(status);
+    setSettling(true);
   }
   return (
-    <Badge variant="stamp" className="text-muted-foreground">
+    <Badge
+      variant="stamp"
+      className={cn(
+        status === "ACCEPTED" &&
+          "border-transparent bg-foreground text-background",
+        status === "PENDING"
+          ? undefined
+          : status !== "ACCEPTED" && "text-muted-foreground",
+        settling &&
+          "animate-in duration-(--motion-base) ease-(--ease-standard) fade-in zoom-in-[98]",
+      )}
+      onAnimationEnd={() => setSettling(false)}
+    >
       {OFFER_STATE_LABELS[status]}
     </Badge>
   );
