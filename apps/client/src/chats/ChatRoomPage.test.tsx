@@ -257,18 +257,29 @@ describe("ChatRoomPage — S8 header anatomy (E4)", () => {
     expect(await screen.findByText("Riya Seller")).toBeTruthy();
   });
 
-  it("mounts the destructive Alert + Try again on room failure with the back button functional above", async () => {
-    mount({
+  it("mounts the ErrorState re-house + Try again on room failure with the back button functional above (19-05 re-pin — the parsed server message rides the heading verbatim)", async () => {
+    const { container } = mount({
       "GET /api/chats/room-1": () =>
         jsonRes({ error: { code: "INTERNAL", message: "boom" } }, 500),
       "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
       "GET /api/chats/room-1/messages": () => jsonRes(page([])),
     });
+    // 19-05 re-house: the room joins the five-surface page-scope error set —
+    // the WR-03 server-message convention (the 18-04 hub re-pin idiom): the
+    // parsed server message rides the heading slot verbatim, the fixed cause
+    // stays out of the way, the body is the next-step sentence.
+    expect(await screen.findByText("boom")).toBeTruthy();
+    const errorState = container.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState?.querySelector("h2")?.textContent).toBe("boom");
     expect(
-      await screen.findByText(
+      screen.getByText("Check your connection and try again."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
         "Can't reach the marketplace. Check your connection and try again.",
       ),
-    ).toBeTruthy();
+    ).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Back to chats" })).toBeTruthy();
     // No partial room: no composer, no strip.
@@ -364,7 +375,7 @@ describe("ChatRoomPage — E5 message list states", () => {
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(0);
   });
 
-  it("mounts the destructive Alert + Try again on history failure; retry re-fires the query", async () => {
+  it("mounts the destructive Alert with the two-tone split copy on history failure; retry re-fires the query (19-05 re-pin — the combined copy split onto two explicit-ink spans)", async () => {
     let messagesCalls = 0;
     mountRoomWithFetch(
       makeFetch({
@@ -378,11 +389,19 @@ describe("ChatRoomPage — E5 message list states", () => {
         },
       }),
     );
+    // 19-05: the Alert stays and its copy splits two-tone — the cause and
+    // next-step strings render as separate spans (the combined sentinel no
+    // longer matches a single element here; it survives in the composer
+    // alert and offer-dialog fallback pins below).
+    expect(await screen.findByText("Can't reach the marketplace")).toBeTruthy();
     expect(
-      await screen.findByText(
+      screen.getByText("Check your connection and try again."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
         "Can't reach the marketplace. Check your connection and try again.",
       ),
-    ).toBeTruthy();
+    ).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Is this still available?")).toBeTruthy();
@@ -1377,10 +1396,7 @@ describe("ChatRoomPage — WR-03 sweep re-houses (19-05, STATES-02)", () => {
       // cause into the heading slot (the derivation idiom the hub/admin
       // re-houses carry).
       "GET /api/chats/room-1": () =>
-        jsonRes(
-          { error: { code: "INTERNAL", message: COMBINED } },
-          500,
-        ),
+        jsonRes({ error: { code: "INTERNAL", message: COMBINED } }, 500),
       "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
       "GET /api/chats/room-1/messages": () => jsonRes(page([])),
     });
@@ -1394,9 +1410,7 @@ describe("ChatRoomPage — WR-03 sweep re-houses (19-05, STATES-02)", () => {
     expect(errorState?.querySelector("h2")?.textContent).toBe(CAUSE);
     expect(errorState?.querySelector("p")?.textContent).toBe(NEXT_STEP);
     const buttons = container.querySelectorAll("button");
-    const tryAgain = [...buttons].filter(
-      (b) => b.textContent === "Try again",
-    );
+    const tryAgain = [...buttons].filter((b) => b.textContent === "Try again");
     expect(tryAgain.length).toBe(1);
     // DEFAULT variant — the accent fill rides the class list (the outline sm
     // Alert styling retired with the container, the P18 hub precedent).
@@ -1481,4 +1495,3 @@ describe("ChatRoomPage — WR-03 sweep re-houses (19-05, STATES-02)", () => {
   // the dialog for a thrown fetch" (the E8 offer-dialog fallback) assert the
   // combined NETWORK_ERROR_COPY verbatim and are untouched by this sweep.
 });
-

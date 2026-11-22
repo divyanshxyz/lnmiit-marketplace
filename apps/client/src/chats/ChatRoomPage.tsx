@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, AlertDescription } from "@/alert";
 import { Badge } from "@/badge";
 import { Button } from "@/button";
+import { ErrorState } from "@/components/ErrorState";
 import { Input } from "@/input";
 import { Skeleton } from "@/skeleton";
 import { fetchOpenReportState } from "../lib/reportsApi";
@@ -57,9 +58,18 @@ import { useSession } from "../stores/session";
 // with consecutive-sender grouping and centered system notes; the composer's
 // optimistic -> firm -> failed-ring-retry lifecycle with the 429 alert slot.
 
-// Copywriting Contract rows (binding).
+// Copywriting Contract rows (binding). NETWORK_ERROR_COPY is split into
+// cause + next step (19-05 completes the tree-wide sweep — the MyListingsPage
+// constant convention): the page-level room failure re-houses into ErrorState
+// with the heading/body rendered separately; the combined constant STAYS
+// DEFINED as the WR-03 sentinel — the composer network alert and the
+// offer-dialog fallback keep rendering it byte-stably, and the heading
+// derivation compares parsed server messages against it (a message equal to
+// the combined sentinel routes to the fixed cause).
 const NETWORK_ERROR_COPY =
   "Can't reach the marketplace. Check your connection and try again.";
+const NETWORK_ERROR_CAUSE = "Can't reach the marketplace";
+const NETWORK_ERROR_NEXT_STEP = "Check your connection and try again.";
 const GONE_COPY = "This chat is no longer available.";
 const BANNER_COPY = "Connection lost — reconnecting…";
 const EMPTY_ROOM_COPY = "No messages yet — start the conversation below.";
@@ -325,26 +335,34 @@ function ConnectionBanner() {
   );
 }
 
-// E4 error (non-404): destructive Alert + "Try again" re-firing the room
-// query in the body — the header (and its back button) stays functional above
-// it; the user is never trapped.
-function RoomError({ onRetry }: { onRetry: () => void }) {
+// E4 error (non-404, 19-05 WR-03 sweep): re-housed into ErrorState (page
+// scope — the feed/hub/admin/my-listings precedent) with the split
+// cause/next-step copy and ONE default-variant "Try again" re-firing the
+// room query — the header (and its back/report/safety chrome) stays
+// functional above it; the user is never trapped. The destructive Alert
+// container retires here (its outline+sm Try-again styling retires with it,
+// the P18 hub precedent). WR-03: the derived heading arrives from the caller
+// — the parsed server message rides the heading slot verbatim when present,
+// the fixed cause otherwise (the ChatsHubPage derivation idiom); API codes
+// never headline.
+function RoomError({
+  heading,
+  onRetry,
+}: {
+  heading: string;
+  onRetry: () => void;
+}) {
   return (
     <div className="flex-1 px-4 py-6">
-      <Alert variant="destructive">
-        <AlertDescription className="flex items-center justify-between gap-3">
-          <span>{NETWORK_ERROR_COPY}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            onClick={onRetry}
-          >
+      <ErrorState
+        heading={heading}
+        body={NETWORK_ERROR_NEXT_STEP}
+        action={
+          <Button type="button" onClick={onRetry}>
             Try again
           </Button>
-        </AlertDescription>
-      </Alert>
+        }
+      />
     </div>
   );
 }
@@ -651,13 +669,22 @@ function MessageList({
         {messages.isPending ? (
           <ListSkeleton />
         ) : messages.isError ? (
-          // E5 error: destructive Alert + Try again re-firing the history
-          // query (the fixed binding network copy — the query-failure
-          // convention); a socket reconnect ALSO invalidates this key via the
-          // bridge so fan-out resumes against server truth.
+          // E5 error: the destructive Alert STAYS (row/panel scope inside the
+          // list) and its copy splits two-tone (19-05 WR-03 sweep) — cause +
+          // next step with EXPLICIT inks on BOTH spans: the destructive
+          // variant forces *:data-[slot=alert-description]:text-destructive
+          // onto the description subtree (alert.tsx:14-17), so a plain cause
+          // span would inherit destructive red. Try again re-fires the
+          // history query; a socket reconnect ALSO invalidates this key via
+          // the bridge so fan-out resumes against server truth.
           <Alert variant="destructive">
             <AlertDescription className="flex items-center justify-between gap-3">
-              <span>{NETWORK_ERROR_COPY}</span>
+              <span>
+                <span className="text-foreground">{NETWORK_ERROR_CAUSE}</span>{" "}
+                <span className="text-muted-foreground">
+                  {NETWORK_ERROR_NEXT_STEP}
+                </span>
+              </span>
               <Button
                 type="button"
                 variant="outline"
@@ -1026,7 +1053,19 @@ export function ChatRoomPage() {
       {gone ? (
         <GoneState />
       ) : room.isError ? (
-        <RoomError onRetry={() => void room.refetch()} />
+        // WR-03 heading derivation (the ChatsHubPage idiom): the parsed
+        // server message rides the ErrorState heading VERBATIM when present;
+        // a message equal to the combined sentinel (or a non-Error) routes to
+        // the fixed cause — API codes never headline.
+        <RoomError
+          heading={
+            room.error instanceof Error &&
+            room.error.message !== NETWORK_ERROR_COPY
+              ? room.error.message
+              : NETWORK_ERROR_CAUSE
+          }
+          onRetry={() => void room.refetch()}
+        />
       ) : (
         <>
           <MessageList
