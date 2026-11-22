@@ -23,6 +23,7 @@ import { Button } from "./button";
 import { ChatRoomPage } from "./chats/ChatRoomPage";
 import { ChatsHubPage } from "./chats/ChatsHubPage";
 import { Logo } from "./components/Logo";
+import { NotFoundPage } from "./components/NotFoundPage";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { apiFetch, SessionEndedError } from "./lib/apiFetch";
 import { parseApiError } from "./lib/apiError";
@@ -577,7 +578,7 @@ export function App() {
         path="*"
         element={
           <AppShell>
-            <FeedPage />
+            <NotFoundPage />
           </AppShell>
         }
       />

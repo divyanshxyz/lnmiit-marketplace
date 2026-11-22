@@ -859,3 +859,107 @@ describe("App offline banner (19-02 STATES-03)", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// 19-04 STATES-04: the designed 404 at the catch-all. The `*` route renders
+// NotFoundPage inside the shell — the ONE EmptyState geometry with the
+// compass illustration above the heading, the fixed noticeboard-voice copy,
+// and exactly one default-variant CTA navigating to "/". No unknown-route/
+// catch-all pin pre-existed anywhere in this suite — these pins are MINTED
+// same-commit as the route swap (re-pin never neuter: zero deletions). The
+// hostile deep link pins the T-19-04 mitigation: the URL is never rendered —
+// fixed strings only. The dead deep-link distinction holds: /listings/<bad-
+// slug> matches its own route and renders the detail page's designed gone
+// state, never the 404.
+// ---------------------------------------------------------------------------
+describe("App unknown routes (19-04 STATES-04)", () => {
+  const NOT_FOUND_HEADING = "Nothing pinned here";
+  const NOT_FOUND_BODY =
+    "There's nothing at this address — the link may be old or mistyped.";
+
+  function stubBootOnlyFetch() {
+    return vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path.startsWith("/api/listings")) {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+  }
+
+  it("renders the designed 404 inside the shell — illustration, fixed copy, exactly one CTA to /", async () => {
+    vi.stubGlobal("fetch", stubBootOnlyFetch());
+    const user = userEvent.setup();
+    const { container } = renderApp(["/nope/deep/link"]);
+    // The ONE EmptyState geometry with the compass illustration above the
+    // heading and the fixed body copy.
+    expect(
+      await screen.findByRole("heading", { name: NOT_FOUND_HEADING }),
+    ).toBeTruthy();
+    expect(screen.getByText(NOT_FOUND_BODY)).toBeTruthy();
+    const emptyState = container.querySelector('[data-slot="empty-state"]');
+    expect(emptyState).not.toBeNull();
+    expect(emptyState!.querySelector("svg")).not.toBeNull();
+    // Exactly ONE recovery CTA — the default variant (the primary fill, no
+    // outline marker).
+    const ctas = screen.getAllByRole("button", { name: "Back to the feed" });
+    expect(ctas).toHaveLength(1);
+    expect(ctas[0]!.className).toContain("bg-primary");
+    expect(ctas[0]!.className).not.toContain("border-border");
+    // The shell nav stays reachable above the 404 — the student is never
+    // trapped.
+    expect(screen.getAllByRole("banner").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    // The CTA navigates to / — the feed mounts and the 404 unmounts.
+    await user.click(ctas[0]!);
+    expect(
+      await screen.findByRole("heading", { name: "Marketplace" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: NOT_FOUND_HEADING }),
+    ).toBeNull();
+  });
+
+  it("renders the fixed copy for a hostile deep link — the URL is never reflected (T-19-04)", async () => {
+    vi.stubGlobal("fetch", stubBootOnlyFetch());
+    renderApp(["/nope/deep/link"]);
+    expect(
+      await screen.findByRole("heading", { name: NOT_FOUND_HEADING }),
+    ).toBeTruthy();
+    expect(screen.getByText(NOT_FOUND_BODY)).toBeTruthy();
+    // The unmatched URL never appears anywhere in the rendered DOM — the
+    // copy is fixed; location.pathname is never interpolated into any state
+    // component.
+    expect(document.body.textContent).not.toContain("/nope/deep/link");
+    expect(document.body.textContent).not.toContain("nope");
+  });
+
+  it("keeps the dead deep-link distinction: /listings/<bad-slug> renders the detail gone state, not the 404", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path === "/api/listings/bad-slug-xyz") {
+        return jsonRes({ message: "Not found" }, 404);
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = renderApp(["/listings/bad-slug-xyz"]);
+    // The detail page's designed gone state mounts — the catch-all NEVER
+    // absorbs a URL that matched a route.
+    expect(
+      await screen.findByText("This listing is no longer available"),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back to feed" })).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: NOT_FOUND_HEADING }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Back to the feed" }),
+    ).toBeNull();
+    // The gone state carries no illustration (the compass rides the 404
+    // only — neither state absorbs the other).
+    expect(container.querySelector('[data-slot="empty-state"] svg')).toBeNull();
+  });
+});

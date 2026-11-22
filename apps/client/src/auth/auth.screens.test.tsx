@@ -1527,3 +1527,51 @@ describe("auth restyle re-voices (UI-13, 18-06)", () => {
     expect(description?.className).toContain("text-base");
   });
 });
+
+// ---------------------------------------------------------------------------
+// 19-04 STATES-05: the auth-gate illustration mounts on RequestOtpScreen's
+// Card as the FIRST element inside CardHeader with its own mb-4 h-24 w-auto
+// classes — above the byte-locked CardTitle. The illustration is aria-hidden
+// decoration that adds no words; the Google door stays the FIRST INTERACTIVE
+// element. The ?oauth= banner machinery, divider, door slot, --g-* tokens and
+// every auth copy string in the describes ABOVE are byte-identical — these
+// cases are purely additive (zero assertions deleted).
+// ---------------------------------------------------------------------------
+
+describe("auth-gate illustration (19-04 STATES-05)", () => {
+  it("renders the campus-tag illustration as the first CardHeader element above the byte-locked title", () => {
+    const { container } = renderAuthWithState({});
+    const header = container.querySelector('[data-slot="card-header"]');
+    expect(header).not.toBeNull();
+    const svg = header!.querySelector("svg");
+    expect(svg).not.toBeNull();
+    // The decoration contract: aria-hidden, the mount spacing + render height
+    // riding the component's own className (the mount site adds nothing).
+    expect(svg!.getAttribute("aria-hidden")).toBe("true");
+    const className = svg!.getAttribute("class") ?? "";
+    expect(className).toContain("mb-4");
+    expect(className).toContain("h-24");
+    expect(className).toContain("w-auto");
+    // Above the byte-locked title: the illustration precedes it in DOM order.
+    const title = container.querySelector('[data-slot="card-title"]');
+    expect(title?.textContent).toBe("Sign in to LNMIIT Marketplace");
+    expect(
+      svg!.compareDocumentPosition(title!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("keeps the card geometry byte-locked and the Google door as the first interactive element", () => {
+    const { container } = renderAuthWithState({});
+    // Card max-w-sm p-6: the illustration grows the card in HEIGHT only —
+    // WIDTH may not.
+    const card = container.querySelector('[data-slot="card"]');
+    expect(card?.className).toContain("max-w-sm");
+    expect(card?.className).toContain("p-6");
+    // The first interactive element inside the card is still the Google
+    // fallback anchor (aria-hidden decoration owns no interactivity).
+    const firstInteractive = card!.querySelector("button, a, input");
+    expect(firstInteractive?.getAttribute("data-slot")).toBe(
+      "google-signin-fallback",
+    );
+  });
+});

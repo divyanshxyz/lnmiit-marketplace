@@ -27,6 +27,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/field";
 import { Input } from "@/input";
 import { Separator } from "@/separator";
+import { AuthGateIllustration } from "../components/illustrations/AuthGateIllustration";
 import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { GoogleSignInButton } from "./GoogleSignInButton";
@@ -143,6 +144,12 @@ export function RequestOtpScreen() {
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <Card className="max-w-sm p-6">
         <CardHeader>
+          {/* STATES-05 illustration 2 of 3 (19-04): the campus-tag decoration
+              above the byte-locked title — aria-hidden, adds no words, and
+              carries its own mb-4 h-24 w-auto classes (the mount site adds
+              nothing). The Google door below stays the first INTERACTIVE
+              element; every auth copy string is untouched. */}
+          <AuthGateIllustration />
           <CardTitle className="font-heading text-[28px] leading-[1.2] font-semibold">
             Sign in to LNMIIT Marketplace
           </CardTitle>
