@@ -955,3 +955,196 @@ describe("FeedPage — offline stale-data label (19-03, STATES-03)", () => {
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
   });
 });
+
+// STATES-01 feed no-results echo (19-05): the filtered-empty heading echoes the
+// ACTIVE filters — composed at render from the ALREADY-PARSED filter state in
+// the fixed order query → hostel → category (curly quotes U+201C/U+201D on the
+// query, em dash U+2014 before the category label from the shared
+// CATEGORY_LABELS map, hostel values raw), falling back to the byte-identical
+// "Nothing matches your filters" when NONE of the three echo axes is set
+// (condition/price-only filters included). Every pin drives the REAL filter
+// affordances (the debounced search commit + chip toggles) — the same path
+// that keys the query, never by poking searchParams directly. Heading pins
+// assert scalar textContent (the 17-02 lesson: a bare AssertionError, no
+// getBy* prettyDOM dump in RED evidence). The EmptyState geometry rides
+// byte-identical: locked body, exactly ONE recovery CTA; NO illustration on
+// no-results — the STATES-05 budget is the first-run feed only.
+describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
+  const EMPTY_LIST = { items: [], nextCursor: null };
+
+  // Scalar empty-heading read: waits for the empty-state slot to render, then
+  // returns its h2 textContent for a bare toBe pin.
+  async function emptyHeadingText(
+    container: HTMLElement,
+  ): Promise<string | null> {
+    let heading: string | null = null;
+    await waitFor(() => {
+      heading =
+        container.querySelector('[data-slot="empty-state"] h2')?.textContent ??
+        null;
+      expect(heading).not.toBeNull();
+    });
+    return heading;
+  }
+
+  it("echoes the committed query — heading exactly: No results for “kettle”", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const user = userEvent.setup();
+    const { container } = renderListings(
+      <>
+        <FeedPage />
+        <SearchProbe />
+      </>,
+      { route: "/", session: "anonymous" },
+    );
+    // Drive the REAL search affordance: type, wait out the 300ms debounce, the
+    // committed q rekeys the query (>=2 trimmed chars) → filtered empty.
+    await user.type(screen.getByLabelText("Search listings"), "kettle");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(screen.getByTestId("search-probe").textContent).toContain(
+      "q=kettle",
+    );
+    expect(await emptyHeadingText(container)).toBe("No results for “kettle”");
+  });
+
+  it("echoes the hostel chip — heading exactly: No results in BH1 (hostel values render raw)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const user = userEvent.setup();
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    await user.click(screen.getByRole("button", { name: "BH1" }));
+    expect(await emptyHeadingText(container)).toBe("No results in BH1");
+  });
+
+  it("echoes the category chip through the shared label — heading exactly: No results — Textbooks", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const user = userEvent.setup();
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    await user.click(screen.getByRole("button", { name: "Textbooks" }));
+    expect(await emptyHeadingText(container)).toBe("No results — Textbooks");
+  });
+
+  it("composes all three axes in the FIXED order query → hostel → category regardless of activation order — heading exactly: No results for “kettle” in BH1 — Textbooks", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const user = userEvent.setup();
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    await user.type(screen.getByLabelText("Search listings"), "kettle");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    // Category activates BEFORE hostel — the builder, not the click order,
+    // owns the fixed echo order.
+    await user.click(screen.getByRole("button", { name: "Textbooks" }));
+    await user.click(screen.getByRole("button", { name: "BH1" }));
+    expect(await emptyHeadingText(container)).toBe(
+      "No results for “kettle” in BH1 — Textbooks",
+    );
+  });
+
+  it("keeps the byte-identical fallback when none of the three echo axes is set — condition-only filter renders: Nothing matches your filters", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const user = userEvent.setup();
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    // A condition chip puts the feed in filtered mode (hasAnyParam) without
+    // setting any of the three echo axes — the fallback heading holds.
+    await user.click(screen.getByRole("button", { name: "New" }));
+    expect(await emptyHeadingText(container)).toBe(
+      "Nothing matches your filters",
+    );
+  });
+
+  it("renders exactly ONE recovery CTA on a filtered empty — the outline Clear all filters — above the byte-locked body", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const user = userEvent.setup();
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    await user.type(screen.getByLabelText("Search listings"), "kettle");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    const empty = await waitFor(() => {
+      const node = container.querySelector('[data-slot="empty-state"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    const buttons = empty?.querySelectorAll("button") ?? [];
+    expect(buttons.length).toBe(1);
+    expect(buttons[0]?.textContent).toBe("Clear all filters");
+    // Outline variant — no accent fill on the class list (the 10-UI-SPEC idiom).
+    expect(buttons[0]?.className).not.toContain("bg-primary");
+    // No second CTA and no browse link ride the filtered empty.
+    expect(empty?.querySelector("a")).toBeNull();
+    expect(empty?.querySelector("p")?.textContent).toBe(
+      "Try fewer filters or different keywords.",
+    );
+  });
+
+  it("mounts FirstRunFeedIllustration on the campus-empty branch above the byte-identical copy (illustration 3 of 3)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    const empty = await waitFor(() => {
+      const node = container.querySelector('[data-slot="empty-state"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    // The illustration renders as the FIRST child of the EmptyState — the
+    // 19-04 slot contract (illustration → heading → body → action).
+    const svg = empty?.firstElementChild;
+    expect(svg?.tagName).toBe("svg");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 120 96");
+    expect(svg?.getAttribute("class")).toContain("h-32");
+    // The copy and the session-branch CTA stay byte-identical.
+    expect(empty?.querySelector("h2")?.textContent).toBe("No listings yet");
+    expect(
+      screen.getByRole("button", { name: "Sign in to post" }),
+    ).toBeTruthy();
+    cleanup();
+    renderListings(<FeedPage />, { route: "/", session: "authenticated" });
+    expect(await screen.findByText("No listings yet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Post a listing" })).toBeTruthy();
+    expect(
+      container.querySelector('[data-slot="empty-state"]')?.firstElementChild
+        ?.tagName,
+    ).toBe("svg");
+  });
+
+  it("renders NO illustration on the no-results empty — the illustration budget is the first-run feed only", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(EMPTY_LIST)));
+    const user = userEvent.setup();
+    const { container } = renderListings(<FeedPage />, {
+      route: "/",
+      session: "anonymous",
+    });
+    await user.type(screen.getByLabelText("Search listings"), "kettle");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    const empty = await waitFor(() => {
+      const node = container.querySelector('[data-slot="empty-state"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    expect(empty?.querySelector("svg")).toBeNull();
+    expect(empty?.querySelector("h2")?.textContent).toBe(
+      "No results for “kettle”",
+    );
+  });
+});
