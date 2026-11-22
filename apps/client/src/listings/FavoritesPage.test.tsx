@@ -3,7 +3,8 @@ import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderListings } from "../test/listings-ui";
+import { renderListings, SESSION_USER } from "../test/listings-ui";
+import { useSession } from "../stores/session";
 import { FavoritesPage } from "./FavoritesPage";
 
 // S6 saved-items state contract (FAV-02, 04-05), checkable: pending -> 8
@@ -468,5 +469,63 @@ describe("FavoritesPage — offline stale-data label (19-03, STATES-03)", () => 
     });
     expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
     expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+  });
+});
+
+// CR-01 identity-flip pin (19 fix leg): the identity-scoped key's ONLY variable
+// part is the session identity, so a keepPreviousData placeholder would serve
+// the PREVIOUS account's query data to the new identity as "success" —
+// query-core retains the observer's last-query reference across the key change
+// and the identity purge (removeQueries) cannot reach it — rendering account
+// A's saved rows into account B's first render and defeating the 04-review
+// M-02 invariant the key scoping exists for. The flag carries zero swap value
+// on this key (it never changes from user input); the pin proves an in-place
+// u1 → u2 flip (the FeedPage M-02 idiom) renders the pending skeleton state —
+// never u1's rows — while u2's fetch is held on the wire.
+describe("FavoritesPage — identity-flip placeholder guard (CR-01)", () => {
+  it("renders no u1 rows after an in-place identity flip to u2 — the pending skeleton state, never the placeholder", async () => {
+    // The wire is HELD: u2's post-flip fetch can never resolve, so whatever
+    // renders after the flip is cache/placeholder truth, observable forever.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) =>
+        String(input) === "/api/favorites"
+          ? new Promise<Response>(() => {})
+          : Promise.resolve(jsonRes({}, 404)),
+      ),
+    );
+    const { queryClient, container } = renderListings(
+      <Routes>
+        <Route path="/seed" element={<Link to="/favorites">enter</Link>} />
+        <Route path="/favorites" element={<FavoritesPage />} />
+      </Routes>,
+      { route: "/seed", session: "authenticated" },
+    );
+    // (a) PRE-seed account A's identity-scoped key (the harness fixture user
+    // "u1") before the page mounts — the 19-01 pin idiom; A's rows render
+    // from the cache.
+    queryClient.setQueryData(["favorites", "items", "u1"], {
+      items: [SAVED_AVAILABLE, SAVED_SOLD],
+    });
+    await userEvent.click(screen.getByRole("link", { name: "enter" }));
+    // Setup proof: the pin is not vacuous — u1 sees u1's own rows.
+    expect(screen.getByText("Hero Sprint pro cycle")).toBeTruthy();
+    // (b) The in-place identity flip (the M-02 idiom, FeedPage.test.tsx):
+    // u2 signs in on the SAME mounted surface. B's first render must be the
+    // pending skeleton state — NEVER u1's rows as placeholder "success".
+    act(() => {
+      useSession.setState({
+        status: "authenticated",
+        user: { ...SESSION_USER, id: "u2" },
+      });
+    });
+    // Scalar-first RED (the 19-05 TAP discipline: the failure diagnostic stays
+    // a single line — a toBeNull failure pretty-prints the whole element into
+    // the YAML block and breaks the strict RED evidence parser).
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Hero Sprint pro cycle")).toBeNull();
+    expect(screen.queryByText("Cuddle mattress 6x3")).toBeNull();
   });
 });

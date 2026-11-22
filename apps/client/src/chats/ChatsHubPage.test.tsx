@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSession } from "../stores/session";
-import { renderListings } from "../test/listings-ui";
+import { renderListings, SESSION_USER } from "../test/listings-ui";
 import { ChatsHubPage } from "./ChatsHubPage";
 
 // S7/D-10 hub contract, checkable (05-04 Task 3): the D-10 row anatomy from a
@@ -504,5 +504,55 @@ describe("ChatsHubPage — offline stale-data label (19-03, STATES-03)", () => {
     });
     expect(screen.queryByText(OFFLINE_LABEL)).toBeNull();
     expect(screen.getByText("Riya Seller")).toBeTruthy();
+  });
+});
+
+// CR-01 identity-flip pin (19 fix leg) — the FavoritesPage mirror for the
+// rooms query: the identity-scoped ["chats","rooms",userId] key's ONLY
+// variable part is the session identity, so a keepPreviousData placeholder
+// would serve the previous account's rooms (counterpart names + last-message
+// previews) to the new identity as "success" — query-core retains the
+// observer's last-query reference across the key change and no cache purge
+// can reach it. The flag carries zero swap value on this key; the pin proves
+// an in-place u1 → u2 flip (the FeedPage M-02 idiom) renders the pending
+// skeleton state — never u1's room rows — while u2's fetch is held.
+describe("ChatsHubPage — identity-flip placeholder guard (CR-01)", () => {
+  it("renders no u1 room rows after an in-place identity flip to u2 — the pending skeleton state, never the placeholder", async () => {
+    // The wire is HELD: u2's post-flip fetch can never resolve, so whatever
+    // renders after the flip is cache/placeholder truth, observable forever.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const { queryClient, container } = renderListings(
+      <Routes>
+        <Route path="/seed" element={<Link to="/chats">enter</Link>} />
+        <Route path="/chats" element={<ChatsHubPage />} />
+      </Routes>,
+      { route: "/seed", session: "authenticated" },
+    );
+    // (a) PRE-seed account A's rooms (the harness fixture user "u1"; the
+    // cached shape IS the rooms array — the queryFn returns the parsed
+    // response's rooms) before the page mounts — the 19-01 pin idiom.
+    queryClient.setQueryData(["chats", "rooms", "u1"], [hubRoom()]);
+    await userEvent.click(screen.getByRole("link", { name: "enter" }));
+    // Setup proof: the pin is not vacuous — u1 sees u1's own room row.
+    expect(screen.getByText("Riya Seller")).toBeTruthy();
+    // (b) The in-place identity flip (the M-02 idiom, FeedPage.test.tsx):
+    // u2 signs in on the SAME mounted surface. B's first render must be the
+    // pending skeleton state — NEVER u1's rooms as placeholder "success".
+    act(() => {
+      useSession.setState({
+        status: "authenticated",
+        user: { ...SESSION_USER, id: "u2" },
+      });
+    });
+    // Scalar-first RED (the 19-05 TAP discipline: the failure diagnostic stays
+    // a single line — a toBeNull failure pretty-prints the whole element into
+    // the YAML block and breaks the strict RED evidence parser).
+    expect(
+      container.querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Riya Seller")).toBeNull();
   });
 });

@@ -1174,3 +1174,39 @@ describe("FeedPage — no-results echo (19-05, STATES-01)", () => {
     );
   });
 });
+
+// WR-02 wrap guard (19 fix leg): the URL-carried q is the ONE filter axis with
+// NO parser bound (T-03-08 whitelists category/hostel/condition/min/max — q
+// got none), so a hand-edited `/?q=<unbounded text>` flows raw into the echo
+// heading; the typed-input ≤100 cap never sees it. A long UNBROKEN value
+// cannot wrap at spaces and would force horizontal overflow inside the
+// EmptyState geometry — the echo h2 carries break-words so it wraps instead.
+// jsdom performs no layout, so the class list IS the contract (the
+// App.test.tsx house rule); the value rides the initial URL — the exact trust
+// boundary the typed-input cap does not cover.
+describe("FeedPage — no-results echo wrap guard (WR-02)", () => {
+  it("renders the echo h2 with break-words for a long unbroken URL-carried q", async () => {
+    const longQ = "q".repeat(120);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [], nextCursor: null })),
+    );
+    const { container } = renderListings(<FeedPage />, {
+      route: `/?q=${longQ}`,
+      session: "anonymous",
+    });
+    // Both-phase wait: the empty-state slot renders in BOTH the old and new
+    // structures; the scalar className assertion carries the RED (the 19-05
+    // wait discipline — no waitFor on a condition only one structure has).
+    const empty = await waitFor(() => {
+      const node = container.querySelector('[data-slot="empty-state"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    // The echo really carries the unbounded URL text (no truncation either
+    // way) — the wrap guard is the class, not a length cap.
+    const h2 = empty?.querySelector("h2");
+    expect(h2?.textContent).toContain(longQ);
+    expect(h2?.className).toContain("break-words");
+  });
+});

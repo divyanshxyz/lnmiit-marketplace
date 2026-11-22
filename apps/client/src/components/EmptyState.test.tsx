@@ -25,6 +25,10 @@ describe("EmptyState (10-UI-SPEC §6 empty geometry)", () => {
     expect(h2.className).toContain("font-heading");
     expect(h2.className).toContain("text-xl");
     expect(h2.className).toContain("font-semibold");
+    // WR-02 (19 fix leg): echo consumers interpolate untrusted URL-carried
+    // text (the feed no-results q) — the heading wraps long unbroken values
+    // instead of forcing horizontal overflow.
+    expect(h2.className).toContain("break-words");
   });
 
   it("pins the data-slot seam and the centered geometry classes", () => {
