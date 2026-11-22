@@ -1351,3 +1351,134 @@ describe("ChatRoomPage — S-report room controls (06-04)", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy();
   });
 });
+
+// WR-03 sweep re-houses (19-05, STATES-02): the room joins the five-surface
+// page-scope error set — RoomError re-houses into ErrorState (data-slot=
+// "error-state", split cause/next-step copy, ONE default-variant "Try again";
+// the destructive Alert container retires) and the MessageList history-failure
+// Alert STAYS but splits its copy two-tone with EXPLICIT inks on BOTH spans
+// (the destructive variant forces text-destructive onto the description
+// subtree — alert.tsx:14-17 — so neither span can rely on inheritance).
+// Heading pins assert scalar textContent via raw querySelector (the 17-02
+// lesson: bare AssertionError, TAP-parseable RED evidence). NETWORK_ERROR_COPY
+// stays defined as the WR-03 sentinel — the composer alert and offer-dialog
+// fallback keep rendering it byte-stably, and the sentinel comparison routes a
+// server message equal to the combined constant to the fixed cause.
+describe("ChatRoomPage — WR-03 sweep re-houses (19-05, STATES-02)", () => {
+  const CAUSE = "Can't reach the marketplace";
+  const NEXT_STEP = "Check your connection and try again.";
+  const COMBINED =
+    "Can't reach the marketplace. Check your connection and try again.";
+
+  it("re-houses the room failure into the ErrorState geometry — one default Try again, the destructive Alert gone, header functional above", async () => {
+    const { container } = mount({
+      // The sentinel-routed failure: the parsed server message EQUALS the
+      // combined constant, so the WR-03 sentinel comparison routes the fixed
+      // cause into the heading slot (the derivation idiom the hub/admin
+      // re-houses carry).
+      "GET /api/chats/room-1": () =>
+        jsonRes(
+          { error: { code: "INTERNAL", message: COMBINED } },
+          500,
+        ),
+      "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+      "GET /api/chats/room-1/messages": () => jsonRes(page([])),
+    });
+    // Wait on the element that renders in BOTH phases (the room failure's Try
+    // again — the Alert's today, the ErrorState's after the re-house) so the
+    // timed-out-waitFor prettyDOM dump never enters RED evidence (17-02); the
+    // seam + copy pins below stay bare scalar assertions.
+    await screen.findByRole("button", { name: "Try again" });
+    const errorState = container.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState?.querySelector("h2")?.textContent).toBe(CAUSE);
+    expect(errorState?.querySelector("p")?.textContent).toBe(NEXT_STEP);
+    const buttons = container.querySelectorAll("button");
+    const tryAgain = [...buttons].filter(
+      (b) => b.textContent === "Try again",
+    );
+    expect(tryAgain.length).toBe(1);
+    // DEFAULT variant — the accent fill rides the class list (the outline sm
+    // Alert styling retired with the container, the P18 hub precedent).
+    expect(tryAgain[0]?.className).toContain("bg-primary");
+    // The destructive Alert container that was RoomError is gone.
+    expect(container.querySelector('[data-slot="alert"]')).toBeNull();
+    // The room header stays functional above the error — back is reachable.
+    expect(screen.getByRole("button", { name: "Back to chats" })).toBeTruthy();
+    // No partial room renders from the failed fetch.
+    expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+  });
+
+  it("renders a parsed server message verbatim in the heading slot — API codes never headline", async () => {
+    const { container } = mount({
+      // A 403 AdminApiError-style message on the room fetch: the parsed
+      // message rides the heading VERBATIM (WR-03); the code never does.
+      "GET /api/chats/room-1": () =>
+        jsonRes(
+          {
+            error: {
+              code: "FORBIDDEN",
+              message: "This chat is restricted by a moderator action",
+            },
+          },
+          403,
+        ),
+      "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+      "GET /api/chats/room-1/messages": () => jsonRes(page([])),
+    });
+    // Same both-phase wait discipline as the re-house pin above.
+    await screen.findByRole("button", { name: "Try again" });
+    const errorState = container.querySelector('[data-slot="error-state"]');
+    expect(errorState).not.toBeNull();
+    expect(errorState?.querySelector("h2")?.textContent).toBe(
+      "This chat is restricted by a moderator action",
+    );
+    // The fixed cause and the API code never headline.
+    expect(screen.queryByText(CAUSE)).toBeNull();
+    expect(screen.queryByText("FORBIDDEN")).toBeNull();
+    expect(errorState?.querySelector("p")?.textContent).toBe(NEXT_STEP);
+  });
+
+  it("splits the history-failure Alert copy two-tone — cause span text-foreground, next-step span text-muted-foreground, outline sm Try again unchanged", async () => {
+    const { container } = mount({
+      "GET /api/chats/room-1": () => jsonRes(ROOM_DETAIL),
+      "POST /api/chats/room-1/seen": () => jsonRes({ ok: true }),
+      "GET /api/chats/room-1/messages": () =>
+        jsonRes({ error: { code: "INTERNAL", message: "boom" } }, 500),
+    });
+    // The destructive Alert STAYS (row/panel scope inside the list).
+    const desc = await waitFor(() => {
+      const node = container.querySelector('[data-slot="alert-description"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    const spans = [...(desc?.querySelectorAll("span") ?? [])];
+    const cause = spans.find((s) => s.className.includes("text-foreground"));
+    const next = spans.find((s) =>
+      s.className.includes("text-muted-foreground"),
+    );
+    // BOTH inks explicit (Pitfall 2 — the destructive variant forces
+    // text-destructive on the description subtree; a plain cause span would
+    // inherit destructive red). The next-step pin runs FIRST so the RED
+    // failure's assertion message stays apostrophe-free — vitest's TAP
+    // stringifier escapes an apostrophe as \' inside the YAML diagnostic,
+    // which is an invalid YAML escape and turns the whole block into
+    // non-TAP data for the strict RED evidence parser (observed this run).
+    expect(next?.textContent).toBe(NEXT_STEP);
+    expect(next?.className).toContain("text-muted-foreground");
+    expect(cause?.textContent).toBe(CAUSE);
+    expect(cause?.className).toContain("text-foreground");
+    // The outline sm Try again rides unchanged.
+    const tryAgain = desc?.querySelector("button");
+    expect(tryAgain?.textContent).toBe("Try again");
+    expect(tryAgain?.className).not.toContain("bg-primary");
+    expect(tryAgain?.className).toContain("shrink-0");
+  });
+
+  // The WR-03 sentinel's two row/panel render slots stay byte-stable by their
+  // EXISTING pins: "mounts the standard network copy for a thrown fetch" (the
+  // E6 composer network alert) and "mounts the standard network copy inside
+  // the dialog for a thrown fetch" (the E8 offer-dialog fallback) assert the
+  // combined NETWORK_ERROR_COPY verbatim and are untouched by this sweep.
+});
+
