@@ -1,5 +1,5 @@
 import type { Message } from "@lnm/shared";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderListings } from "../test/listings-ui";
 import { OfferCard, type PendingOfferAction } from "./OfferCard";
@@ -272,6 +272,99 @@ describe("OfferCard — room-wide pending gate", () => {
     expect(screen.getByRole("button", { name: "Accept" }).textContent).toBe(
       "Accept",
     );
+  });
+});
+
+// 20-04 Task 1 (MOTION-05, TDD RED→GREEN): the offer stamp settles EXACTLY
+// once on a real status-prop change — one fade-in + one scale-0.98-to-1
+// settle at --motion-base, cleared on animationend (event-anchored, no timer
+// races). Mounts and same-status refetches/socket invalidations re-render
+// identical elements and never animate (swap-silence by construction).
+// jsdom fires no animation events, so the animationend-clear case asserts the
+// flag-driven class presence on the changed render and drives the clear via
+// fireEvent.animationEnd on the Badge. Additive cases; zero existing
+// assertions touched.
+describe("OfferCard — MOTION-05 stamp settle (20-04)", () => {
+  function settleCardElement(status: RenderOptions["status"]) {
+    return (
+      <OfferCard
+        message={offerMessage({
+          senderId: "user-2",
+          offer: {
+            id: "offer-1",
+            roomId: "room-1",
+            authorId: "user-2",
+            amount: 120000,
+            status,
+            createdAt: new Date(Date.now() - 60_000).toISOString(),
+          },
+        })}
+        myUserId={VIEWER}
+        counterpartName={COUNTERPART_NAME}
+        listingStatus="AVAILABLE"
+        offerPending={false}
+        pendingAction={null}
+        onAccept={vi.fn()}
+        onDecline={vi.fn()}
+        onCounter={vi.fn()}
+      />
+    );
+  }
+
+  it("stays silent on mount — the chip renders no settle classes", () => {
+    renderListings(settleCardElement("PENDING"));
+    const chip = screen.getByText("Pending");
+    for (const token of [
+      "animate-in",
+      "fade-in",
+      "zoom-in-[98]",
+      "duration-(--motion-base)",
+      "ease-(--ease-standard)",
+    ]) {
+      expect(chip.className).not.toContain(token);
+    }
+  });
+
+  it("settles exactly once on a status-prop change — all five settle tokens on the changed render", () => {
+    const view = renderListings(settleCardElement("PENDING"));
+    // Mount silence first — the flip is keyed on the CHANGE, never the mount.
+    expect(screen.getByText("Pending").className).not.toContain("animate-in");
+    view.rerender(settleCardElement("ACCEPTED"));
+    const settled = screen.getByText("Accepted");
+    for (const token of [
+      "animate-in",
+      "fade-in",
+      "zoom-in-[98]",
+      "duration-(--motion-base)",
+      "ease-(--ease-standard)",
+    ]) {
+      expect(settled.className).toContain(token);
+    }
+    // The ACCEPTED neutral fill survives the settle composition byte-identically.
+    expect(settled.className).toContain("bg-foreground");
+    expect(settled.className).toContain("text-background");
+    expect(settled.className).toContain("border-transparent");
+  });
+
+  it("stays silent when a refetch rerenders an equal status — no settle classes", () => {
+    const view = renderListings(settleCardElement("PENDING"));
+    // Same-status rerender (a refetch returning an equal status): the element
+    // reconciles identically — no class flip, no settle.
+    view.rerender(settleCardElement("PENDING"));
+    const chip = screen.getByText("Pending");
+    expect(chip.className).not.toContain("animate-in");
+    expect(chip.className).not.toContain("zoom-in-[98]");
+    expect(chip.className).not.toContain("fade-in");
+  });
+
+  it("clears the settle on animationend — the classes drop after the one-shot completes", () => {
+    const view = renderListings(settleCardElement("PENDING"));
+    view.rerender(settleCardElement("COUNTERED"));
+    const settled = screen.getByText("Countered");
+    expect(settled.className).toContain("animate-in");
+    fireEvent.animationEnd(settled);
+    expect(settled.className).not.toContain("animate-in");
+    expect(settled.className).not.toContain("zoom-in-[98]");
   });
 });
 
