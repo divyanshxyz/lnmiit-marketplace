@@ -1622,3 +1622,37 @@ describe("ProfileScreen — MOTION-02 log-out dialog choreography (20-02)", () =
     }
   });
 });
+
+// 20-03 Task 2 (MOTION-04, TDD RED→GREEN): the verify button carries
+// aria-busy while the verify call is in flight and omits it at rest. Additive
+// case; zero existing assertions touched.
+describe("VerifyOtpScreen — MOTION-04 aria-busy mint (20-03)", () => {
+  it("the verify button carries aria-busy while verifying and omits it at rest", async () => {
+    const fetchMock = vi.fn(
+      () => new Promise<Response>(() => {}), // never resolves — busy while asserting
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/auth/verify",
+            state: { email: "student@lnmiit.ac.in" },
+          },
+        ]}
+      >
+        <VerifyOtpScreen />
+      </MemoryRouter>,
+    );
+    const verifyAtRest = screen.getByRole("button", {
+      name: "Verify & continue",
+    }) as HTMLButtonElement;
+    expect(verifyAtRest.hasAttribute("aria-busy")).toBe(false);
+    const otpInput = screen.getByRole("textbox");
+    await user.type(otpInput, "123456");
+    await user.click(verifyAtRest);
+    const busy = screen.getByRole("button", { name: "Verifying…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});

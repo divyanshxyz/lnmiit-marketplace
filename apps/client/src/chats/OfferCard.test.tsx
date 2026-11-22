@@ -284,3 +284,33 @@ const OFFER_LABELS: Record<string, string> = {
   COUNTERED: "Countered",
   SUPERSEDED: "Superseded",
 };
+
+// 20-03 Task 2 (MOTION-04, TDD RED→GREEN): aria-busy mints tree-wide on every
+// mutation-firing Button — present while pending, OMITTED (never falsy) at
+// rest. The dialog-opener Counter carries NO aria-busy in any state (opening a
+// dialog is not in-flight work). Additive cases; zero existing assertions touched.
+describe("OfferCard — MOTION-04 aria-busy mint (20-03)", () => {
+  it("the Accept button carries aria-busy while accepting and omits it at rest; the Counter opener never carries it", () => {
+    renderCard({
+      offerPending: true,
+      pendingAction: { offerId: "offer-1", action: "accept" },
+    });
+    const accept = screen.getByRole("button", {
+      name: /Accepting/,
+    }) as HTMLButtonElement;
+    expect(accept.getAttribute("aria-busy")).toBe("true");
+    const counter = screen.getByRole("button", {
+      name: "Counter",
+    }) as HTMLButtonElement;
+    expect(counter.hasAttribute("aria-busy")).toBe(false);
+    cleanup();
+    renderCard({
+      offerPending: false,
+      pendingAction: null,
+    });
+    const restingAccept = screen.getByRole("button", {
+      name: "Accept",
+    }) as HTMLButtonElement;
+    expect(restingAccept.hasAttribute("aria-busy")).toBe(false);
+  });
+});
