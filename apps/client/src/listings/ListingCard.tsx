@@ -51,6 +51,13 @@ const STAMP_STYLES: Record<
   },
 };
 
+// The MOTION-07 unloaded-cover class triple, held as ONE contiguous literal
+// OUTSIDE the cn() call: the Tailwind class sorter reorders cn() string
+// arguments (it emitted the differently-ordered pair during formatting), and
+// the phase census keys on this exact contiguous string as the unloaded-state
+// contract.
+const COVER_UNLOADED_CLASSES = "bg-muted animate-pulse opacity-0";
+
 // D-02 lean card, re-anatomized to the 10-UI-SPEC §3 row table (G-09-2: the
 // marketplace's one bright element — the densest-contract surface, visibly
 // transformed). Fixed anatomy, top to bottom: (1) aspect-square cover, (2) the
@@ -188,26 +195,45 @@ export function ListingCard({
   // full-contrast.
   const dimmed = stampStatus === "SOLD" || moderatorRemoved;
   // Cover loading/error states (critique P1 — the feed's dominant element was
-  // its most fragile): the img IS the skeleton — bg-muted + animate-pulse
-  // until onLoad drops them (the reduced-motion kill-switch zeroes the pulse
-  // tree-wide, so nothing animates unguarded) — and onError swaps the img for
-  // the bg-muted + ImagePlus fallback, so an unavailable photo renders exactly
-  // the null-cover square instead of the browser's broken-image glyph. The
-  // swap-when-loaded design is deliberate: the img is never below full opacity
-  // (the compact strip's opacity-0→100 fade is the detector's buried-raster
-  // rule), the img stays the Card's first child (zero-churn wrapper rule
-  // untouched), and the aspect-square box reserves the cell so the grid never
-  // shifts while bytes are in flight. Failed/loaded ride the src string, so a
-  // reused instance renders a fresh cover honestly.
+  // its most fragile; MOTION-07 20-04 redesigns the swap into a fade): the
+  // img IS the skeleton — the unloaded state is the pulsing muted triple (the
+  // COVER_UNLOADED_CLASSES constant above), the pulse keyframes overriding
+  // the declared opacity-0 so the muted square stays visibly pulsing (the
+  // cycle reads 0 → 0.5 → 0 — the expected Pitfall-2 rendering, observed at
+  // the both-theme walk) — and
+  // the loaded flip fades the photo in at --motion-base over the reserved
+  // cell. onError still swaps the img for the bg-muted + ImagePlus fallback,
+  // so an unavailable photo renders exactly the null-cover square instead of
+  // the browser's broken-image glyph. The buried-raster rule: the loaded
+  // detector consults img.complete && img.naturalWidth > 0 through a
+  // commit-phase callback ref IN ADDITION to onLoad — a cache-hit image
+  // completes before React attaches handlers and would otherwise stay buried
+  // at opacity-0 forever; complete alone is insufficient (it is also true for
+  // broken images), naturalWidth > 0 distinguishes decoded rasters. The img
+  // stays the Card's first child (zero-churn wrapper rule untouched), the
+  // aspect-square box reserves the cell so the grid never shifts while bytes
+  // are in flight, and failed/loaded ride the src string (key={coverSrc}
+  // remounts per photo — one fade per load), so a reused instance renders a
+  // fresh cover honestly.
   const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
   const [loadedCoverSrc, setLoadedCoverSrc] = useState<string | null>(null);
   const coverSrc = listing.coverPublicId
     ? deliveryUrl(listing.coverPublicId, "card")
     : null;
+  // MOTION-07 buried-raster consult: the callback ref fires during commit
+  // (before browser paint), so a cache-hit cover reveals without an
+  // invisible frame. Re-fires harmlessly when the inline identity changes —
+  // the recorded state is idempotent per src.
+  const consultCoverCache = (img: HTMLImageElement | null) => {
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoadedCoverSrc(coverSrc);
+    }
+  };
   const cover =
     coverSrc && failedCoverSrc !== coverSrc ? (
       <img
         key={coverSrc}
+        ref={consultCoverCache}
         src={coverSrc}
         alt=""
         loading="lazy"
@@ -216,7 +242,8 @@ export function ListingCard({
         onError={() => setFailedCoverSrc(coverSrc)}
         className={cn(
           "aspect-square w-full object-cover",
-          loadedCoverSrc !== coverSrc && "animate-pulse bg-muted",
+          "transition-[opacity] duration-(--motion-base) ease-(--ease-standard)",
+          loadedCoverSrc === coverSrc ? "opacity-100" : COVER_UNLOADED_CLASSES,
           dimmed && "opacity-60",
         )}
       />

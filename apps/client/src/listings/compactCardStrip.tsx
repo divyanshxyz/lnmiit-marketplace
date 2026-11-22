@@ -2,6 +2,7 @@ import type { ListingCard } from "@lnm/shared";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Skeleton } from "@/skeleton";
+import { cn } from "cn";
 import { deliveryUrl } from "../lib/cloudinary";
 import { formatPrice } from "../lib/priceFormat";
 
@@ -26,19 +27,38 @@ export type StripItem = Pick<
 // Strip images reserve the fixed 160px box with a skeleton until the Cloudinary
 // thumbnail resolves — layout never shifts (UI-SPEC loading row). An absent
 // coverPublicId keeps the skeleton placeholder (unreachable by contract —
-// listings enforce >= 1 image), never a broken img.
+// listings enforce >= 1 image), never a broken img. MOTION-07 (20-04): the
+// photo fades in at --motion-base once per load over the reserved box and the
+// loaded detector consults img.complete && img.naturalWidth > 0 through a
+// commit-phase callback ref IN ADDITION to onLoad — the buried-raster rule
+// (the old onLoad-only detector was the latent cache-hit exposure; complete
+// alone is insufficient — true for broken images too). The Skeleton sibling
+// render timing follows the loaded flip.
 function StripImage({ publicId }: { publicId: string | null }) {
-  const [loaded, setLoaded] = useState(false);
+  const src = publicId ? deliveryUrl(publicId, "strip") : null;
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const loaded = src !== null && loadedSrc === src;
+  const consultStripCache = (img: HTMLImageElement | null) => {
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoadedSrc(src);
+    }
+  };
   return (
     <div className="relative aspect-square w-full overflow-hidden bg-muted">
-      {publicId ? (
+      {src ? (
         <img
-          src={deliveryUrl(publicId, "strip")}
+          key={src}
+          ref={consultStripCache}
+          src={src}
           alt=""
           loading="lazy"
           decoding="async"
-          onLoad={() => setLoaded(true)}
-          className={`aspect-square w-full object-cover ${loaded ? "opacity-100" : "opacity-0"}`}
+          onLoad={() => setLoadedSrc(src)}
+          className={cn(
+            "aspect-square w-full object-cover",
+            "transition-[opacity] duration-(--motion-base) ease-(--ease-standard)",
+            loaded ? "opacity-100" : "opacity-0",
+          )}
         />
       ) : null}
       {!loaded && (
