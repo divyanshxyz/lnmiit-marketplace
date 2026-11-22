@@ -671,3 +671,52 @@ describe("MyListingsPage — MOTION-02 delete-dialog choreography (20-02)", () =
     }
   });
 });
+
+// 20-03 Task 1 (MOTION-04, TDD RED→GREEN): the delete-confirm button gains the
+// Loader2 spinner + aria-busy while the DELETE is in flight — the pending
+// affordance ADDS the spinner/attribute, never renames the byte-identical
+// "Deleting…" label — and carries NEITHER at rest (the attribute is omitted,
+// never falsy). Busy driven by a never-resolving DELETE (the suites' deferred
+// idiom); assertions run while the promise is pending.
+describe("MyListingsPage — MOTION-04 delete-confirm pending affordance (20-03)", () => {
+  it("the delete confirm gains the spinner + aria-busy while busy — neither present at rest", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/listings/mine" && init?.method !== "DELETE") {
+          return jsonRes({ items: [CARD_A, CARD_B], nextCursor: null });
+        }
+        if (init?.method === "DELETE" && path === `/api/listings/${SLUG_B}`) {
+          return new Promise<Response>(() => {});
+        }
+        return jsonRes(ERROR_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderListings(
+      <Routes>
+        <Route path="/my-listings" element={<MyListingsPage />} />
+        <Route
+          path="/listings/:slug/edit"
+          element={<p data-testid="edit-probe">edit</p>}
+        />
+      </Routes>,
+      { route: "/my-listings", session: "authenticated" },
+    );
+    await screen.findByText("Cuddle mattress 6x3");
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
+    await user.click(deleteButtons[deleteButtons.length - 1]!);
+    const confirm = screen.getByRole("button", { name: "Delete listing" });
+    // At rest: no spinner, and NO aria-busy attribute present at all.
+    expect(confirm.querySelector("svg.animate-spin")).toBeNull();
+    expect(confirm.hasAttribute("aria-busy")).toBe(false);
+    await user.click(confirm);
+    const busy = screen.getByRole("button", { name: "Deleting…" });
+    // While busy: the aria-hidden spinner icon + aria-busy="true".
+    const spinner = busy.querySelector("svg.animate-spin");
+    expect(spinner).not.toBeNull();
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});

@@ -782,3 +782,77 @@ describe("AdminQueuePage — MOTION-02 moderation dialog choreography (20-02)", 
     }
   });
 });
+
+// 20-03 Task 1 (MOTION-04, TDD RED→GREEN): both moderation confirm buttons
+// gain the Loader2 spinner + aria-busy while busy — byte-identical
+// "Taking down…"/"Banning…" labels — and carry NEITHER at rest. Busy driven by
+// deferred POSTs (the suites' established idiom).
+describe("AdminQueuePage — MOTION-04 moderation confirm pending affordance (20-03)", () => {
+  it("the take-down confirm gains the spinner + aria-busy while busy — neither present at rest", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          return jsonRes([LISTING_ROW]);
+        }
+        if (path === "/api/admin/listings/listing-1/takedown") {
+          return new Promise<Response>(() => {});
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    await screen.findByText("Hero Sprint pro cycle");
+    await user.click(screen.getByRole("button", { name: "Take down listing" }));
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Take down listing",
+    });
+    // At rest (dialog open, not yet confirmed): neither present.
+    expect(confirm.querySelector("svg.animate-spin")).toBeNull();
+    expect(confirm.hasAttribute("aria-busy")).toBe(false);
+    await user.click(confirm);
+    const busy = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Taking down…",
+    });
+    const spinner = busy.querySelector("svg.animate-spin");
+    expect(spinner).not.toBeNull();
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("the ban confirm gains the spinner + aria-busy while busy — neither present at rest", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/admin/reports" && init?.method === undefined) {
+          return jsonRes([USER_ROW]);
+        }
+        if (path === "/api/admin/users/user-9/ban") {
+          return new Promise<Response>(() => {});
+        }
+        return jsonRes(FORBIDDEN_BODY, 404);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    mountQueue(fetchMock);
+    await screen.findByText("Bad Actor");
+    await user.click(screen.getByRole("button", { name: "Ban user" }));
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Ban user",
+    });
+    // At rest: neither present.
+    expect(confirm.querySelector("svg.animate-spin")).toBeNull();
+    expect(confirm.hasAttribute("aria-busy")).toBe(false);
+    await user.click(confirm);
+    const busy = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Banning…",
+    });
+    const spinner = busy.querySelector("svg.animate-spin");
+    expect(spinner).not.toBeNull();
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+  });
+});
