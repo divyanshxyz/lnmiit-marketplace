@@ -876,9 +876,12 @@ export function FeedPage() {
               // re-housed into the EmptyState geometry with exactly one
               // recovery CTA. Body + CTA ride byte-identically; NO
               // illustration here (the STATES-05 budget is the first-run feed
-              // only). No break-words: the committed q is container-bounded
-              // (≤100 chars) and the h2 wraps naturally at spaces — the
-              // geometry rides EmptyState unchanged (19-UI-SPEC backstop).
+              // only). The echo h2 wraps via EmptyState's break-words (WR-02,
+              // 19 fix leg): the URL-carried q has NO length bound (the
+              // T-03-08 axis parsers never whitelisted q — the ≤100 cap is
+              // typed-input only), so a hand-edited unbroken value would
+              // otherwise force horizontal overflow; the wrap happens inside
+              // the geometry (the 19-UI-SPEC backstop row).
               <div className="mt-6">
                 <EmptyState
                   heading={echoHeading(rawQ, hostel, category)}

@@ -7,7 +7,11 @@ import type { ReactNode } from "react";
 // (`flex flex-col items-center gap-3 py-16 text-center` → heading → body →
 // one Button). Contract class-for-class: the root div carries
 // data-slot="empty-state"; the heading is an H2 (`font-heading text-xl
-// font-semibold` — page-scope emptiness never claims the h1), the body a `p`
+// font-semibold break-words` — page-scope emptiness never claims the h1; the
+// WR-02 wrap guard, 19 fix leg: echo consumers interpolate untrusted
+// URL-carried text — the feed no-results q has NO parser or length bound — so
+// the heading wraps long unbroken values instead of forcing horizontal
+// overflow), the body a `p`
 // (`max-w-sm text-sm text-muted-foreground`), and exactly ONE optional action
 // (the default or outline Button the 10-UI-SPEC §Copywriting Contract copy
 // table assigns per state — "Clear all filters" / "Post a listing" / "Sign in
@@ -47,7 +51,9 @@ export function EmptyState({
       className="flex flex-col items-center gap-3 py-16 text-center"
     >
       {illustration != null ? illustration : null}
-      <h2 className="font-heading text-xl font-semibold">{heading}</h2>
+      <h2 className="font-heading text-xl font-semibold break-words">
+        {heading}
+      </h2>
       <p className="max-w-sm text-sm text-muted-foreground">{body}</p>
       {action != null ? action : null}
     </div>
