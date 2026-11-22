@@ -602,3 +602,110 @@ describe("ListingCard — cover loading/error states (critique P1)", () => {
     expect(img.className).not.toContain("animate-pulse");
   });
 });
+
+// 20-04 Task 2 (MOTION-07, TDD RED→GREEN): the cover gains the lazy-reveal
+// fade — the unloaded state becomes the bg-muted + animate-pulse + opacity-0
+// triple (the pulse keyframes override the declared opacity-0, so the muted
+// square stays visibly pulsing), the loaded state opacity-100 (or opacity-60
+// when dimmed — cn-ordered so the dim wins the merge), riding the token
+// transition classes transition-[opacity] duration-(--motion-base)
+// ease-(--ease-standard). The buried-raster rule: the loaded detector also
+// consults img.complete && img.naturalWidth > 0 at commit phase through a
+// callback ref — a cache-hit image completes before React attaches handlers
+// and would otherwise stay buried at opacity-0 (complete alone is
+// insufficient: it is also true for broken images). jsdom never fetches, so
+// the cache-hit case stubs the prototype fields the consult reads (mirroring
+// the real field mutation) and restores them after. Additive cases; zero
+// existing assertions touched.
+describe("ListingCard — MOTION-07 cover fade (20-04)", () => {
+  it("renders the unloaded class triple and the token transition classes before load", () => {
+    renderListings(<ListingCard listing={BASE} />);
+    const img = document.querySelector(
+      '[data-slot="card"] > img:first-child',
+    ) as HTMLImageElement | null;
+    expect(img).not.toBeNull();
+    for (const cls of ["bg-muted", "animate-pulse", "opacity-0"]) {
+      expect(img?.className).toContain(cls);
+    }
+    expect(img?.className).toContain("transition-[opacity]");
+    expect(img?.className).toContain("duration-(--motion-base)");
+    expect(img?.className).toContain("ease-(--ease-standard)");
+  });
+
+  it("fades the cover to opacity-100 when the load fires", () => {
+    renderListings(<ListingCard listing={BASE} />);
+    const img = document.querySelector(
+      '[data-slot="card"] > img:first-child',
+    ) as HTMLImageElement;
+    fireEvent.load(img);
+    expect(img.className).toContain("opacity-100");
+    expect(img.className).not.toContain("opacity-0");
+    // The transition classes ride in every state — the dim morph uses them too.
+    expect(img.className).toContain("transition-[opacity]");
+    expect(img.className).toContain("duration-(--motion-base)");
+    expect(img.className).toContain("ease-(--ease-standard)");
+    // The photo keeps its anatomy — the box never shifted.
+    expect(img.className).toContain("aspect-square");
+    expect(img.className).toContain("object-cover");
+  });
+
+  it("reveals a cache-hit cover through the mount-time buried-raster consult — no load event fired", () => {
+    const proto = HTMLImageElement.prototype as unknown as Record<
+      string,
+      PropertyDescriptor
+    >;
+    const savedComplete = Object.getOwnPropertyDescriptor(proto, "complete");
+    const savedNaturalWidth = Object.getOwnPropertyDescriptor(
+      proto,
+      "naturalWidth",
+    );
+    Object.defineProperty(proto, "complete", {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(proto, "naturalWidth", {
+      value: 640,
+      configurable: true,
+    });
+    try {
+      renderListings(<ListingCard listing={BASE} />);
+      const img = document.querySelector(
+        '[data-slot="card"] > img:first-child',
+      ) as HTMLImageElement | null;
+      expect(img?.className).toContain("opacity-100");
+      expect(img?.className).not.toContain("opacity-0");
+      expect(img?.className).not.toContain("bg-muted");
+      expect(img?.className).not.toContain("animate-pulse");
+    } finally {
+      if (savedComplete) {
+        Object.defineProperty(proto, "complete", savedComplete);
+      }
+      if (savedNaturalWidth) {
+        Object.defineProperty(proto, "naturalWidth", savedNaturalWidth);
+      }
+    }
+  });
+
+  it("the SOLD stamp dim rides the same opacity transition and wins the merge when loaded", () => {
+    renderListings(<ListingCard listing={{ ...BASE, status: "SOLD" }} />);
+    const img = document.querySelector("img") as HTMLImageElement;
+    // Unloaded: the dim overrides the declared opacity-0 through cn ordering.
+    expect(img.className).toContain("opacity-60");
+    fireEvent.load(img);
+    expect(img.className).toContain("opacity-60");
+    expect(img.className).toContain("transition-[opacity]");
+  });
+
+  it("keeps the error path byte-unchanged — the fallback square with the ImagePlus icon, no fade state flip", () => {
+    renderListings(<ListingCard listing={BASE} />);
+    const img = document.querySelector(
+      '[data-slot="card"] > img:first-child',
+    ) as HTMLImageElement;
+    fireEvent.error(img);
+    expect(document.querySelector('[data-slot="card"] img')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="card"] .bg-muted'),
+    ).not.toBeNull();
+    expect(document.querySelector('[data-slot="card"] svg')).not.toBeNull();
+  });
+});

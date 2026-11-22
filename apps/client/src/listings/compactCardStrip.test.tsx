@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderListings } from "../test/listings-ui";
 import { CompactCardStrip } from "./compactCardStrip";
@@ -93,5 +93,80 @@ describe("CompactCardStrip — MOTION-01 tile hover recipe (20-01)", () => {
     expect(link?.className).toContain("duration-(--motion-fast)");
     expect(link?.className).toContain("ease-(--ease-standard)");
     expect(link?.className).toContain("hover:opacity-90");
+  });
+});
+
+// 20-04 Task 2 (MOTION-07, TDD RED→GREEN): StripImage gains the same token
+// transition classes and the same buried-raster consult as the ListingCard
+// cover — its onLoad-only detector is the latent cache-hit exposure the
+// redesign fixes in both seams (a cache-hit strip photo completes before
+// React attaches handlers and would otherwise stay buried at opacity-0).
+// The Skeleton sibling render timing follows the loaded flip. jsdom never
+// fetches, so the cache-hit case stubs the prototype fields the consult
+// reads (mirroring the real field mutation) and restores them after.
+// Additive cases; zero existing assertions touched.
+describe("CompactCardStrip — MOTION-07 strip fade (20-04)", () => {
+  it("the strip img carries the token transition classes in both states", () => {
+    const { container } = renderListings(
+      <CompactCardStrip heading="Recently viewed" items={[ITEM_A]} />,
+    );
+    const img = container.querySelector("img") as HTMLImageElement;
+    for (const cls of [
+      "transition-[opacity]",
+      "duration-(--motion-base)",
+      "ease-(--ease-standard)",
+      "opacity-0",
+    ]) {
+      expect(img.className).toContain(cls);
+    }
+    fireEvent.load(img);
+    expect(img.className).toContain("opacity-100");
+    expect(img.className).not.toContain("opacity-0");
+    // The transition classes ride in the loaded state too — one fade per photo.
+    expect(img.className).toContain("transition-[opacity]");
+    expect(img.className).toContain("duration-(--motion-base)");
+    expect(img.className).toContain("ease-(--ease-standard)");
+    // The Skeleton sibling follows the loaded flip — absent once loaded.
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(
+      0,
+    );
+  });
+
+  it("reveals a cache-hit strip photo through the mount-time consult — no load event, skeleton dropped", () => {
+    const proto = HTMLImageElement.prototype as unknown as Record<
+      string,
+      PropertyDescriptor
+    >;
+    const savedComplete = Object.getOwnPropertyDescriptor(proto, "complete");
+    const savedNaturalWidth = Object.getOwnPropertyDescriptor(
+      proto,
+      "naturalWidth",
+    );
+    Object.defineProperty(proto, "complete", {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(proto, "naturalWidth", {
+      value: 640,
+      configurable: true,
+    });
+    try {
+      const { container } = renderListings(
+        <CompactCardStrip heading="Recently viewed" items={[ITEM_A]} />,
+      );
+      const img = container.querySelector("img") as HTMLImageElement;
+      expect(img.className).toContain("opacity-100");
+      expect(img.className).not.toContain("opacity-0");
+      expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(
+        0,
+      );
+    } finally {
+      if (savedComplete) {
+        Object.defineProperty(proto, "complete", savedComplete);
+      }
+      if (savedNaturalWidth) {
+        Object.defineProperty(proto, "naturalWidth", savedNaturalWidth);
+      }
+    }
   });
 });
