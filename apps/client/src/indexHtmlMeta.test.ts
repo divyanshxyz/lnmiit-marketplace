@@ -46,6 +46,18 @@ const DESCRIPTION =
 // occurrences; the Phase 22 host swap touches exactly those two rows.
 const ORIGIN_PLACEHOLDER = "https://marketplace.lnmiit.invalid/";
 
+// The og:image family literals (21-05 Task 2). The og:image URL is the
+// ABSOLUTE Cloudinary delivery URL of the real feed capture, hand-authored
+// with ONLY the deterministic transform trio — never the browser-grade
+// automatic format/quality prefix the in-page hero may ride (RESEARCH
+// Pitfall 4: crawler Accept sets are not browser-grade; a negotiated
+// AVIF/WebP or a non-2xx can silently break the January link preview). The
+// cloud-name + public-id segments land with the capture GREEN commit; these
+// pins bind the SHAPE, so they hold unchanged across that fill.
+const OG_IMAGE_ALT =
+  "The LNMIIT Marketplace feed — real listings pinned to the campus board.";
+const OG_TRANSFORM_TRIO = "w_1200,h_630,c_fill";
+
 function escapeRegExp(source: string): string {
   return source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -152,5 +164,39 @@ describe("index.html meta & preload inventory (LAND-06)", () => {
   it("no second preload sneaks in — one rel=preload occurrence file-wide (CONTEXT lock: the display face only)", () => {
     const occurrenceCount = HTML.split('rel="preload"').length - 1;
     expect(occurrenceCount).toBe(1);
+  });
+});
+
+// The og:image family (21-05): the share fetchers' image rows, pinned against
+// the file source the same way as every row above. RED here is the absent
+// image family (the 21-02 baseline — og:image rows exist only after the
+// capture GREEN commit adds them with the real uploaded asset's URL).
+describe("index.html og:image family (21-05)", () => {
+  it("og:image is the absolute Cloudinary delivery URL carrying ONLY the deterministic transform trio (no negotiation fragment)", () => {
+    const ogImage = contentOf(metaElement('property="og:image"'));
+    expect(ogImage.startsWith("https://res.cloudinary.com/")).toBe(true);
+    expect(ogImage).toContain(`/image/upload/${OG_TRANSFORM_TRIO}/`);
+    // Crawler determinism (RESEARCH Pitfall 4): the browser-grade automatic
+    // format/quality fragments are the exact negation surface — their
+    // presence in the crawler-facing URL is the Pitfall-4 class.
+    expect(ogImage).not.toContain("f_auto");
+    expect(ogImage).not.toContain("q_auto");
+  });
+
+  it("og:image:width and og:image:height pin the derived 1200x630 crop", () => {
+    expect(contentOf(metaElement('property="og:image:width"'))).toBe("1200");
+    expect(contentOf(metaElement('property="og:image:height"'))).toBe("630");
+  });
+
+  it("og:image:alt is the pinned share-image description verbatim", () => {
+    expect(contentOf(metaElement('property="og:image:alt"'))).toBe(
+      OG_IMAGE_ALT,
+    );
+  });
+
+  it("twitter:image mirrors the og:image string exactly (mirror = same string)", () => {
+    expect(contentOf(metaElement('name="twitter:image"'))).toBe(
+      contentOf(metaElement('property="og:image"')),
+    );
   });
 });
