@@ -36,6 +36,18 @@
       name="twitter:description"
       content="The peer-to-peer classifieds board for verified LNMIIT institute addresses — browse listings, post what you no longer need, and meet on campus."
     />
+    <!-- Display-font preload (LAND-06, the phase's ONLY preload — CONTEXT
+         lock: the display face only; Geist/Geist Mono stay on their CSS
+         imports). The empty CORS attribute below is REQUIRED even
+         same-origin: fonts fetch CORS-mode, and a non-CORS preload
+         double-fetches in Chromium (Pitfall 3). -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/fraunces-latin-wght-normal.woff2"
+      crossorigin
+    />
     <script>
       // Pre-paint theme (Phase 9 unit 3, THEME-01): system on absent. The
       // whitelist honors ONLY the exact literals — stored values are never

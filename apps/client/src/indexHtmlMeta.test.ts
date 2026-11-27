@@ -136,4 +136,21 @@ describe("index.html meta & preload inventory (LAND-06)", () => {
     expect(metaStart).toBeLessThan(scriptStart);
     expect(scriptStart).toBeLessThan(moduleStart);
   });
+
+  it("EXACTLY ONE font preload exists, carrying as=font, type=font/woff2, the static un-hashed href, and crossorigin (the Pitfall-3 double-fetch guard)", () => {
+    const preloads = [...HTML.matchAll(/<link\b[^>]*rel="preload"[^>]*>/g)].map(
+      (match) => match[0],
+    );
+    expect(preloads.length).toBe(1);
+    const preload = preloads[0];
+    expect(preload).toContain('as="font"');
+    expect(preload).toContain('type="font/woff2"');
+    expect(preload).toContain('href="/fonts/fraunces-latin-wght-normal.woff2"');
+    expect(preload).toContain("crossorigin");
+  });
+
+  it("no second preload sneaks in — one rel=preload occurrence file-wide (CONTEXT lock: the display face only)", () => {
+    const occurrenceCount = HTML.split('rel="preload"').length - 1;
+    expect(occurrenceCount).toBe(1);
+  });
 });
