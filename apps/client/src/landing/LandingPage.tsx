@@ -1,19 +1,22 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { BadgeCheck } from "lucide-react";
 import { cn } from "cn";
 import { buttonVariants } from "@/button";
 import { Logo } from "@/components/Logo";
+import { Separator } from "@/separator";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useSession } from "../stores/session";
 import { HERO_IMAGE } from "./heroImage";
 
-// The public landing (LAND-01..04, 21-03 — the UI-SPEC's Commit-Discipline
-// commit 3, landing sections): a standalone page OUTSIDE AppShell and
-// RequireAuth, lazy-mounted from App.tsx as the tree's first lazy route.
-// This commit carries the S0 nav (chrome, not a section) + the S1 Stage hero
-// (the 5fr/7fr two-track: copy block + the reserved visual frame with the
-// MOTION-07 fade over the capture-pending HERO_IMAGE seam); the S2-S5
-// sections land with this plan's second task.
+// The public landing (LAND-01..04 + the responsive/footer half of LAND-06,
+// 21-03 — the UI-SPEC's Commit-Discipline commit 3, landing sections): a
+// standalone page OUTSIDE AppShell and RequireAuth, lazy-mounted from
+// App.tsx as the tree's first lazy route. The five-section hallmark shape
+// is complete: S0 nav (chrome, not a section), S1 Stage hero (the 5fr/7fr
+// two-track with the MOTION-07 fade over the capture-pending HERO_IMAGE
+// seam), S2 trust band naming both address shapes, S3 the three-step
+// how-it-works, S4 the closing statement, S5 the colophon footer.
 //
 // Security V5 (T-21-01): the landing renders ZERO URL-derived or
 // user-derived text — every visible string is a module-top fixed constant
@@ -38,11 +41,47 @@ const JOIN_CTA_LABEL = "Join the marketplace";
 const BROWSE_CTA_LABEL = "Browse listings";
 const HERO_IMAGE_ALT =
   "The LNMIIT Marketplace feed — real listings from the campus board.";
+const TRUST_HEAD = "Only LNMIIT addresses get in";
+const TRUST_LEAD =
+  "Sign-in requires an institute address, so every seller and buyer is LNMIIT.";
+const TRUST_CHIP_ROOT = "you@lnmiit.ac.in";
+const TRUST_CHIP_BRANCH = "26uad23@cse.lnmiit.ac.in";
+const TRUST_CAPTION = "Both address shapes sign in.";
+const STEPS_HEAD = "How it works";
+// The three CONTEXT-locked steps (LAND-02), verbatim from the Copywriting
+// Contract.
+const STEPS = [
+  {
+    title: "Verify with your LNMIIT email",
+    line: "Sign in with Google or a one-time code sent to your institute address.",
+  },
+  {
+    title: "Browse or post in minutes",
+    line: "Search the feed by hostel and category, then post your own with photos.",
+  },
+  {
+    title: "Meet on campus to swap",
+    line: "Settle the price in chat, then hand it over between lectures.",
+  },
+];
+const CLOSING_STATEMENT = "The board is already full.";
+const CLOSING_SUPPORT =
+  "What your batch is selling right now is one click away.";
+const FOOTER_TAGLINE = "The LNMIIT campus marketplace.";
+const FOOTER_SAFETY_LABEL = "Safety tips";
+const FOOTER_SIGN_IN_LABEL = "Sign in";
+const FOOTER_CAMPUS_LINE =
+  "Made for The LNM Institute of Information Technology, Jaipur.";
 
 // The ONE landing container (UI-SPEC Floor 14): the feed's exact container
 // idiom; every section's outer element owns background + vertical padding
 // and carries this container inside.
 const LANDING_CONTAINER_CLASSES = "mx-auto w-full max-w-6xl px-4 sm:px-6";
+
+// Section heads (UI-SPEC §Typography): 28px -> 40px >=lg, Fraunces, weight
+// 600, tracking-tight text-balance.
+const SECTION_HEAD_CLASSES =
+  "font-heading text-[1.75rem] leading-[1.2] font-semibold tracking-tight text-balance lg:text-[2.5rem]";
 
 // The quiet-link hover recipe (ListingDetailPage breadcrumb idiom) for the
 // nav's signed-out browse link; the hidden-below-sm pair rides separately so
@@ -65,6 +104,44 @@ const HERO_FRAME_CLASSES =
 // exact contiguous string). The pulse's keyframes override the declared
 // opacity, so the wash stays visibly breathing while unloaded.
 const HERO_IMG_UNLOADED_CLASSES = "bg-muted animate-pulse opacity-0";
+
+// The trust band's address chips (UI-SPEC S2): the 2px stamp-radius
+// silhouette echo; mono because a literal address is measured material
+// (plain spans — the Badge stamp variant is the sanctioned-but-skipped
+// option).
+const TRUST_CHIP_CLASSES =
+  "rounded-xs border border-border bg-card px-3 py-2 font-mono text-sm text-foreground";
+
+// Footer links ride the quiet-link hover recipe at body weight (UI-SPEC S5).
+const FOOTER_LINK_CLASSES =
+  "text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground";
+
+// The session-aware CTA row, shared by the hero (S1) and the closing
+// statement (S4) — same labels, same targets, size="lg" (UI-SPEC S4: the
+// close mirrors the hero's actions; parity is structural, not coincidental).
+function LandingCtaRow({ signedIn }: { signedIn: boolean }) {
+  return (
+    <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+      {signedIn ? (
+        <Link to="/browse" className={cn(buttonVariants({ size: "lg" }))}>
+          {OPEN_CTA_LABEL}
+        </Link>
+      ) : (
+        <>
+          <Link to="/auth" className={cn(buttonVariants({ size: "lg" }))}>
+            {JOIN_CTA_LABEL}
+          </Link>
+          <Link
+            to="/browse"
+            className={cn(buttonVariants({ size: "lg", variant: "outline" }))}
+          >
+            {BROWSE_CTA_LABEL}
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function LandingPage() {
   const status = useSession((s) => s.status);
@@ -147,33 +224,7 @@ export function LandingPage() {
                 <p className="mt-4 text-lg text-muted-foreground">
                   {LANDING_LEAD}
                 </p>
-                <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                  {signedIn ? (
-                    <Link
-                      to="/browse"
-                      className={cn(buttonVariants({ size: "lg" }))}
-                    >
-                      {OPEN_CTA_LABEL}
-                    </Link>
-                  ) : (
-                    <>
-                      <Link
-                        to="/auth"
-                        className={cn(buttonVariants({ size: "lg" }))}
-                      >
-                        {JOIN_CTA_LABEL}
-                      </Link>
-                      <Link
-                        to="/browse"
-                        className={cn(
-                          buttonVariants({ size: "lg", variant: "outline" }),
-                        )}
-                      >
-                        {BROWSE_CTA_LABEL}
-                      </Link>
-                    </>
-                  )}
-                </div>
+                <LandingCtaRow signedIn={signedIn} />
               </div>
               {/* The visual 7-track: the reserved frame holds the muted
                   wash while the capture is pending (the HERO_IMAGE seam's
@@ -212,7 +263,94 @@ export function LandingPage() {
             </div>
           </div>
         </section>
+        {/* S2 trust band (LAND-03 — UI-SPEC S2): the page's ONLY edge-to-edge
+            paper change. Head block left-aligned (this body is asymmetric —
+            never centred over it); no eyebrow label — the band opens with
+            air. */}
+        <section className="bg-secondary py-12 lg:py-16">
+          <div className={LANDING_CONTAINER_CLASSES}>
+            <h2 className={SECTION_HEAD_CLASSES}>{TRUST_HEAD}</h2>
+            <p className="mt-4 text-lg text-muted-foreground">{TRUST_LEAD}</p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <span className={TRUST_CHIP_CLASSES}>{TRUST_CHIP_ROOT}</span>
+              <span className={TRUST_CHIP_CLASSES}>{TRUST_CHIP_BRANCH}</span>
+            </div>
+            <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+              {/* The page's ONE sanctioned accent echo — the verified-stamp
+                  ink (UI-SPEC §Color reserved-for list). */}
+              <BadgeCheck className="size-4 text-primary" aria-hidden="true" />
+              {TRUST_CAPTION}
+            </p>
+          </div>
+        </section>
+        {/* S3 how-it-works (LAND-02 — UI-SPEC S3): a REAL ordered list with
+            exactly the three CONTEXT-locked stages; no icon tiles, no
+            connector lines, no arrows. */}
+        <section className="py-12 lg:py-24">
+          <div className={LANDING_CONTAINER_CLASSES}>
+            <h2 className={SECTION_HEAD_CLASSES}>{STEPS_HEAD}</h2>
+            <ol className="mt-8 grid gap-8 sm:grid-cols-3 lg:mt-12">
+              {STEPS.map((step, index) => (
+                <li key={step.title}>
+                  <div className="font-mono text-[28px] font-semibold text-muted-foreground">
+                    {index + 1}
+                  </div>
+                  <h3 className="mt-3 font-heading text-xl font-semibold">
+                    {step.title}
+                  </h3>
+                  <p className="mt-2 text-base text-muted-foreground">
+                    {step.line}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+        {/* S4 closing statement (UI-SPEC S4): board paper — NOT a second
+            paper-change band (the trust band already spent it). The close is
+            the job: no email field, no form. */}
+        <section className="py-12 lg:py-16">
+          <div className={LANDING_CONTAINER_CLASSES}>
+            <h2 className={cn(SECTION_HEAD_CLASSES, "max-w-[30ch]")}>
+              {CLOSING_STATEMENT}
+            </h2>
+            <p className="mt-4 text-lg text-muted-foreground">
+              {CLOSING_SUPPORT}
+            </p>
+            <LandingCtaRow signedIn={signedIn} />
+          </div>
+        </section>
       </main>
+      {/* S5 footer (colophon — UI-SPEC S5): wordmark + tagline, the page's
+          real links, one campus line under a hairline. The Sign in link
+          follows the same session branch as the CTAs (signed-out ONLY). */}
+      <footer className="border-t border-border">
+        <div className={cn(LANDING_CONTAINER_CLASSES, "py-8 lg:py-12")}>
+          <div className="flex flex-wrap items-center justify-between gap-6">
+            <div className="flex flex-wrap items-center gap-2">
+              <Logo to="/" />
+              <p className="text-sm text-muted-foreground">{FOOTER_TAGLINE}</p>
+            </div>
+            <div className="flex flex-wrap gap-6 text-sm">
+              <Link to="/browse" className={FOOTER_LINK_CLASSES}>
+                {BROWSE_CTA_LABEL}
+              </Link>
+              <Link to="/safety" className={FOOTER_LINK_CLASSES}>
+                {FOOTER_SAFETY_LABEL}
+              </Link>
+              {!signedIn && (
+                <Link to="/auth" className={FOOTER_LINK_CLASSES}>
+                  {FOOTER_SIGN_IN_LABEL}
+                </Link>
+              )}
+            </div>
+          </div>
+          <Separator />
+          <p className="mt-8 text-sm text-muted-foreground">
+            {FOOTER_CAMPUS_LINE}
+          </p>
+        </div>
+      </footer>
     </>
   );
 }

@@ -382,3 +382,194 @@ describe("S1 hero visual — populated HERO_IMAGE seam (21-03)", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// 21-03 Task 2 pin census: S2 trust band, S3 steps, S4 closing, S5 footer,
+// and the page-wide absence gates (single-band, no forms, social-proof
+// structures never minted).
+// ---------------------------------------------------------------------------
+
+describe("S2-S5 sections (21-03 Task 2)", () => {
+  beforeEach(() => {
+    document.title = "";
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("the trust band names both address shapes verbatim in mono stamp chips with the ONE verified echo", () => {
+    seedSession("anonymous");
+    renderLanding();
+    expect(screen.getByText("Only LNMIIT addresses get in").tagName).toBe("H2");
+    expect(
+      screen.getByText(
+        "Sign-in requires an institute address, so every seller and buyer is LNMIIT.",
+      ),
+    ).not.toBeNull();
+    for (const chipText of ["you@lnmiit.ac.in", "26uad23@cse.lnmiit.ac.in"]) {
+      const chip = screen.getByText(chipText);
+      expect(chip.tagName).toBe("SPAN");
+      expect(chip.className).toContain("font-mono");
+      expect(chip.className).toContain("rounded-xs");
+      expect(chip.className).toContain("bg-card");
+      expect(chip.className).toContain("border-border");
+    }
+    // The caption's BadgeCheck is the page's ONE sanctioned accent echo:
+    // primary ink, aria-hidden (decorative — the caption text carries it).
+    const caption = screen.getByText("Both address shapes sign in.");
+    const svg = caption.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    const svgClass = svg?.getAttribute("class") ?? "";
+    expect(svgClass).toContain("text-primary");
+    expect(svgClass).toContain("size-4");
+    expect(document.querySelectorAll("main svg.text-primary")).toHaveLength(1);
+  });
+
+  it("the trust band is the page's ONLY paper-change section (source census === 1 — a second band would be a features/proof violation)", () => {
+    const hits = LANDING_SOURCE.match(/bg-secondary/g) ?? [];
+    expect(hits).toHaveLength(1);
+    seedSession("anonymous");
+    renderLanding();
+    expect(document.querySelectorAll("main .bg-secondary")).toHaveLength(1);
+  });
+
+  it("how-it-works renders a REAL ordered list with exactly the three pinned stages", () => {
+    seedSession("anonymous");
+    renderLanding();
+    expect(screen.getByText("How it works").tagName).toBe("H2");
+    const ol = screen.getByRole("list");
+    const items = within(ol).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    // Titles are h3 (the Typography item/step-title role); lines verbatim.
+    const step1Title = screen.getByText("Verify with your LNMIIT email");
+    expect(step1Title.tagName).toBe("H3");
+    expect(step1Title.closest("li")?.textContent).toContain(
+      "Sign in with Google or a one-time code sent to your institute address.",
+    );
+    const step2Title = screen.getByText("Browse or post in minutes");
+    expect(step2Title.tagName).toBe("H3");
+    expect(step2Title.closest("li")?.textContent).toContain(
+      "Search the feed by hostel and category, then post your own with photos.",
+    );
+    const step3Title = screen.getByText("Meet on campus to swap");
+    expect(step3Title.tagName).toBe("H3");
+    expect(step3Title.closest("li")?.textContent).toContain(
+      "Settle the price in chat, then hand it over between lectures.",
+    );
+  });
+
+  it("the closing statement mirrors the hero's session-aware CTAs (same labels and targets per state, size lg)", () => {
+    seedSession("anonymous");
+    renderLanding();
+    expect(screen.getByText("The board is already full.").tagName).toBe("H2");
+    expect(
+      screen.getByText(
+        "What your batch is selling right now is one click away.",
+      ),
+    ).not.toBeNull();
+    // Parity is structural (one shared CTA row component) — pinned by
+    // comparing each section's full link signature (label|href), which also
+    // proves nothing else snuck links into either section.
+    const sections = document.querySelectorAll("main > section");
+    const hero = sections[0];
+    const closing = sections[sections.length - 1] as HTMLElement;
+    const signature = (scope: Element) =>
+      Array.from(scope.querySelectorAll("a")).map(
+        (a) => `${a.textContent}|${a.getAttribute("href")}`,
+      );
+    expect(signature(closing)).toEqual(signature(hero));
+    const closingJoin = within(closing).getByRole("link", {
+      name: "Join the marketplace",
+    });
+    expect(closingJoin.className).toContain("h-9");
+  });
+
+  it("the signed-in closing renders one CTA and the hero parity still holds", () => {
+    seedSession("authenticated");
+    renderLanding();
+    const sections = document.querySelectorAll("main > section");
+    const hero = sections[0];
+    const closing = sections[sections.length - 1] as HTMLElement;
+    const signature = (scope: Element) =>
+      Array.from(scope.querySelectorAll("a")).map(
+        (a) => `${a.textContent}|${a.getAttribute("href")}`,
+      );
+    expect(signature(closing)).toEqual(signature(hero));
+    expect(
+      within(closing).getAllByRole("link", { name: "Open the marketplace" }),
+    ).toHaveLength(1);
+    expect(
+      within(closing).queryByRole("link", { name: "Join the marketplace" }),
+    ).toBeNull();
+  });
+
+  it("the footer colophon: wordmark + tagline, three real links with the signed-out Sign in, campus line verbatim", () => {
+    seedSession("anonymous");
+    renderLanding();
+    const footer = document.querySelector("footer");
+    expect(footer).not.toBeNull();
+    const colophon = within(footer as HTMLElement);
+    expect(
+      colophon.getAllByRole("link", { name: "LNMIIT Marketplace home" }),
+    ).toHaveLength(1);
+    expect(screen.getByText("The LNMIIT campus marketplace.")).not.toBeNull();
+    expect(
+      colophon
+        .getByRole("link", { name: "Browse listings" })
+        .getAttribute("href"),
+    ).toBe("/browse");
+    expect(
+      colophon.getByRole("link", { name: "Safety tips" }).getAttribute("href"),
+    ).toBe("/safety");
+    expect(
+      colophon.getByRole("link", { name: "Sign in" }).getAttribute("href"),
+    ).toBe("/auth");
+    expect(
+      screen.getByText(
+        "Made for The LNM Institute of Information Technology, Jaipur.",
+      ),
+    ).not.toBeNull();
+  });
+
+  it("the signed-in footer hides the Sign in link (the session branch reaches the colophon)", () => {
+    seedSession("authenticated");
+    renderLanding();
+    const footer = document.querySelector("footer");
+    expect(footer).not.toBeNull();
+    const colophon = within(footer as HTMLElement);
+    expect(colophon.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(
+      colophon
+        .getByRole("link", { name: "Browse listings" })
+        .getAttribute("href"),
+    ).toBe("/browse");
+    expect(
+      colophon.getByRole("link", { name: "Safety tips" }).getAttribute("href"),
+    ).toBe("/safety");
+  });
+
+  it("absence: no form/input element anywhere in the module (no waitlist/email capture — the close is the job)", () => {
+    for (const token of ["<form", "<input", "<textarea", "<select"]) {
+      expect(LANDING_SOURCE).not.toContain(token);
+    }
+    seedSession("anonymous");
+    renderLanding();
+    expect(document.querySelector("form, input, textarea, select")).toBeNull();
+  });
+
+  it("absence: no social-proof structures (no testimonial/subscription markup; the single-band gate above closes the rest)", () => {
+    for (const token of [
+      "testimonial",
+      "review",
+      "rating",
+      "subscriber",
+      "waitlist",
+      "app-store",
+      "logo-wall",
+    ]) {
+      expect(LANDING_SOURCE.toLowerCase()).not.toContain(token);
+    }
+  });
+});
