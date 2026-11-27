@@ -26,6 +26,7 @@ import { apiFetch } from "../lib/apiFetch";
 import { parseApiError } from "../lib/apiError";
 import { formatPrice, rupeesToPaise } from "../lib/priceFormat";
 import { useFavoriteSlugs, useFavoriteToggle } from "../lib/useFavorites";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useIsOffline } from "../lib/useOffline";
 import { useRecentlyViewed } from "../stores/recentlyViewed";
 import { useSession } from "../stores/session";
@@ -160,6 +161,11 @@ export function FeedPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const status = useSession((s) => s.status);
   const user = useSession((s) => s.user);
+  // LAND-07 (21-01): the feed's document title — the passive hook assigns it
+  // AFTER the shell's pre-paint neutral reset (the order-safe mechanism), so
+  // the cold boot at /browse shows this title, never the default (the
+  // no-clobber pin).
+  useDocumentTitle("Browse listings — LNMIIT Marketplace");
   // STATES-03 (19-03): the ONE offline source (19-02's hook) — gates the
   // stale-data label below together with the feed query's isSuccess.
   const isOffline = useIsOffline();

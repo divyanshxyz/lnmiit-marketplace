@@ -4,7 +4,10 @@ import { Link } from "react-router-dom";
 // Logo mark and brand navigation anchor for LNMIIT Marketplace.
 // Renders the bespoke collegiate marketplace emblem (campus canopy +
 // interlocking L & M exchange geometry) paired with the Fraunces display
-// wordmark, wrapped in a client-side Link to `/`.
+// wordmark, wrapped in a client-side Link. Since the 21-01 route swap
+// (LAND-07) the default destination is the member feed /browse — members'
+// brand tap lands on their home — and the landing's self-linking wordmark
+// (plan 03) will pass the root path via the optional `to` prop.
 // Pinned DOM & accessibility:
 // - data-slot="brand-logo" on root Link
 // - min-w-0 truncate preserved on the root anchor to fulfill the S1 collapse
@@ -17,12 +20,22 @@ interface LogoProps {
   className?: string;
   /** Whether to show the text label beside the mark (defaults to true) */
   showLabel?: boolean;
+  /**
+   * Optional destination for the brand Link. Defaults to the member feed
+   * /browse post-swap (LAND-07); the landing's wordmark passes "/" to
+   * self-link (plan 03).
+   */
+  to?: string;
 }
 
-export function Logo({ className, showLabel = true }: LogoProps) {
+export function Logo({
+  className,
+  showLabel = true,
+  to = "/browse",
+}: LogoProps) {
   return (
     <Link
-      to="/"
+      to={to}
       data-slot="brand-logo"
       aria-label="LNMIIT Marketplace home"
       className={cn(

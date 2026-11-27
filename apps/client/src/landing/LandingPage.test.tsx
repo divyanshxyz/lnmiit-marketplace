@@ -1,25 +1,10 @@
-import type { ComponentType } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useSession } from "../stores/session";
-
-// 21-01 RED: the landing module is minted in the adjacent GREEN commit. The
-// caught dynamic import (the 16-02 new-module idiom) keeps this suite
-// LOADABLE in RED — a static import would fail the suite at load (INVALID_RED
-// load failure) and a literal specifier would fail typecheck (TS2307). The
-// specifier is composed at runtime with the Vite-sanctioned @vite-ignore
-// annotation so import-analysis cannot statically resolve (and reject the
-// transform on) the not-yet-minted module; the runtime import rejects, the
-// catch records the absence, and every pin fails on its planned assertion
-// instead. GREEN re-pins to the plain static import.
-const LANDING_SPEC = ["./", "LandingPage"].join("");
-let LandingPage: ComponentType | null = null;
-try {
-  ({ LandingPage } = await import(/* @vite-ignore */ LANDING_SPEC));
-} catch {
-  LandingPage = null;
-}
+// 21-01 GREEN: the module is minted in the adjacent feat commit — the RED
+// caught-dynamic-import idiom (16-02) re-pins to the plain static import.
+import { LandingPage } from "./LandingPage";
 
 const LANDING_HEADLINE = "The campus marketplace, verified.";
 const LANDING_TITLE = "LNMIIT Marketplace — the campus marketplace, verified";

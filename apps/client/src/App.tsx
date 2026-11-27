@@ -10,8 +10,21 @@ import {
   Sun,
   Tags,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { AdminQueuePage } from "./admin/AdminQueuePage";
 import { CompleteProfileScreen } from "./auth/CompleteProfileScreen";
 import { ProfileScreen } from "./auth/ProfileScreen";
@@ -36,6 +49,19 @@ import { MyListingsPage } from "./listings/MyListingsPage";
 import { SafetyPage } from "./safety/SafetyPage";
 import { useSession } from "./stores/session";
 import { initThemeColorMeta, useTheme } from "./stores/theme";
+
+// The tree's FIRST lazy route (LAND-07, 21-01 — 21-RESEARCH Pattern 2): the
+// landing is a standalone public page outside AppShell/RequireAuth, so its
+// chunk rides React.lazy + Suspense (RR7 declarative mode has no route-level
+// lazy property) with a fallback that renders NOTHING — no skeleton, no
+// spinner, no new loading chrome for a static page (UI-SPEC lazy-chunk row).
+// The boot splash below owns the loading window, so the landing never
+// renders mid-session-resolution.
+// Prefetch (research Pattern 2 step 4, its own documented line): warms the
+// landing chunk during the splash window — module scope, no state — so the
+// first root-path visit never shows even the blank suspense window.
+const LandingPage = lazy(() => import("./landing/LandingPage"));
+void import("./landing/LandingPage");
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
 // wrapper's silent refresh + one replay (the /me path is NOT excluded); only a
@@ -66,14 +92,16 @@ function useSessionBootstrap() {
 }
 
 // UX-only role gate for /admin (D-02, 06-05): a session whose role is not
-// ADMIN is redirected to / — no dashboard shell, no 403 flash. The server's
+// ADMIN is redirected to the member feed at /browse (21-01 LAND-07
+// re-target — resolved Open Question 1: "home = feed" semantics survive the
+// route swap) — no dashboard shell, no 403 flash. The server's
 // router-level requireAuth()+requireAdmin stays authoritative for every
 // /api/admin call (a stale/lying client gate can only ever hit the queue's
 // own 403 alert slot). A missing/absent role degrades to STUDENT (the 06-03
 // session-widening default) — old cached sessions never see admin chrome.
 function AdminRoleGate({ children }: { children: ReactNode }) {
   const user = useSession((s) => s.user);
-  if (user?.role !== "ADMIN") return <Navigate to="/" replace />;
+  if (user?.role !== "ADMIN") return <Navigate to="/browse" replace />;
   return <>{children}</>;
 }
 
@@ -107,10 +135,23 @@ function AdminRoleGate({ children }: { children: ReactNode }) {
 // under the same absorber.
 function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const status = useSession((s) => s.status);
   const user = useSession((s) => s.user);
   const resolved = useTheme((s) => s.resolved);
   const setPreference = useTheme((s) => s.setPreference);
+
+  // Order-safe document titles (LAND-07, 21-01 — 21-RESEARCH Pattern 3): the
+  // neutral default resets PRE-PAINT (useLayoutEffect fires before the
+  // browser repaints, hence before every passive effect) keyed on the
+  // pathname. On cold boot at a titled page the reset has already run by the
+  // time the page's passive title effect (lib/useDocumentTitle) assigns its
+  // title, so the default can never clobber it; navigating to any title-less
+  // shell page re-resets here, killing the stale-title class tree-wide. The
+  // landing sits OUTSIDE the shell — no reset competes with it.
+  useLayoutEffect(() => {
+    document.title = "LNMIIT Marketplace";
+  }, [location.pathname]);
 
   async function logout() {
     try {
@@ -407,9 +448,11 @@ function HealthCard() {
   );
 }
 
-// Routed shell (D-03 route split): splash while the boot /me resolves (UI-SPEC E1),
-// auth routes public, browse routes (`/`, `/listings/:slug`, and the `*` fallback)
-// open to anonymous — DISC-01 login-free browsing; /profile and the posting routes
+// Routed shell (D-03 route split; 21-01 LAND-07 route arrangement): splash
+// while the boot /me resolves (UI-SPEC E1), auth routes public, the landing
+// at `/` public standalone (outside the shell), browse routes (`/browse`,
+// `/listings/:slug`, and the `*` fallback) open to anonymous — DISC-01
+// login-free browsing; /profile and the posting routes
 // (/listings/new, /listings/:slug/edit — 03-08; /my-listings — 03-06) keep the
 // (UX-only) RequireAuth guard — the server re-checks everything.
 export function App() {
@@ -457,8 +500,27 @@ export function App() {
           </AppShell>
         }
       />
+      {/* The public landing (LAND-07, 21-01): the root path serves the lazy
+          LandingPage OUTSIDE AppShell and RequireAuth — standalone layout,
+          session-aware CTAs only. Suspense fallback renders NOTHING: no
+          skeleton, no spinner, no new loading chrome for a static page
+          (UI-SPEC lazy-chunk row); the chunk is pre-warmed during the splash
+          window (the documented prefetch line above the component). */}
       <Route
         path="/"
+        element={
+          <Suspense fallback={null}>
+            <LandingPage />
+          </Suspense>
+        }
+      />
+      {/* Member feed (LAND-07, 21-01): the feed moves to /browse inside the
+          shell — the root path is the landing's. Every feed-semantic call
+          site (Logo default, 404 CTA, admin-gate redirect, chats/favorites
+          empty-state CTAs, detail gone-state/post-delete/breadcrumb, form
+          conflict-state CTA) re-targets /browse in this plan's commits. */}
+      <Route
+        path="/browse"
         element={
           <AppShell>
             <FeedPage />
@@ -559,8 +621,9 @@ export function App() {
         }
       />
       {/* Moderation queue (S-admin, 06-05, SAFE-02): RequireAuth (UX-only) +
-          the AdminRoleGate — a session whose role is not ADMIN redirects to /
-          (no dashboard shell, no 403 flash); the server's requireAdmin stays
+          the AdminRoleGate — a session whose role is not ADMIN redirects to
+          /browse (21-01 LAND-07 re-target; no dashboard shell, no 403 flash);
+          the server's requireAdmin stays
           authoritative and any admin-API 403 mounts the page's alert slot. */}
       <Route
         path="/admin"
