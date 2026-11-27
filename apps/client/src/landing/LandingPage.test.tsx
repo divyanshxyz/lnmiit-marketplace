@@ -424,6 +424,49 @@ describe("S1 hero visual — populated HERO_IMAGE seam (21-03)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// 21-05 RED probe: the REAL capture asset contract — the module values
+// themselves, unmocked (the plan-03 mutation-based cases above stay as the
+// attr-mechanism proof; zero assertions deleted). RED here is the empty seam
+// (the plan-03 baseline: src "" / 0 / 0); GREEN fills HERO_IMAGE from the
+// Cloudinary upload response and re-pins the literal URL + real dims.
+// Assertions ride bare querySelector/scalar reads (never waitFor/getByRole on
+// a failing seam) so RED stays a parseable TAP AssertionError (17-02 lesson).
+// ---------------------------------------------------------------------------
+describe("S1 hero visual — the real capture asset (21-05)", () => {
+  beforeEach(() => {
+    document.title = "";
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("the module seam carries the real capture: a non-empty absolute Cloudinary URL with real dimensions", () => {
+    // Scalar-first: the module fields are the RED surface — the empty seam
+    // fails the first assertion before any render work.
+    expect(HERO_IMAGE.src).not.toBe("");
+    expect(HERO_IMAGE.src.startsWith("https://res.cloudinary.com/")).toBe(true);
+    expect(HERO_IMAGE.width).toBeGreaterThan(0);
+    expect(HERO_IMAGE.height).toBeGreaterThan(0);
+  });
+
+  it("the img mounts the real module fields unmocked: width and height attrs equal the module values", () => {
+    seedSession("anonymous");
+    renderLanding();
+    // The img mounts only from a truthy src — the bare querySelector keeps a
+    // RED failure a bare AssertionError (no prettyDOM dump in the TAP stream).
+    const img = document.querySelector("main img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toBe(HERO_IMAGE.src);
+    expect(img?.getAttribute("width")).toBe(String(HERO_IMAGE.width));
+    expect(img?.getAttribute("height")).toBe(String(HERO_IMAGE.height));
+    expect(img?.getAttribute("fetchpriority")).toBe("high");
+    expect(img?.hasAttribute("loading")).toBe(false);
+    expect(img?.getAttribute("alt")).toBe(HERO_ALT);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 21-03 Task 2 pin census: S2 trust band, S3 steps, S4 closing, S5 footer,
 // and the page-wide absence gates (single-band, no forms, social-proof
 // structures never minted).
