@@ -1,13 +1,53 @@
-import { cleanup, render, screen } from "@testing-library/react";
+/// <reference types="node" />
+// ^ REQUIRED: client tsconfig pins "types": ["vite/client"], so node:fs types
+//   do not load ambiently (the tokenHygiene.test.ts header note; triple-slash
+//   loads the hoisted @types/node for THIS file only).
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSession } from "../stores/session";
 // 21-01 GREEN: the module is minted in the adjacent feat commit — the RED
 // caught-dynamic-import idiom (16-02) re-pins to the plain static import.
+import { HERO_IMAGE } from "./heroImage";
 import { LandingPage } from "./LandingPage";
 
 const LANDING_HEADLINE = "The campus marketplace, verified.";
 const LANDING_TITLE = "LNMIIT Marketplace — the campus marketplace, verified";
+const HERO_ALT =
+  "The LNMIIT Marketplace feed — real listings from the campus board.";
+
+// Source-scan anchors (the tokenHygiene INDEX_HTML idiom): cwd-based
+// resolution, not import.meta.url — `npm test` and the quick-run both
+// execute from the repo root; the src fallback covers a client-root cwd.
+function findClientSrc(): string {
+  const candidates = [
+    join(process.cwd(), "apps", "client", "src"),
+    join(process.cwd(), "src"),
+  ];
+  for (const candidate of candidates) {
+    if (
+      statSync(join(candidate, "landing", "LandingPage.tsx"), {
+        throwIfNoEntry: false,
+      })
+    ) {
+      return candidate;
+    }
+  }
+  throw new Error(`Could not locate apps/client/src from cwd ${process.cwd()}`);
+}
+
+const CLIENT_SRC = findClientSrc();
+const LANDING_MODULE = join(CLIENT_SRC, "landing", "LandingPage.tsx");
+const INDEX_HTML = join(CLIENT_SRC, "..", "index.html");
+const LANDING_SOURCE = readFileSync(LANDING_MODULE, "utf8");
 
 // The landing renders ZERO queries — session states are seeded directly on
 // the store (no fetch mock; the App boot splash owns "loading", so the
@@ -35,9 +75,24 @@ function renderLanding() {
   );
 }
 
+// The hero visual frame is the one main div carrying the hairline-ring
+// utility (no stable role on a decorative frame — class-scoped seam).
+function queryHeroFrame(): HTMLElement | null {
+  for (const el of document.querySelectorAll<HTMLElement>("main div")) {
+    if (el.classList.contains("ring-foreground/10")) {
+      return el;
+    }
+  }
+  return null;
+}
+
 // Session-branch CTA shapes (LAND-05) + the landing title pin, asserted with
 // queryAllByRole/ bare querySelector reads so RED stays a bare AssertionError
-// (the 17-02/19-05 TAP-parseability lessons).
+// (the 17-02/19-05 TAP-parseability lessons). Since 21-03 the page
+// legitimately echoes its CTA labels in the nav (and, from Task 2, the
+// closing row + footer) — the session-branch pins scope to the HERO CTA row
+// (the first main section) so "exactly one primary CTA" stays the hero's
+// contract; the nav-scoped pins live in the S0 describe below.
 describe("LandingPage (21-01 LAND-05/LAND-07)", () => {
   beforeEach(() => {
     // jsdom persists document.title across cases — reset so the title pin
@@ -52,12 +107,16 @@ describe("LandingPage (21-01 LAND-05/LAND-07)", () => {
   it("the authenticated session renders exactly one primary CTA, Open the marketplace, pointing at /browse", () => {
     seedSession("authenticated");
     renderLanding();
-    const open = screen.queryAllByRole("link", {
+    // Hero-scoped: the nav echoes the label from 21-03 (S0 shows the same
+    // open button) — the hero CTA row carries exactly one.
+    const hero = document.querySelector("main > section");
+    expect(hero).not.toBeNull();
+    const open = within(hero as HTMLElement).getAllByRole("link", {
       name: "Open the marketplace",
     });
     expect(open).toHaveLength(1);
     expect(open[0]?.getAttribute("href")).toBe("/browse");
-    // No join pitch for a signed-in member.
+    // No join pitch for a signed-in member — page-wide.
     expect(
       screen.queryAllByRole("link", { name: "Join the marketplace" }),
     ).toHaveLength(0);
@@ -70,7 +129,9 @@ describe("LandingPage (21-01 LAND-05/LAND-07)", () => {
   it("the needs-profile session renders the identical signed-in CTA variant", () => {
     seedSession("needs-profile");
     renderLanding();
-    const open = screen.queryAllByRole("link", {
+    const hero = document.querySelector("main > section");
+    expect(hero).not.toBeNull();
+    const open = within(hero as HTMLElement).getAllByRole("link", {
       name: "Open the marketplace",
     });
     expect(open).toHaveLength(1);
@@ -83,12 +144,15 @@ describe("LandingPage (21-01 LAND-05/LAND-07)", () => {
   it("the anonymous session renders the join/browse CTA pair pointing at /auth and /browse", () => {
     seedSession("anonymous");
     renderLanding();
-    const join = screen.queryAllByRole("link", {
+    const hero = document.querySelector("main > section");
+    expect(hero).not.toBeNull();
+    const heroScope = within(hero as HTMLElement);
+    const join = heroScope.getAllByRole("link", {
       name: "Join the marketplace",
     });
     expect(join).toHaveLength(1);
     expect(join[0]?.getAttribute("href")).toBe("/auth");
-    const browse = screen.queryAllByRole("link", { name: "Browse listings" });
+    const browse = heroScope.getAllByRole("link", { name: "Browse listings" });
     expect(browse).toHaveLength(1);
     expect(browse[0]?.getAttribute("href")).toBe("/browse");
   });
@@ -97,5 +161,224 @@ describe("LandingPage (21-01 LAND-05/LAND-07)", () => {
     seedSession("anonymous");
     renderLanding();
     expect(document.title).toBe(LANDING_TITLE);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 21-03 Task 1 pin census: S0 nav, S1 Stage hero frame/fade, the mount
+// settle, the capture-pending seam, and the module absence census.
+// ---------------------------------------------------------------------------
+
+describe("S0 nav (21-03)", () => {
+  beforeEach(() => {
+    document.title = "";
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("the wordmark self-links the root path; the signed-out nav shows the quiet browse link + join button", () => {
+    seedSession("anonymous");
+    renderLanding();
+    const header = document.querySelector("header");
+    expect(header).not.toBeNull();
+    const nav = within(header as HTMLElement);
+    const wordmark = nav.getByRole("link", {
+      name: "LNMIIT Marketplace home",
+    });
+    expect(wordmark.getAttribute("href")).toBe("/");
+    // The quiet link rides the ListingDetailPage quiet-link recipe with the
+    // hidden-below-sm pair (the hero secondary CTA carries the target on
+    // mobile, UI-SPEC S0).
+    const quiet = nav.getByRole("link", { name: "Browse listings" });
+    expect(quiet.getAttribute("href")).toBe("/browse");
+    expect(quiet?.className).toContain("hidden");
+    expect(quiet?.className).toContain("sm:inline-flex");
+    expect(quiet?.className).toContain("hover:text-foreground");
+    const join = nav.getByRole("link", { name: "Join the marketplace" });
+    expect(join.getAttribute("href")).toBe("/auth");
+  });
+
+  it("the signed-in nav shows only the open button (no quiet link, no join pitch)", () => {
+    seedSession("authenticated");
+    renderLanding();
+    const header = document.querySelector("header");
+    expect(header).not.toBeNull();
+    const nav = within(header as HTMLElement);
+    const open = nav.getAllByRole("link", { name: "Open the marketplace" });
+    expect(open).toHaveLength(1);
+    expect(open[0]?.getAttribute("href")).toBe("/browse");
+    expect(nav.queryByRole("link", { name: "Browse listings" })).toBeNull();
+    expect(
+      nav.queryByRole("link", { name: "Join the marketplace" }),
+    ).toBeNull();
+  });
+});
+
+describe("S1 Stage hero — frame, wash, fade (21-03)", () => {
+  beforeEach(() => {
+    document.title = "";
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("with empty seam fields the img is absent and the muted wash fills the reserved frame", () => {
+    seedSession("anonymous");
+    renderLanding();
+    expect(screen.queryByRole("img")).toBeNull();
+    const frame = queryHeroFrame();
+    expect(frame).not.toBeNull();
+    // The UI-SPEC S1 geometry, class-for-class.
+    expect(frame?.className).toContain("rounded-xl");
+    expect(frame?.className).toContain("ring-foreground/10");
+    expect(frame?.className).toContain("aspect-[16/10]");
+    expect(frame?.className).toContain("lg:aspect-auto");
+    expect(frame?.className).toContain("lg:min-h-[520px]");
+    expect(frame?.className).toContain("lg:mr-[calc(50%-50vw)]");
+    expect(frame?.className).toContain("overflow-hidden");
+    // The wash fills the frame (the pulse's keyframes override the declared
+    // opacity — the wash stays visibly breathing while unloaded).
+    const wash = frame?.querySelector(".bg-muted.animate-pulse.opacity-0");
+    expect(wash).not.toBeNull();
+  });
+
+  it("the mount settle rides exactly the hero copy block and the visual frame (the page's ONLY entrance)", () => {
+    seedSession("anonymous");
+    renderLanding();
+    const settled = document.querySelectorAll("main .animate-in");
+    expect(settled).toHaveLength(2);
+    for (const el of settled) {
+      expect(el.classList.contains("fade-in")).toBe(true);
+      expect(el.classList.contains("slide-in-from-bottom-2")).toBe(true);
+      expect(el.classList.contains("duration-(--motion-enter)")).toBe(true);
+      expect(el.classList.contains("ease-(--ease-standard)")).toBe(true);
+    }
+  });
+
+  it("the one mount settle: the MOTION-02 enter recipe appears exactly twice in the module (copy block + frame)", () => {
+    // The plan's literal grep pattern (`animate-in fade-in
+    // slide-in-from-bottom-2`) cannot survive the format gate: prettier's
+    // Tailwind sorter canonicalizes the recipe with the duration/ease tokens
+    // interleaved (21-01 prefetch-line precedent — the working mechanism
+    // wins). The pin targets the FULL sorter-canonical recipe contiguously,
+    // exactly twice — a strictly stronger census.
+    const hits =
+      LANDING_SOURCE.match(
+        /animate-in duration-\(--motion-enter\) ease-\(--ease-standard\) fade-in slide-in-from-bottom-2/g,
+      ) ?? [];
+    expect(hits).toHaveLength(2);
+  });
+
+  it("the unloaded wash triple is ONE contiguous literal outside cn (the ListingCard census discipline)", () => {
+    expect(LANDING_SOURCE).toContain(
+      'const HERO_IMG_UNLOADED_CLASSES = "bg-muted animate-pulse opacity-0";',
+    );
+  });
+
+  it("absence census: no stagger/delay utilities, no scroll-reveal APIs, no catch-all transition in the landing module", () => {
+    // The tree-wide motionHygiene gate scans tests too (its own source is
+    // built by split concatenation for the same reason) — the banned
+    // catch-all literal is composed here so this absence pin mirrors the
+    // gate without tripping it (the 21-02 gate-hygiene lesson).
+    const bannedCatchAll = ["transition", "all"].join("-");
+    expect(LANDING_SOURCE).not.toContain("animation-delay");
+    expect(LANDING_SOURCE).not.toContain("delay-");
+    expect(LANDING_SOURCE).not.toContain("IntersectionObserver");
+    expect(LANDING_SOURCE).not.toContain("whileInView");
+    expect(LANDING_SOURCE).not.toContain("addEventListener");
+    expect(LANDING_SOURCE).not.toContain(bannedCatchAll);
+  });
+
+  it("the landing title constant equals the static <title> tag (the 21-02 handoff equality)", () => {
+    const match = LANDING_SOURCE.match(/const LANDING_TITLE = "([^"]+)"/);
+    expect(match).not.toBeNull();
+    const html = readFileSync(INDEX_HTML, "utf8");
+    const titleMatch = html.match(/<title>([^<]+)<\/title>/);
+    expect(titleMatch?.[1]).toBe(match?.[1]);
+  });
+});
+
+// The populated-seam cases mutate the exported HERO_IMAGE object's fields
+// (the const guards reassignment, not mutation) and restore the empty
+// fields afterEach — no cross-case leak into the wash-only or App suites.
+describe("S1 hero visual — populated HERO_IMAGE seam (21-03)", () => {
+  const POPULATED_SRC =
+    "https://res.cloudinary.com/lnmiit-demo/image/upload/v1764000000/site/hero-feed.jpg";
+
+  beforeEach(() => {
+    document.title = "";
+    HERO_IMAGE.src = POPULATED_SRC;
+    HERO_IMAGE.width = 1440;
+    HERO_IMAGE.height = 900;
+  });
+
+  afterEach(() => {
+    HERO_IMAGE.src = "";
+    HERO_IMAGE.width = 0;
+    HERO_IMAGE.height = 0;
+    cleanup();
+  });
+
+  it("the hero img carries the LCP attribute contract: fetchpriority high, NO loading attr, real dimensions, descriptive alt", () => {
+    seedSession("anonymous");
+    renderLanding();
+    const img = screen.getByRole("img", { name: HERO_ALT });
+    expect(img.getAttribute("fetchpriority")).toBe("high");
+    expect(img.hasAttribute("loading")).toBe(false);
+    expect(img.getAttribute("width")).toBe("1440");
+    expect(img.getAttribute("height")).toBe("900");
+    // Unloaded at mount (jsdom never fetches): the wash triple holds the
+    // reserved frame until the load flips it.
+    expect(img.className).toContain("bg-muted");
+    expect(img.className).toContain("animate-pulse");
+    expect(img.className).toContain("opacity-0");
+    expect(img.className).toContain("object-cover");
+  });
+
+  it("the load fade: onLoad flips the wash to opacity-100 once per load", () => {
+    seedSession("anonymous");
+    renderLanding();
+    const img = screen.getByRole("img", { name: HERO_ALT });
+    expect(img.className).toContain("opacity-0");
+    fireEvent.load(img);
+    expect(img.className).toContain("opacity-100");
+    expect(img.className).not.toContain("animate-pulse");
+    expect(img.className).not.toContain("opacity-0");
+  });
+
+  it("onError keeps the wash: the img unmounts and the muted wash fills the reserved frame (no broken-image chrome, no collapse)", () => {
+    seedSession("anonymous");
+    renderLanding();
+    const img = screen.getByRole("img", { name: HERO_ALT });
+    fireEvent.error(img);
+    expect(screen.queryByRole("img")).toBeNull();
+    const frame = queryHeroFrame();
+    expect(frame).not.toBeNull();
+    const wash = frame?.querySelector(".bg-muted.animate-pulse.opacity-0");
+    expect(wash).not.toBeNull();
+  });
+
+  it("a cache-hit capture reveals without onLoad (the buried-raster callback ref consult)", () => {
+    const completeSpy = vi
+      .spyOn(HTMLImageElement.prototype, "complete", "get")
+      .mockReturnValue(true);
+    const widthSpy = vi
+      .spyOn(HTMLImageElement.prototype, "naturalWidth", "get")
+      .mockReturnValue(1440);
+    try {
+      seedSession("anonymous");
+      renderLanding();
+      const img = screen.getByRole("img", { name: HERO_ALT });
+      // The commit-phase consult already flipped the fade — no load event.
+      expect(img.className).toContain("opacity-100");
+      expect(img.className).not.toContain("opacity-0");
+      expect(img.className).not.toContain("animate-pulse");
+    } finally {
+      completeSpy.mockRestore();
+      widthSpy.mockRestore();
+    }
   });
 });
