@@ -35,8 +35,9 @@ vi.mock("./lib/socket", () => ({
 // the loading splash, and prove the header's "Log out" (AUTH-03: from any page, no
 // confirmation) calls the logout endpoint and lands anonymous on the request screen.
 // The imports prove @lnm/shared resolves from the client workspace.
-// (03-02 D-03): `/` now renders the feed — an interactive App render needs a
-// QueryClientProvider; the splash smoke test stays provider-free (nothing mounts).
+// (03-02 D-03, 21-01 LAND-07 re-pin): `/browse` renders the feed — an
+// interactive App render needs a QueryClientProvider; the splash smoke test
+// stays provider-free (nothing mounts).
 
 const AUTHED_PAYLOAD = {
   user: {
@@ -80,6 +81,9 @@ function renderApp(initialEntries: string[]) {
 
 beforeEach(() => {
   useSession.setState({ status: "loading", user: null });
+  // 21-01: jsdom persists document.title across cases — reset so the title
+  // pins observe the mechanism, not the previous case.
+  document.title = "";
 });
 
 afterEach(() => {
@@ -112,7 +116,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     // Boot resolves -> chrome shows display name + Log out.
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
@@ -139,7 +143,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     // Boot resolves -> the affordance's accessible name carries the contract
     // copy "Edit profile" suffixed with the displayed identity (WCAG 2.5.3).
     await waitFor(() =>
@@ -156,10 +160,11 @@ describe("App", () => {
     ).toBeTruthy();
   });
 
-  // 03-02 D-03 route split + shell swap: an anonymous visitor gets the browse
-  // feed at `/` (no auth wall) with a ghost "Sign in" where the member cluster
-  // sits — and no Sell CTA (no dead auth-wall click).
-  it("anonymous visitors browse the feed at / with a Sign in shell and no Sell CTA", async () => {
+  // 03-02 D-03 route split + shell swap, 21-01 LAND-07 re-pin: an anonymous
+  // visitor gets the browse feed at /browse (no auth wall) with a ghost "Sign
+  // in" where the member cluster sits — and no Sell CTA (no dead auth-wall
+  // click). The root path is the landing's.
+  it("anonymous visitors browse the feed at /browse with a Sign in shell and no Sell CTA", async () => {
     const FEED_CARD = {
       slug: "hero-sprint-pro-ab12cd34",
       title: "Hero Sprint pro cycle",
@@ -180,7 +185,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     // Boot 404s -> anonymous -> the feed renders WITHOUT a redirect to /auth.
     expect(await screen.findByText("Hero Sprint pro cycle")).toBeTruthy();
     expect(useSession.getState().status).toBe("anonymous");
@@ -277,7 +282,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
@@ -308,7 +313,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
@@ -378,7 +383,7 @@ describe("App", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
@@ -509,7 +514,7 @@ describe("App", () => {
       return jsonRes({}, 404);
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
@@ -559,7 +564,7 @@ describe("App", () => {
       return jsonRes({}, 404);
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     await waitFor(() =>
       expect(useSession.getState().status).toBe("authenticated"),
     );
@@ -574,16 +579,17 @@ describe("App", () => {
       return jsonRes({}, 404);
     });
     vi.stubGlobal("fetch", anonMock);
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     expect(await screen.findByText("No listings yet")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
   });
 
   // 06-05 D-02: /admin sits behind RequireAuth + the UX-only role gate — a
-  // non-admin session is redirected to / WITHOUT the dashboard shell flashing
-  // (no 403 flash, no half-authed chrome). The server's requireAdmin stays
-  // authoritative for the APIs regardless.
-  it("/admin redirects a non-admin session to / with no dashboard flash", async () => {
+  // non-admin session is redirected to the feed at /browse (21-01 LAND-07
+  // re-target) WITHOUT the dashboard shell flashing (no 403 flash, no
+  // half-authed chrome). The server's requireAdmin stays authoritative for
+  // the APIs regardless.
+  it("/admin redirects a non-admin session to /browse with no dashboard flash", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
@@ -634,7 +640,7 @@ describe("App", () => {
       return jsonRes({}, 404);
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderApp(["/"]);
+    renderApp(["/browse"]);
     expect(await screen.findByText("No listings yet")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Saved items" })).toBeNull();
     expect(screen.queryByRole("button", { name: "My listings" })).toBeNull();
@@ -763,7 +769,8 @@ describe("App", () => {
     expect(dataCalls).toHaveLength(0);
   });
 
-  it("clicking the brand logo navigates to root / and mounts the feed", async () => {
+  // 21-01 LAND-07 re-pin: the brand tap lands on the member feed at /browse.
+  it("clicking the brand logo navigates to the feed /browse and mounts the feed", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === "/api/auth/me") return jsonRes({}, 404);
@@ -786,7 +793,8 @@ describe("App", () => {
     expect(logoLink).toBeTruthy();
     await user.click(logoLink);
 
-    // Navigates to root `/`, where FeedPage mounts the Marketplace masthead
+    // Navigates to the feed `/browse`, where FeedPage mounts the Marketplace
+    // masthead
     expect(
       await screen.findByRole("heading", { name: "Marketplace" }),
     ).toBeTruthy();
@@ -864,7 +872,9 @@ describe("App offline banner (19-02 STATES-03)", () => {
 // 19-04 STATES-04: the designed 404 at the catch-all. The `*` route renders
 // NotFoundPage inside the shell — the ONE EmptyState geometry with the
 // compass illustration above the heading, the fixed noticeboard-voice copy,
-// and exactly one default-variant CTA navigating to "/". No unknown-route/
+// and exactly one default-variant CTA navigating to "/browse" (21-01
+// LAND-07 re-target — the recovery destination is the member feed, never
+// the marketing page). No unknown-route/
 // catch-all pin pre-existed anywhere in this suite — these pins are MINTED
 // same-commit as the route swap (re-pin never neuter: zero deletions). The
 // hostile deep link pins the T-19-04 mitigation: the URL is never rendered —
@@ -888,7 +898,7 @@ describe("App unknown routes (19-04 STATES-04)", () => {
     });
   }
 
-  it("renders the designed 404 inside the shell — illustration, fixed copy, exactly one CTA to /", async () => {
+  it("renders the designed 404 inside the shell — illustration, fixed copy, exactly one CTA to /browse", async () => {
     vi.stubGlobal("fetch", stubBootOnlyFetch());
     const user = userEvent.setup();
     const { container } = renderApp(["/nope/deep/link"]);
@@ -911,7 +921,7 @@ describe("App unknown routes (19-04 STATES-04)", () => {
     // trapped.
     expect(screen.getAllByRole("banner").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
-    // The CTA navigates to / — the feed mounts and the 404 unmounts.
+    // The CTA navigates to /browse — the feed mounts and the 404 unmounts.
     await user.click(ctas[0]!);
     expect(
       await screen.findByRole("heading", { name: "Marketplace" }),
@@ -961,5 +971,97 @@ describe("App unknown routes (19-04 STATES-04)", () => {
     // The gone state carries no illustration (the compass rides the 404
     // only — neither state absorbs the other).
     expect(container.querySelector('[data-slot="empty-state"] svg')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 21-01 LAND-07: the root path serves the lazy landing OUTSIDE the shell
+// (the boot splash owns the loading window — no branch flicker) and /browse
+// serves the feed inside AppShell. Document titles are order-safe: the
+// neutral shell default runs pre-paint (useLayoutEffect keyed on the
+// pathname) so it can never clobber a page's passive title effect on cold
+// boot, and every title-less shell page resets to neutral on navigation
+// (21-RESEARCH Pattern 3). These pins boot through App — the route table +
+// the first lazy route are the surface under test; the landing suite pins
+// the session branches in isolation.
+// ---------------------------------------------------------------------------
+describe("App landing route + order-safe titles (21-01 LAND-07)", () => {
+  const LANDING_HEADLINE = "The campus marketplace, verified.";
+  const LANDING_TITLE = "LNMIIT Marketplace — the campus marketplace, verified";
+  const FEED_TITLE = "Browse listings — LNMIIT Marketplace";
+
+  function stubAnonymousBoot() {
+    return vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes({}, 404);
+      if (path.startsWith("/api/listings")) {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+  }
+
+  it("the root path mounts the landing headline as the h1", async () => {
+    vi.stubGlobal("fetch", stubAnonymousBoot());
+    renderApp(["/"]);
+    // The boot splash owns loading; wait on the STORE scalar, then act-flush
+    // the route mount — the final assertion stays OUTSIDE waitFor so RED is a
+    // bare AssertionError (the 17-02 prettyDOM lesson).
+    await waitFor(() => expect(useSession.getState().status).toBe("anonymous"));
+    for (let i = 0; i < 5 && document.querySelector("main") === null; i += 1) {
+      await act(async () => {});
+    }
+    expect(document.querySelector("main h1")?.textContent ?? "").toBe(
+      LANDING_HEADLINE,
+    );
+  });
+
+  it("the root path sets the landing document title", async () => {
+    vi.stubGlobal("fetch", stubAnonymousBoot());
+    renderApp(["/"]);
+    await waitFor(() => expect(useSession.getState().status).toBe("anonymous"));
+    for (let i = 0; i < 5 && document.title === ""; i += 1) {
+      await act(async () => {});
+    }
+    expect(document.title).toBe(LANDING_TITLE);
+  });
+
+  it("the /browse cold boot sets the feed title without the neutral clobber", async () => {
+    vi.stubGlobal("fetch", stubAnonymousBoot());
+    renderApp(["/browse"]);
+    await waitFor(() => expect(useSession.getState().status).toBe("anonymous"));
+    for (let i = 0; i < 5 && document.title === ""; i += 1) {
+      await act(async () => {});
+    }
+    expect(document.title).toBe(FEED_TITLE);
+  });
+
+  it("navigating to a title-less shell page resets the title to the neutral default", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+      if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+      if (path === "/api/chats") return jsonRes({ rooms: [] });
+      if (path.startsWith("/api/listings")) {
+        return jsonRes({ items: [], nextCursor: null });
+      }
+      return jsonRes({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderApp(["/browse"]);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    for (let i = 0; i < 5 && document.title === ""; i += 1) {
+      await act(async () => {});
+    }
+    expect(document.title).toBe(FEED_TITLE);
+    // /chats is a title-less shell page — the pathname-keyed reset owns it.
+    await user.click(screen.getByRole("button", { name: "Chats" }));
+    for (let i = 0; i < 5 && document.title === FEED_TITLE; i += 1) {
+      await act(async () => {});
+    }
+    expect(document.title).toBe("LNMIIT Marketplace");
   });
 });

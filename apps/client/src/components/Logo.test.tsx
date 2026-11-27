@@ -6,7 +6,10 @@ import { Logo } from "./Logo";
 afterEach(cleanup);
 
 describe("Logo component", () => {
-  it("renders the root anchor with data-slot='brand-logo', linking to root '/'", () => {
+  // 21-01 LAND-07 re-pin: the shell brand anchor lands members on their home
+  // feed at /browse (the landing's own self-linking wordmark passes the root
+  // path from plan 03).
+  it("renders the root anchor with data-slot='brand-logo', linking to the feed '/browse'", () => {
     render(
       <MemoryRouter>
         <Logo />
@@ -15,7 +18,7 @@ describe("Logo component", () => {
 
     const link = screen.getByRole("link", { name: "LNMIIT Marketplace home" });
     expect(link).not.toBeNull();
-    expect(link.getAttribute("href")).toBe("/");
+    expect(link.getAttribute("href")).toBe("/browse");
     expect(link.getAttribute("data-slot")).toBe("brand-logo");
     expect(link.className).toContain("min-w-0");
     expect(link.className).toContain("truncate");
