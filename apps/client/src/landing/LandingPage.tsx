@@ -29,9 +29,12 @@ import { HERO_IMAGE } from "./heroImage";
 
 // Copywriting Contract rows (binding) — fixed contract copy, no
 // interpolation; real ASCII characters in constants. The headline is the
-// working candidate (finalized at the hallmark run in plan 04, re-pinned
-// there); the landing title equals the static <title> tag (pinned by the
-// suite's source-scan equality test).
+// hallmark run's finalization (21-04): both committed candidates evaluated
+// inside the picks, the working candidate confirmed — the trust claim up
+// top coheres with the real-board signature and the title tail is already
+// final (rationale in 21-04-SUMMARY). The landing title equals the static
+// <title> tag and the og/twitter mirrors (pinned by the suite's five-surface
+// equality test).
 const LANDING_TITLE = "LNMIIT Marketplace — the campus marketplace, verified";
 const LANDING_HEADLINE = "The campus marketplace, verified.";
 const LANDING_LEAD =

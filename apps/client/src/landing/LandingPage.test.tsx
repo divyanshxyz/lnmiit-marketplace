@@ -162,6 +162,46 @@ describe("LandingPage (21-01 LAND-05/LAND-07)", () => {
     renderLanding();
     expect(document.title).toBe(LANDING_TITLE);
   });
+
+  it("the five title surfaces carry ONE finalized string and the h1 matches its module constant (the 21-04 equality pin)", () => {
+    // The hallmark close's single-sourcing proof (21-04): the finalized
+    // title string has exactly one source per surface — the fs title tag,
+    // the og:title + twitter:title mirrors, the module's title constant,
+    // and the rendered document.title after mount — and the h1 renders the
+    // module's headline constant verbatim. The module constants are
+    // source-scanned (not re-declared here) so this pin proves the module
+    // source IS the single source.
+    seedSession("anonymous");
+    renderLanding();
+    const html = readFileSync(INDEX_HTML, "utf8");
+    const titleTag = /<title>([^<]+)<\/title>/.exec(html)?.[1];
+    expect(titleTag).toBeDefined();
+    const ogTitle = /<meta\b[^>]*property="og:title"[^>]*>/
+      .exec(html)?.[0]
+      ?.match(/content="([^"]*)"/)?.[1];
+    const twitterTitle = /<meta\b[^>]*name="twitter:title"[^>]*>/
+      .exec(html)?.[0]
+      ?.match(/content="([^"]*)"/)?.[1];
+    const moduleTitle = LANDING_SOURCE.match(
+      /const LANDING_TITLE = "([^"]+)"/,
+    )?.[1];
+    const moduleHeadline = LANDING_SOURCE.match(
+      /const LANDING_HEADLINE = "([^"]+)"/,
+    )?.[1];
+    expect(ogTitle).toBeDefined();
+    expect(twitterTitle).toBeDefined();
+    expect(moduleTitle).toBeDefined();
+    expect(moduleHeadline).toBeDefined();
+    // The five title surfaces agree.
+    expect(ogTitle).toBe(titleTag);
+    expect(twitterTitle).toBe(titleTag);
+    expect(moduleTitle).toBe(titleTag);
+    expect(document.title).toBe(titleTag);
+    // The headline surfaces: the module constant renders verbatim as the h1.
+    expect(document.querySelector("main h1")?.textContent ?? "").toBe(
+      moduleHeadline,
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
