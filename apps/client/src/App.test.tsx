@@ -921,16 +921,18 @@ describe("App unknown routes (19-04 STATES-04)", () => {
     // trapped.
     expect(screen.getAllByRole("banner").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
-    // 21-01 Task-1 boundary re-pin: the CTA still targets the root path,
-    // which now serves the landing — the 404 unmounts and the landing
-    // headline mounts. The leg re-pins to the feed masthead when the CTA
-    // re-targets /browse (Task 2's sweep, same-commit atomicity).
+    // 21-01 Task-2 re-pin: the CTA's destination is the member feed at
+    // /browse — the feed mounts and the 404 unmounts (the sweep completes
+    // the leg this commit pins). Evidence-parseability restructure (the
+    // 17-02 lesson): bare expectation OUTSIDE waitFor.
     await user.click(ctas[0]!);
-    expect(
-      await screen.findByRole("heading", {
-        name: "The campus marketplace, verified.",
-      }),
-    ).toBeTruthy();
+    let feedMounted = false;
+    for (let i = 0; i < 20 && !feedMounted; i += 1) {
+      feedMounted =
+        screen.queryByRole("heading", { name: "Marketplace" }) !== null;
+      if (!feedMounted) await act(async () => {});
+    }
+    expect(feedMounted).toBe(true);
     expect(
       screen.queryByRole("heading", { name: NOT_FOUND_HEADING }),
     ).toBeNull();

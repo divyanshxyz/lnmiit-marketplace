@@ -65,7 +65,8 @@ function mountHub(chats: unknown, status = 200) {
   const render = renderListings(
     <Routes>
       <Route path="/chats" element={<ChatsHubPage />} />
-      <Route path="/" element={<div>home-probe</div>} />
+      {/* 21-01 LAND-07 re-pin: the probe follows the CTA's /browse target. */}
+      <Route path="/browse" element={<div>home-probe</div>} />
     </Routes>,
     { route: "/chats", session: "authenticated" },
   );
@@ -344,7 +345,18 @@ describe("ChatsHubPage — E3 state matrix", () => {
       ),
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Browse listings" }));
-    expect(await screen.findByText("home-probe")).toBeTruthy();
+    // 21-01 evidence-parseability restructure (the 17-02 lesson): the probe
+    // mount waits via act flushes and asserts as a bare expectation OUTSIDE
+    // waitFor — the findBy* path routes timeout errors through getElementError,
+    // whose prettyDOM dump breaks strict TAP evidence parsing. The probe
+    // mounts synchronously with the click's router update; the flushes cover
+    // the lazy-chunk case.
+    let probeMounted = false;
+    for (let i = 0; i < 20 && !probeMounted; i += 1) {
+      probeMounted = screen.queryByText("home-probe") !== null;
+      if (!probeMounted) await act(async () => {});
+    }
+    expect(probeMounted).toBe(true);
   });
 });
 

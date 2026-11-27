@@ -85,7 +85,8 @@ function mountFavorites(
   const render = renderListings(
     <Routes>
       <Route path="/favorites" element={<FavoritesPage />} />
-      <Route path="/" element={<p data-testid="feed-probe">feed</p>} />
+      {/* 21-01 LAND-07 re-pin: the probe follows the CTA's /browse target. */}
+      <Route path="/browse" element={<p data-testid="feed-probe">feed</p>} />
     </Routes>,
     { route: "/favorites", session: "authenticated" },
   );
@@ -155,7 +156,8 @@ describe("FavoritesPage — error state (S6.6/E8)", () => {
 });
 
 describe("FavoritesPage — empty state (S6.6/E8)", () => {
-  it("renders 'No favorites yet' with the verbatim body and the 'Browse listings' CTA navigating to /", async () => {
+  // 21-01 LAND-07 re-pin: the CTA's destination is the member feed at /browse.
+  it("renders 'No favorites yet' with the verbatim body and the 'Browse listings' CTA navigating to /browse", async () => {
     mountFavorites([]);
     expect(await screen.findByText("No favorites yet")).toBeTruthy();
     // Re-pinned onto the EmptyState seam (18-03 re-house) — copy byte-identical.
@@ -168,7 +170,18 @@ describe("FavoritesPage — empty state (S6.6/E8)", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Browse listings" }),
     );
-    expect(await screen.findByTestId("feed-probe")).toBeTruthy();
+    // 21-01 evidence-parseability restructure (the 17-02 lesson): the probe
+    // mount waits via act flushes and asserts as a bare expectation OUTSIDE
+    // waitFor — the findBy* path routes timeout errors through getElementError,
+    // whose prettyDOM dump breaks strict TAP evidence parsing. The probe
+    // mounts synchronously with the click's router update; the flushes cover
+    // the lazy-chunk case.
+    let probeMounted = false;
+    for (let i = 0; i < 20 && !probeMounted; i += 1) {
+      probeMounted = screen.queryByTestId("feed-probe") !== null;
+      if (!probeMounted) await act(async () => {});
+    }
+    expect(probeMounted).toBe(true);
   });
 });
 
