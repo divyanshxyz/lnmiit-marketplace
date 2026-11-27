@@ -263,7 +263,7 @@ export function ChatsHubPage() {
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => navigate("/")}
+                      onClick={() => navigate("/browse")}
                     >
                       Browse listings
                     </Button>

@@ -220,7 +220,11 @@ function GoneState() {
       heading={GONE_HEADING}
       body={GONE_BODY}
       action={
-        <Button type="button" variant="outline" onClick={() => navigate("/")}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => navigate("/browse")}
+        >
           Back to feed
         </Button>
       }
@@ -708,7 +712,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
       // The feed, my-listings hub, and any sibling queries drop the deleted row.
       void queryClient.invalidateQueries({ queryKey: ["listings"] });
       void queryClient.invalidateQueries({ queryKey: ["my-listings"] });
-      navigate("/");
+      navigate("/browse");
     },
     onError: () => {
       // Keep the listing rendered; the alert below names the failure.
@@ -788,7 +792,7 @@ function DetailBody({ data }: { data: ListingDetail }) {
           className="flex items-center justify-between border-b border-border pb-3"
         >
           <Link
-            to="/"
+            to="/browse"
             className="inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />

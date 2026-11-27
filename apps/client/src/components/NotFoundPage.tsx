@@ -17,7 +17,9 @@ const NOT_FOUND_BODY =
 // The designed 404 (STATES-04): composes the ONE EmptyState geometry
 // (data-slot="empty-state" is the pinning seam — no second empty-state
 // component is minted) with the compass illustration above the heading and
-// exactly ONE default-variant recovery CTA navigating to "/". The catch-all
+// exactly ONE default-variant recovery CTA navigating to /browse (21-01
+// LAND-07 re-target: the recovery destination is the member feed, never the
+// marketing page — the label stays byte-identical). The catch-all
 // route in App.tsx renders it inside AppShell, so the shell nav stays
 // reachable above it; /listings/<bad-slug> keeps the detail page's own
 // designed gone state — neither state absorbs the other. No icon row, no
@@ -30,7 +32,7 @@ export function NotFoundPage() {
       heading={NOT_FOUND_HEADING}
       body={NOT_FOUND_BODY}
       action={
-        <Button type="button" onClick={() => navigate("/")}>
+        <Button type="button" onClick={() => navigate("/browse")}>
           Back to the feed
         </Button>
       }

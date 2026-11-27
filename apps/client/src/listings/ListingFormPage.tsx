@@ -153,7 +153,11 @@ function EditConflictState() {
       heading={CONFLICT_HEADING}
       body={CONFLICT_BODY}
       action={
-        <Button type="button" variant="outline" onClick={() => navigate("/")}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => navigate("/browse")}
+        >
           Back to feed
         </Button>
       }

@@ -1008,16 +1008,22 @@ describe("App landing route + order-safe titles (21-01 LAND-07)", () => {
     });
   }
 
+  // The lazy-chunk mount settle: RTL waitFor's interval polling is what
+  // reliably observes the landing's dynamic-import resolution (bare act
+  // flushes — even macrotask-pumped — can miss the first mount after certain
+  // prior renders; the 404-CTA pin's findBy* already proved waitFor awaits
+  // the first lazy mount). The FINAL assertions stay OUTSIDE waitFor so the
+  // pins fail as bare AssertionError dumps-free diagnostics.
+  async function waitForLandingMounted() {
+    await waitFor(() => expect(document.querySelector("main")).not.toBeNull());
+  }
+
   it("the root path mounts the landing headline as the h1", async () => {
     vi.stubGlobal("fetch", stubAnonymousBoot());
     renderApp(["/"]);
-    // The boot splash owns loading; wait on the STORE scalar, then act-flush
-    // the route mount — the final assertion stays OUTSIDE waitFor so RED is a
-    // bare AssertionError (the 17-02 prettyDOM lesson).
+    // The boot splash owns loading; wait on the STORE scalar first.
     await waitFor(() => expect(useSession.getState().status).toBe("anonymous"));
-    for (let i = 0; i < 5 && document.querySelector("main") === null; i += 1) {
-      await act(async () => {});
-    }
+    await waitForLandingMounted();
     expect(document.querySelector("main h1")?.textContent ?? "").toBe(
       LANDING_HEADLINE,
     );
@@ -1027,9 +1033,7 @@ describe("App landing route + order-safe titles (21-01 LAND-07)", () => {
     vi.stubGlobal("fetch", stubAnonymousBoot());
     renderApp(["/"]);
     await waitFor(() => expect(useSession.getState().status).toBe("anonymous"));
-    for (let i = 0; i < 5 && document.title === ""; i += 1) {
-      await act(async () => {});
-    }
+    await waitForLandingMounted();
     expect(document.title).toBe(LANDING_TITLE);
   });
 
