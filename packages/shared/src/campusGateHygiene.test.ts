@@ -117,11 +117,16 @@ const CONTRACT_OWNER = "packages/shared/src/schemas/auth.ts";
 //   gate value + 1 inside the D-04 mail template + 2 inside the D-05 hint value.
 // - apps/client/src/auth/RequestOtpScreen.tsx, max 1: the D-07 placeholder
 //   attribute — user-locked to stay (an example, not copy).
+// - apps/client/src/landing/LandingPage.tsx, max 2: the LAND-03 trust-band
+//   address specimens (21-03) — the committed 21-UI-SPEC Copywriting Contract
+//   pins BOTH address shapes rendered verbatim in the mono chips; marketing
+//   copy specimens, not gate logic (the matcher stays contract-owned here).
 // Every entry must keep at least one actual hit (the stale-entry guard below),
 // so a moved placeholder cannot leave dead allowlist rows.
 const DOMAIN_LITERAL_ALLOWLIST: Record<string, number> = {
   [CONTRACT_OWNER]: 6,
   "apps/client/src/auth/RequestOtpScreen.tsx": 1,
+  "apps/client/src/landing/LandingPage.tsx": 2,
 };
 
 describe("campus-gate hygiene (GATE-01 criterion 5)", () => {
