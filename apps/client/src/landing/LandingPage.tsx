@@ -224,7 +224,7 @@ export function LandingPage() {
                 <h1 className="min-w-0 font-heading text-[2.5rem] leading-[1.1] font-semibold tracking-tight text-balance break-words lg:text-[3.5rem]">
                   {LANDING_HEADLINE}
                 </h1>
-                <p className="mt-4 text-lg text-muted-foreground">
+                <p className="mt-4 text-lg leading-[1.5] text-muted-foreground">
                   {LANDING_LEAD}
                 </p>
                 <LandingCtaRow signedIn={signedIn} />
@@ -273,7 +273,9 @@ export function LandingPage() {
         <section className="bg-secondary py-12 lg:py-16">
           <div className={LANDING_CONTAINER_CLASSES}>
             <h2 className={SECTION_HEAD_CLASSES}>{TRUST_HEAD}</h2>
-            <p className="mt-4 text-lg text-muted-foreground">{TRUST_LEAD}</p>
+            <p className="mt-4 text-lg leading-[1.5] text-muted-foreground">
+              {TRUST_LEAD}
+            </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <span className={TRUST_CHIP_CLASSES}>{TRUST_CHIP_ROOT}</span>
               <span className={TRUST_CHIP_CLASSES}>{TRUST_CHIP_BRANCH}</span>
@@ -298,7 +300,7 @@ export function LandingPage() {
                   <div className="font-mono text-[28px] font-semibold text-muted-foreground">
                     {index + 1}
                   </div>
-                  <h3 className="mt-3 font-heading text-xl font-semibold">
+                  <h3 className="mt-3 font-heading text-xl leading-[1.2] font-semibold">
                     {step.title}
                   </h3>
                   <p className="mt-2 text-base text-muted-foreground">
@@ -317,7 +319,7 @@ export function LandingPage() {
             <h2 className={cn(SECTION_HEAD_CLASSES, "max-w-[30ch]")}>
               {CLOSING_STATEMENT}
             </h2>
-            <p className="mt-4 text-lg text-muted-foreground">
+            <p className="mt-4 text-lg leading-[1.5] text-muted-foreground">
               {CLOSING_SUPPORT}
             </p>
             <LandingCtaRow signedIn={signedIn} />
