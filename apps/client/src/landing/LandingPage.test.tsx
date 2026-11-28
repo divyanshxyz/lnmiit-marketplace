@@ -753,13 +753,29 @@ describe("S1 hero copy contract (nyquist gap closure, LAND-01)", () => {
 // implicitly; nothing pinned the mechanism itself — a refactor back to a
 // static import (a new loading chrome, a lost prefetch) would have passed
 // every suite. Source-scan pins (the tokenHygiene INDEX_HTML idiom) close it.
+// WR-01 re-pin (21-REVIEW): the mechanism is the retry-capable loader — the
+// memoized module record (prefetch + lazy share ONE fetch), its
+// rejection-clearing catch, the per-attempt lazy factory, and the silenced
+// prefetch. The old verbatim statement pins died with the mechanism they
+// pinned; each property re-pins to the new mechanism below (re-pin never
+// neuter), and the failure-recovery behavior itself is pinned behaviorally
+// in App.landingRecovery.test.tsx.
 describe("the lazy-route mechanism (nyquist gap closure, LAND-06)", () => {
   it("the landing mounts through React.lazy + Suspense fallback=null with the module-scope prefetch warm, outside AppShell", () => {
-    // The lazy declaration and its warm-up line, verbatim from App.tsx.
+    // The retry-capable loader cluster (WR-01), pinned by prettier-stable
+    // shape fragments (the IN-01 lesson: verbatim statement pins break on
+    // any refactor): the shared module record, its memoized fetch, the
+    // rejection-clearing catch, and the per-attempt lazy factory.
+    expect(APP_SOURCE).toContain("function loadLanding()");
+    expect(APP_SOURCE).toContain("landingChunk ??=");
+    expect(APP_SOURCE).toContain('import("./landing/LandingPage")');
+    expect(APP_SOURCE).toContain("landingChunk = null");
     expect(APP_SOURCE).toContain(
-      'const LandingPage = lazy(() => import("./landing/LandingPage"));',
+      "const makeLandingLazy = () => lazy(() => loadLanding());",
     );
-    expect(APP_SOURCE).toContain('void import("./landing/LandingPage");');
+    // The prefetch is the silenced warm-up (WR-01): same loader, handled
+    // rejection — a prefetch failure is non-actionable at module scope.
+    expect(APP_SOURCE).toContain("void loadLanding().catch(() => {});");
     // The landing route element: Suspense fallback={null} wraps the lazy
     // page — no skeleton, no spinner, no new loading chrome for the static
     // page (UI-SPEC lazy-chunk row).
