@@ -88,9 +88,12 @@ const SECTION_HEAD_CLASSES =
 
 // The quiet-link hover recipe (ListingDetailPage breadcrumb idiom) for the
 // nav's signed-out browse link; the hidden-below-sm pair rides separately so
-// the hero secondary CTA carries the target on mobile (UI-SPEC S0).
+// the hero secondary CTA carries the target on mobile (UI-SPEC S0). Weight:
+// 400 — the §Typography table locks nav+footer links at body weight (W1 fix;
+// the detail page's own breadcrumb keeps its font-medium, this page's table
+// governs here), matching FOOTER_LINK_CLASSES below.
 const QUIET_LINK_CLASSES =
-  "inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm font-medium text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground";
+  "inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground";
 const NAV_QUIET_LINK_CLASSES = "hidden sm:inline-flex";
 
 // The hero visual frame (UI-SPEC S1): radius + hairline ring (never a
