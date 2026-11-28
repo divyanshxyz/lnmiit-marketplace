@@ -11,6 +11,7 @@ import {
   Tags,
 } from "lucide-react";
 import {
+  Component,
   lazy,
   Suspense,
   useEffect,
@@ -19,6 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Link,
   Navigate,
   Route,
   Routes,
@@ -32,9 +34,10 @@ import { RequestOtpScreen } from "./auth/RequestOtpScreen";
 import { RequireAuth, Splash } from "./auth/RequireAuth";
 import { VerifyOtpScreen } from "./auth/VerifyOtpScreen";
 import { Badge } from "./badge";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import { ChatRoomPage } from "./chats/ChatRoomPage";
 import { ChatsHubPage } from "./chats/ChatsHubPage";
+import { ErrorState } from "./components/ErrorState";
 import { Logo } from "./components/Logo";
 import { NotFoundPage } from "./components/NotFoundPage";
 import { OfflineBanner } from "./components/OfflineBanner";
@@ -57,11 +60,36 @@ import { initThemeColorMeta, useTheme } from "./stores/theme";
 // spinner, no new loading chrome for a static page (UI-SPEC lazy-chunk row).
 // The boot splash below owns the loading window, so the landing never
 // renders mid-session-resolution.
+//
+// WR-01 (21-REVIEW): a rejected chunk import is toxic twice over — React.lazy
+// caches the rejection on the lazy type (every later render re-throws it, so
+// nothing ever retries) and the module-scope prefetch would surface as an
+// unhandled promise rejection. The loader below is the retry-capable seam
+// both consumers share; the recovery UI is the route-scoped boundary +
+// per-attempt lazy in LandingRoute (above App):
+// 1. loadLanding memoizes ONE module record — the prefetch and the lazy share
+//    the single fetch (no race) — and CLEARS the record on rejection, so any
+//    later attempt (the boundary's retry, a navigation back to /) re-issues a
+//    fresh import instead of replaying the cached rejection.
+// 2. makeLandingLazy mints a FRESH lazy per attempt: a rejected lazy is
+//    unrecoverable in place (its cached payload re-throws forever), so the
+//    boundary's retry remounts a new lazy whose loader re-invokes loadLanding.
+// 3. The prefetch line stays warm-up-only: its failure is non-actionable (the
+//    route-level attempt owns user-visible recovery), so the rejection is
+//    silenced instead of surfacing unhandled.
+let landingChunk: Promise<typeof import("./landing/LandingPage")> | null = null;
+function loadLanding() {
+  landingChunk ??= import("./landing/LandingPage").catch((err: unknown) => {
+    landingChunk = null; // a rejection must never poison the next attempt
+    throw err;
+  });
+  return landingChunk;
+}
+const makeLandingLazy = () => lazy(() => loadLanding());
 // Prefetch (research Pattern 2 step 4, its own documented line): warms the
 // landing chunk during the splash window — module scope, no state — so the
 // first root-path visit never shows even the blank suspense window.
-const LandingPage = lazy(() => import("./landing/LandingPage"));
-void import("./landing/LandingPage");
+void loadLanding().catch(() => {});
 
 // Boot (AUTH-02): one GET /api/auth/me while the splash is up. A 401 here rides the
 // wrapper's silent refresh + one replay (the /me path is NOT excluded); only a
@@ -448,6 +476,121 @@ function HealthCard() {
   );
 }
 
+// WR-01 (21-REVIEW): the tree's FIRST ErrorBoundary — pre-phase every route
+// lived in the main bundle, so no render-time rejection surface existed (and
+// main.tsx renders <App /> bare). Scoped to the landing route ONLY: a chunk
+// failure degrades THIS route to the recovery fallback — it must never
+// unmount the whole root.
+//
+// Ownership split (why the route owns the failed state, not the boundary):
+// React 19 "recreates the component tree from scratch" through the nearest
+// boundary on a mount-time error — a boundary that keeps re-rendering its
+// poisoned children remounts fresh into the same cached-rejected lazy, an
+// UNOWNED auto-retry loop. So the boundary only REPORTS (getDerivedStateFromError
+// stops it re-rendering children; componentDidCatch tells the route), and
+// LandingRoute — ABOVE the boundary, its state survives every recreation —
+// flips to the recovery fallback. Recovery is user-driven ONLY.
+const LANDING_ERROR_HEADING = "Can't reach the marketplace";
+const LANDING_ERROR_BODY = "Check your connection and try again.";
+
+// The recovery fallback rides the house ErrorState geometry
+// (data-slot="error-state", the page-scope failure surface) with its
+// contract copy pair, and the action row carries BOTH affordances the
+// no-shell landing needs: "Try again" re-issues the import through
+// loadLanding (the cleared record starts a real re-fetch), and the
+// "Browse listings" outline CTA escapes to /browse — the landing is OUTSIDE
+// AppShell, so unlike the 404 (whose shell nav stays reachable) this
+// fallback is the whole route: without the CTA the visitor is trapped.
+function LandingRecoveryFallback({ onRetry }: { onRetry: () => void }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+      <ErrorState
+        heading={LANDING_ERROR_HEADING}
+        body={LANDING_ERROR_BODY}
+        action={
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Button type="button" size="lg" onClick={onRetry}>
+              Try again
+            </Button>
+            <Link
+              to="/browse"
+              className={buttonVariants({ size: "lg", variant: "outline" })}
+            >
+              Browse listings
+            </Link>
+          </div>
+        }
+      />
+    </main>
+  );
+}
+
+class LandingErrorBoundary extends Component<
+  { children: ReactNode; onError: () => void },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    // NEVER re-render the poisoned children (a fresh recreation would throw
+    // again) — the route's onError swap owns what renders next.
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError();
+  }
+
+  render() {
+    if (this.state.failed) return null;
+    return this.props.children;
+  }
+}
+
+// The landing route element (WR-01): one boundary + one lazy PER ATTEMPT.
+// A rejected lazy is unrecoverable in place — React caches the rejection on
+// the lazy type, so every re-render re-throws it — and a retry swaps in a
+// FRESH lazy whose loader re-invokes loadLanding (which the cleared record
+// turns into a real re-fetch). Navigating away from / and back remounts this
+// route too (fresh attempt state), so the same recovery applies to
+// navigation retries.
+function LandingRoute() {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  // The per-attempt lazy lives in state: the lazy useState initializer mints
+  // ONE instance per mount (navigating away and back remounts this route, so
+  // a rejected attempt never survives navigation), and the retry handler
+  // swaps in a fresh instance — component creation in an event handler, not
+  // during render (the react-hooks static-components rule; a hook-held
+  // component type remounts the subtree when it changes, which IS the
+  // per-attempt remount).
+  const [LazyLanding, setLazyLanding] = useState(makeLandingLazy);
+
+  if (failed) {
+    return (
+      <LandingRecoveryFallback
+        onRetry={() => {
+          // Re-issue NOW: the cleared record starts the fresh import
+          // immediately, so the remounted lazy shares the in-flight attempt
+          // instead of starting another one after its mount.
+          void loadLanding().catch(() => {});
+          setLazyLanding(makeLandingLazy());
+          setAttempt((n) => n + 1);
+          setFailed(false);
+        }}
+      />
+    );
+  }
+
+  return (
+    <LandingErrorBoundary key={attempt} onError={() => setFailed(true)}>
+      <Suspense fallback={null}>
+        <LazyLanding />
+      </Suspense>
+    </LandingErrorBoundary>
+  );
+}
+
 // Routed shell (D-03 route split; 21-01 LAND-07 route arrangement): splash
 // while the boot /me resolves (UI-SPEC E1), auth routes public, the landing
 // at `/` public standalone (outside the shell), browse routes (`/browse`,
@@ -502,18 +645,13 @@ export function App() {
       />
       {/* The public landing (LAND-07, 21-01): the root path serves the lazy
           LandingPage OUTSIDE AppShell and RequireAuth — standalone layout,
-          session-aware CTAs only. Suspense fallback renders NOTHING: no
-          skeleton, no spinner, no new loading chrome for a static page
-          (UI-SPEC lazy-chunk row); the chunk is pre-warmed during the splash
-          window (the documented prefetch line above the component). */}
-      <Route
-        path="/"
-        element={
-          <Suspense fallback={null}>
-            <LandingPage />
-          </Suspense>
-        }
-      />
+          session-aware CTAs only. WR-01: the route owns its failure recovery
+          (LandingRoute above — the route-scoped boundary + the per-attempt
+          lazy). Suspense fallback renders NOTHING: no skeleton, no spinner,
+          no new loading chrome for a static page (UI-SPEC lazy-chunk row);
+          the chunk is pre-warmed during the splash window (the documented
+          prefetch line above the component). */}
+      <Route path="/" element={<LandingRoute />} />
       {/* Member feed (LAND-07, 21-01): the feed moves to /browse inside the
           shell — the root path is the landing's. Every feed-semantic call
           site (Logo default, 404 CTA, admin-gate redirect, chats/favorites

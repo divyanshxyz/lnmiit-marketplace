@@ -776,20 +776,42 @@ describe("the lazy-route mechanism (nyquist gap closure, LAND-06)", () => {
     // The prefetch is the silenced warm-up (WR-01): same loader, handled
     // rejection — a prefetch failure is non-actionable at module scope.
     expect(APP_SOURCE).toContain("void loadLanding().catch(() => {});");
-    // The landing route element: Suspense fallback={null} wraps the lazy
-    // page — no skeleton, no spinner, no new loading chrome for the static
-    // page (UI-SPEC lazy-chunk row).
+    // The landing route element (IN-01 fix, 21-REVIEW): pinned STRUCTURALLY
+    // now — the slice runs from the path="/" route to the NEXT <Route, not a
+    // fixed 500-char window (the old window had 78 chars of headroom; the
+    // next AppShell occurrence sat at offset +578, so any growth of the
+    // inter-route comment would flip the pin spuriously). The root path
+    // renders the WR-01 recovery host.
     const routeIdx = APP_SOURCE.indexOf('path="/"');
     expect(routeIdx).toBeGreaterThan(-1);
-    const routeBlock = APP_SOURCE.slice(routeIdx, routeIdx + 500);
-    expect(routeBlock).toContain("<Suspense fallback={null}>");
-    expect(routeBlock.indexOf("<Suspense fallback={null}>")).toBeLessThan(
-      routeBlock.indexOf("<LandingPage />"),
+    const routeBlock = APP_SOURCE.slice(
+      routeIdx,
+      APP_SOURCE.indexOf("<Route", routeIdx),
     );
-    expect(routeBlock).toContain("</Suspense>");
+    expect(routeBlock).toContain("<LandingRoute />");
     // The landing sits OUTSIDE AppShell — its route block carries no shell
     // wrapper (the through-App pin asserts the rendered absence; this pins
     // the arrangement source).
     expect(routeBlock).not.toContain("AppShell");
+    // The recovery host owns the Suspense arrangement (WR-01): the boundary
+    // wraps a fallback={null} Suspense wrapping the per-attempt lazy page —
+    // no skeleton, no spinner, no new loading chrome for the static page
+    // (UI-SPEC lazy-chunk row). Pinned within LandingRoute's own body slice
+    // (declaration to the App function that follows it).
+    const routeFnIdx = APP_SOURCE.indexOf("function LandingRoute()");
+    expect(routeFnIdx).toBeGreaterThan(-1);
+    const routeFn = APP_SOURCE.slice(
+      routeFnIdx,
+      APP_SOURCE.indexOf("function App()", routeFnIdx),
+    );
+    expect(routeFn).toContain("LandingErrorBoundary");
+    expect(routeFn).toContain("<Suspense fallback={null}>");
+    expect(routeFn.indexOf("<Suspense fallback={null}>")).toBeLessThan(
+      routeFn.indexOf("<LazyLanding />"),
+    );
+    expect(routeFn).toContain("</Suspense>");
+    // The retry affordance re-issues the import in place (WR-01).
+    expect(routeFn).toContain("void loadLanding().catch(() => {});");
+    expect(routeFn).not.toContain("AppShell");
   });
 });
