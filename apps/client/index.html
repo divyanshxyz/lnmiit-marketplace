@@ -10,7 +10,12 @@
          index.html meta content). canonical + og:url carry the ONE pinned
          origin placeholder (RFC 2606 .invalid — cannot accidentally resolve);
          Phase 22 swaps that single string and re-runs the inventory suite.
-         og:image + twitter:image land with the imagery plan (21-05). -->
+         The og:image family (21-05) pins the real feed capture uploaded to
+         the Cloudinary "site" folder: the og/twitter URLs hand-author ONLY
+         the deterministic w_1200,h_630,c_fill crop — never the browser-grade
+         automatic format/quality negotiation the in-page hero rides (a
+         negotiated AVIF/WebP or a non-2xx can silently break link previews —
+         RESEARCH Pitfall 4). -->
     <meta
       name="description"
       content="The peer-to-peer classifieds board for verified LNMIIT institute addresses — browse listings, post what you no longer need, and meet on campus."
@@ -27,6 +32,16 @@
       content="The peer-to-peer classifieds board for verified LNMIIT institute addresses — browse listings, post what you no longer need, and meet on campus."
     />
     <meta property="og:url" content="https://marketplace.lnmiit.invalid/" />
+    <meta
+      property="og:image"
+      content="https://res.cloudinary.com/eja6wua5/image/upload/w_1200,h_630,c_fill/v1795854196/site/mn3zhdmd9sv5ugb7m6zn.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="The LNMIIT Marketplace feed — real listings pinned to the campus board."
+    />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
@@ -35,6 +50,10 @@
     <meta
       name="twitter:description"
       content="The peer-to-peer classifieds board for verified LNMIIT institute addresses — browse listings, post what you no longer need, and meet on campus."
+    />
+    <meta
+      name="twitter:image"
+      content="https://res.cloudinary.com/eja6wua5/image/upload/w_1200,h_630,c_fill/v1795854196/site/mn3zhdmd9sv5ugb7m6zn.png"
     />
     <!-- Display-font preload (LAND-06, the phase's ONLY preload — CONTEXT
          lock: the display face only; Geist/Geist Mono stay on their CSS
