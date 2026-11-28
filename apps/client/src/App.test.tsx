@@ -64,8 +64,9 @@ function jsonRes(payload: unknown, status = 200) {
   });
 }
 
-// Interactive App renders wrap the tree in a retry-false QueryClient — the `/`
-// route mounts the feed (03-02), whose queries must not retry inside tests.
+// Interactive App renders wrap the tree in a retry-false QueryClient — the
+// `/browse` route mounts the feed (03-02, 21-01 re-pin), whose queries must
+// not retry inside tests.
 function renderApp(initialEntries: string[]) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
