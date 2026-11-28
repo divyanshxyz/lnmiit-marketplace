@@ -24,6 +24,19 @@ const LANDING_TITLE = "LNMIIT Marketplace — the campus marketplace, verified";
 const HERO_ALT =
   "The LNMIIT Marketplace feed — real listings from the campus board.";
 
+// 21-05 GREEN literals: the real capture asset's upload-response values —
+// public_id site/mn3zhdmd9sv5ugb7m6zn, REAL source dimensions 2880x1800 (the
+// 2x-DPR 1440x900 viewport capture of the seeded feed), uploaded to the
+// Cloudinary "site" folder; the in-page src rides the browser-grade
+// automatic format/quality negotiation (the og:image row hand-authors the
+// deterministic crop instead — RESEARCH Pitfall 4). The mutation-based
+// 21-03 cases restore THESE fields afterEach — the module baseline retired
+// with the plan-03 empty seam.
+const REAL_HERO_SRC =
+  "https://res.cloudinary.com/eja6wua5/image/upload/f_auto,q_auto/v1795854196/site/mn3zhdmd9sv5ugb7m6zn.png";
+const REAL_HERO_WIDTH = 2880;
+const REAL_HERO_HEIGHT = 1800;
+
 // Source-scan anchors (the tokenHygiene INDEX_HTML idiom): cwd-based
 // resolution, not import.meta.url — `npm test` and the quick-run both
 // execute from the repo root; the src fallback covers a client-root cwd.
@@ -263,9 +276,21 @@ describe("S1 Stage hero — frame, wash, fade (21-03)", () => {
 
   afterEach(() => {
     cleanup();
+    // Restore the REAL capture values (21-05): the module baseline is the
+    // populated seam now, not the plan-03 empty state.
+    HERO_IMAGE.src = REAL_HERO_SRC;
+    HERO_IMAGE.width = REAL_HERO_WIDTH;
+    HERO_IMAGE.height = REAL_HERO_HEIGHT;
   });
 
   it("with empty seam fields the img is absent and the muted wash fills the reserved frame", () => {
+    // The 21-05 GREEN filled the seam with the real capture, so this case
+    // establishes its own empty-seam precondition by mutation (the plan-03
+    // module baseline retired); the describe afterEach restores the real
+    // values — no cross-case leak.
+    HERO_IMAGE.src = "";
+    HERO_IMAGE.width = 0;
+    HERO_IMAGE.height = 0;
     seedSession("anonymous");
     renderLanding();
     expect(screen.queryByRole("img")).toBeNull();
@@ -342,8 +367,9 @@ describe("S1 Stage hero — frame, wash, fade (21-03)", () => {
 });
 
 // The populated-seam cases mutate the exported HERO_IMAGE object's fields
-// (the const guards reassignment, not mutation) and restore the empty
-// fields afterEach — no cross-case leak into the wash-only or App suites.
+// (the const guards reassignment, not mutation) and restore the REAL capture
+// values afterEach (21-05: the module baseline is the populated seam now) —
+// no cross-case leak into the wash-only or App suites.
 describe("S1 hero visual — populated HERO_IMAGE seam (21-03)", () => {
   const POPULATED_SRC =
     "https://res.cloudinary.com/lnmiit-demo/image/upload/v1764000000/site/hero-feed.jpg";
@@ -356,9 +382,9 @@ describe("S1 hero visual — populated HERO_IMAGE seam (21-03)", () => {
   });
 
   afterEach(() => {
-    HERO_IMAGE.src = "";
-    HERO_IMAGE.width = 0;
-    HERO_IMAGE.height = 0;
+    HERO_IMAGE.src = REAL_HERO_SRC;
+    HERO_IMAGE.width = REAL_HERO_WIDTH;
+    HERO_IMAGE.height = REAL_HERO_HEIGHT;
     cleanup();
   });
 
@@ -424,13 +450,14 @@ describe("S1 hero visual — populated HERO_IMAGE seam (21-03)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 21-05 RED probe: the REAL capture asset contract — the module values
-// themselves, unmocked (the plan-03 mutation-based cases above stay as the
-// attr-mechanism proof; zero assertions deleted). RED here is the empty seam
-// (the plan-03 baseline: src "" / 0 / 0); GREEN fills HERO_IMAGE from the
-// Cloudinary upload response and re-pins the literal URL + real dims.
-// Assertions ride bare querySelector/scalar reads (never waitFor/getByRole on
-// a failing seam) so RED stays a parseable TAP AssertionError (17-02 lesson).
+// 21-05: the REAL capture asset contract — the module values themselves,
+// unmocked (the plan-03 mutation-based cases above stay as the attr-mechanism
+// proof; zero assertions deleted). RED here was the empty seam (the plan-03
+// baseline: src "" / 0 / 0), gate-validated RED_EVIDENCE_OK; GREEN filled
+// HERO_IMAGE from the Cloudinary upload response and re-pinned the literal
+// URL + real dims below. Assertions ride bare querySelector/scalar reads
+// (never waitFor/getByRole on a failing seam) so RED stayed a parseable TAP
+// AssertionError (17-02 lesson).
 // ---------------------------------------------------------------------------
 describe("S1 hero visual — the real capture asset (21-05)", () => {
   beforeEach(() => {
@@ -463,6 +490,12 @@ describe("S1 hero visual — the real capture asset (21-05)", () => {
     expect(img?.getAttribute("fetchpriority")).toBe("high");
     expect(img?.hasAttribute("loading")).toBe(false);
     expect(img?.getAttribute("alt")).toBe(HERO_ALT);
+  });
+
+  it("the module values are the real upload-response literals (public_id site/mn3zhdmd9sv5ugb7m6zn, 2880x1800 source capture)", () => {
+    expect(HERO_IMAGE.src).toBe(REAL_HERO_SRC);
+    expect(HERO_IMAGE.width).toBe(REAL_HERO_WIDTH);
+    expect(HERO_IMAGE.height).toBe(REAL_HERO_HEIGHT);
   });
 });
 
