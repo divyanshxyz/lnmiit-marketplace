@@ -1244,3 +1244,24 @@ describe("FeedPage — MOTION-01 quiet-link Button consumer classes (20-01)", ()
     }
   });
 });
+
+// Nyquist gap closure (phase-close audit): the 21-01 title-mechanism row's
+// FeedPage-scoped pin. The through-App pin (App.test.tsx /browse cold boot)
+// covers the shell-competition behavior; this additive pin proves the page
+// itself assigns the feed title on mount via useDocumentTitle, independent
+// of the shell. Additive describe; zero existing assertions touched.
+describe("FeedPage — document title (21-01 LAND-07)", () => {
+  it("the feed page assigns its document title on mount (the useDocumentTitle mechanism)", async () => {
+    // jsdom persists document.title across cases — reset so this pin observes
+    // the hook's assignment, not a previous case's value.
+    document.title = "";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonRes({ items: [], nextCursor: null })),
+    );
+    renderListings(<FeedPage />, { route: "/", session: "anonymous" });
+    // The passive effect has committed once the first settled state renders.
+    expect(await screen.findByText("No listings yet")).toBeTruthy();
+    expect(document.title).toBe("Browse listings — LNMIIT Marketplace");
+  });
+});

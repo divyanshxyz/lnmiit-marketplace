@@ -61,6 +61,10 @@ const CLIENT_SRC = findClientSrc();
 const LANDING_MODULE = join(CLIENT_SRC, "landing", "LandingPage.tsx");
 const INDEX_HTML = join(CLIENT_SRC, "..", "index.html");
 const LANDING_SOURCE = readFileSync(LANDING_MODULE, "utf8");
+// Nyquist gap closure: the lazy-route mechanism (LAND-06 "lazy route") lives
+// in the mount host, not the landing module — the source-scan idiom extended
+// to App.tsx.
+const APP_SOURCE = readFileSync(join(CLIENT_SRC, "App.tsx"), "utf8");
 
 // The landing renders ZERO queries — session states are seeded directly on
 // the store (no fetch mock; the App boot splash owns "loading", so the
@@ -687,5 +691,89 @@ describe("S2-S5 sections (21-03 Task 2)", () => {
     ]) {
       expect(LANDING_SOURCE.toLowerCase()).not.toContain(token);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Nyquist gap closure (phase-close audit): two LAND surfaces the executed
+// suites left unpinned. Additive describes only — zero existing assertions
+// touched (the 21-03/21-05 additive-pin discipline).
+// ---------------------------------------------------------------------------
+
+// LAND-01 names four hero surfaces: headline (≤7 words), ONE-SENTENCE VALUE
+// LINE, one primary CTA, and the real product visual. The headline, CTA, and
+// visual are pinned by the describes above; the value line was not. This pin
+// closes that edge: the lead renders verbatim from the module constant
+// (single-sourced, not re-declared here) as the h1's immediate sibling,
+// before the CTA row.
+describe("S1 hero copy contract (nyquist gap closure, LAND-01)", () => {
+  beforeEach(() => {
+    document.title = "";
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("the hero copy track: headline ≤7 words, the one-sentence value line verbatim between the h1 and the CTA row", () => {
+    seedSession("anonymous");
+    renderLanding();
+    const h1 = document.querySelector("main h1");
+    expect(h1).not.toBeNull();
+    // The headline holds the ≤7-word contract.
+    const words = (h1?.textContent ?? "").trim().split(/\s+/);
+    expect(words.length).toBeLessThanOrEqual(7);
+    // The value line is the h1's immediate next sibling <p>, before the CTA
+    // row — the above-the-fold order the requirement composes.
+    const copyTrack = h1?.parentElement;
+    expect(copyTrack).not.toBeNull();
+    const children = Array.from(copyTrack?.children ?? []);
+    expect(children[1]?.tagName).toBe("P");
+    // The line is the MODULE's constant — the source scan (not a re-declared
+    // literal) proves the module remains the single source.
+    const moduleLead = LANDING_SOURCE.match(
+      /const LANDING_LEAD =\s*"([^"]+)"/,
+    )?.[1];
+    expect(moduleLead).toBeDefined();
+    expect(children[1]?.textContent).toBe(moduleLead);
+    // ONE sentence: it ends with the full stop and carries no mid-line break.
+    expect(children[1]?.textContent?.endsWith(".")).toBe(true);
+    expect(children[1]?.textContent?.includes(". ")).toBe(false);
+    // The CTA row follows the value line (the primary action after the pitch).
+    expect(children[2]?.tagName).toBe("DIV");
+    expect(
+      children[2]?.querySelectorAll("a").length ?? 0,
+    ).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// LAND-06's "lazy route" clause: the landing chunk rides React.lazy +
+// Suspense fallback=null (the tree's FIRST lazy route, 21-01) with the
+// module-scope prefetch warm. Through-App route pins exercise the mechanism
+// implicitly; nothing pinned the mechanism itself — a refactor back to a
+// static import (a new loading chrome, a lost prefetch) would have passed
+// every suite. Source-scan pins (the tokenHygiene INDEX_HTML idiom) close it.
+describe("the lazy-route mechanism (nyquist gap closure, LAND-06)", () => {
+  it("the landing mounts through React.lazy + Suspense fallback=null with the module-scope prefetch warm, outside AppShell", () => {
+    // The lazy declaration and its warm-up line, verbatim from App.tsx.
+    expect(APP_SOURCE).toContain(
+      'const LandingPage = lazy(() => import("./landing/LandingPage"));',
+    );
+    expect(APP_SOURCE).toContain('void import("./landing/LandingPage");');
+    // The landing route element: Suspense fallback={null} wraps the lazy
+    // page — no skeleton, no spinner, no new loading chrome for the static
+    // page (UI-SPEC lazy-chunk row).
+    const routeIdx = APP_SOURCE.indexOf('path="/"');
+    expect(routeIdx).toBeGreaterThan(-1);
+    const routeBlock = APP_SOURCE.slice(routeIdx, routeIdx + 500);
+    expect(routeBlock).toContain("<Suspense fallback={null}>");
+    expect(routeBlock.indexOf("<Suspense fallback={null}>")).toBeLessThan(
+      routeBlock.indexOf("<LandingPage />"),
+    );
+    expect(routeBlock).toContain("</Suspense>");
+    // The landing sits OUTSIDE AppShell — its route block carries no shell
+    // wrapper (the through-App pin asserts the rendered absence; this pins
+    // the arrangement source).
+    expect(routeBlock).not.toContain("AppShell");
   });
 });

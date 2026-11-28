@@ -1075,4 +1075,49 @@ describe("App landing route + order-safe titles (21-01 LAND-07)", () => {
     }
     expect(document.title).toBe("LNMIIT Marketplace");
   });
+
+  // Nyquist gap closure: LAND-07's "landing outside the auth shell with its
+  // own layout" clause. The route pins above assert what mounts at `/`; this
+  // pin asserts what must NOT — the shell's chrome, for a signed-in member
+  // (the state where AppShell would render its header, nav, and Sell CTA).
+  it("the root path renders the landing OUTSIDE the auth shell: one header, no shell member chrome", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path === "/api/auth/me") return jsonRes(AUTHED_PAYLOAD);
+        if (path === "/api/favorites/ids") return jsonRes({ slugs: [] });
+        if (path === "/api/chats") return jsonRes({ rooms: [] });
+        if (path.startsWith("/api/listings")) {
+          return jsonRes({ items: [], nextCursor: null });
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+    renderApp(["/"]);
+    await waitFor(() =>
+      expect(useSession.getState().status).toBe("authenticated"),
+    );
+    await waitForLandingMounted();
+    // Exactly ONE header in the document: the landing's own sticky nav. A
+    // shell mount would render AppShell's <header> alongside it.
+    expect(document.querySelectorAll("header")).toHaveLength(1);
+    // The shell's member chrome is absent at the public root (the
+    // authenticated session is the state where AppShell renders ALL of it).
+    expect(screen.queryByText("Sell an item")).toBeNull();
+    expect(screen.queryByText("Chats")).toBeNull();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.queryByText("My listings")).toBeNull();
+    // The landing's OWN layout is present: its wordmark nav, the signed-in
+    // CTA rows (nav + hero + closing echo the label), and the headline.
+    expect(
+      screen.getAllByRole("link", { name: "LNMIIT Marketplace home" }).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByRole("link", { name: "Open the marketplace" }).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(document.querySelector("main h1")?.textContent ?? "").toBe(
+      LANDING_HEADLINE,
+    );
+  });
 });
