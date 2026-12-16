@@ -375,13 +375,13 @@ export function LandingPage() {
         </section>
         {/* S3 how-it-works (LAND-02): editorial index split — left head
             column beside full-measure hairline-divided ordered list rows. */}
-        <section className="py-16 lg:py-24">
+        <section className="pt-16 pb-10 lg:pt-24 lg:pb-14">
           <div className={LANDING_CONTAINER_CLASSES}>
             <div className="grid gap-8 lg:grid-cols-12 lg:items-start lg:gap-12">
               <div className="lg:col-span-4">
                 <h2 className={SECTION_HEAD_CLASSES}>{STEPS_HEAD}</h2>
               </div>
-              <ol className="divide-y divide-border border-y border-border lg:col-span-8">
+              <ol className="divide-y divide-border border-t border-border lg:col-span-8">
                 {STEPS.map((step, index) => (
                   <li
                     key={step.title}
@@ -405,9 +405,9 @@ export function LandingPage() {
         {/* S4 closing statement: unboxed asymmetric statement anchored by a
             top hairline rule (144px+ seam from S3; never a second paper-change
             band and never a white card on tinted ground). */}
-        <section className="pt-12 pb-16 lg:pt-16 lg:pb-24">
+        <section className="pt-0 pb-16 lg:pb-24">
           <div className={LANDING_CONTAINER_CLASSES}>
-            <div className="grid gap-6 border-t border-border pt-12 lg:grid-cols-[7fr_5fr] lg:items-center lg:gap-10 lg:pt-16">
+            <div className="grid gap-6 border-t border-border pt-10 lg:grid-cols-[7fr_5fr] lg:items-center lg:gap-10 lg:pt-14">
               <div>
                 <h2 className={cn(SECTION_HEAD_CLASSES, "max-w-[24ch]")}>
                   {CLOSING_STATEMENT}
