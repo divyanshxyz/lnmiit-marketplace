@@ -1,3 +1,6 @@
+/* Hallmark · theme: Campus-Noticeboard (by request, pinned to DESIGN.md) · genre: editorial · mode: redesign · redesign: full · modes: light+dark · posture: restrained · shape: Workbench · hero: Stage · nav: masthead · footer: colophon · imagery: 4 real product captures (light/dark desktop 2880x1800 + mobile 780x1128, Cloudinary) · job: join · signature: un-cropped theme-matched feed plate in bg-card frame beside 4:8 editorial copy track · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: none, replaced dark-only slab with light/dark desktop and mobile feed captures matching canvas */
+/* Hallmark · hero-review: fix · 5 findings · 4 resolved 1 copy-pinned · finish-review: fix · 8 findings · 8 resolved (theme-matched light/dark + mobile captures live) · gap: puppeteer-core absent (Playwright fallback captures verified) */
+/* Hallmark · waive 39b · buttonVariants h-8/h-9 · repo button height contract in DESIGN.md and LandingPage.test.tsx pins h-9 on landing CTA controls */
 :root {
   --space-nav-clear: 6rem;
 

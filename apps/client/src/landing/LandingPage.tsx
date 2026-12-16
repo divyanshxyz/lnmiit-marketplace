@@ -7,7 +7,13 @@ import { Logo } from "@/components/Logo";
 import { Separator } from "@/separator";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useSession } from "../stores/session";
-import { HERO_IMAGE } from "./heroImage";
+import { useTheme } from "../stores/theme";
+import {
+  HERO_IMAGE,
+  HERO_IMAGE_DARK,
+  HERO_IMAGE_MOBILE,
+  HERO_IMAGE_MOBILE_DARK,
+} from "./heroImage";
 
 // The public landing (LAND-01..04 + the responsive/footer half of LAND-06,
 // 21-03 — the UI-SPEC's Commit-Discipline commit 3, landing sections): a
@@ -44,6 +50,7 @@ const JOIN_CTA_LABEL = "Join the marketplace";
 const BROWSE_CTA_LABEL = "Browse listings";
 const HERO_IMAGE_ALT =
   "The LNMIIT Marketplace feed — real listings from the campus board.";
+const HERO_FIGCAPTION = "Real listings from the LNMIIT campus board.";
 const TRUST_HEAD = "Only LNMIIT addresses get in";
 const TRUST_LEAD =
   "Sign-in requires an institute address, so every seller and buyer is LNMIIT.";
@@ -76,10 +83,11 @@ const FOOTER_SIGN_IN_LABEL = "Sign in";
 const FOOTER_CAMPUS_LINE =
   "Made for The LNM Institute of Information Technology, Jaipur.";
 
-// The ONE landing container (UI-SPEC Floor 14): the feed's exact container
-// idiom; every section's outer element owns background + vertical padding
-// and carries this container inside.
-const LANDING_CONTAINER_CLASSES = "mx-auto w-full max-w-6xl px-4 sm:px-6";
+// The ONE landing container (DESIGN.md max-w-7xl + Floor 14): every
+// section's outer element owns background + vertical padding and carries this
+// container inside so 1920 gutters grow cleanly while content caps at 1280px.
+const LANDING_CONTAINER_CLASSES =
+  "mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8";
 
 // Section heads (UI-SPEC §Typography): 28px -> 40px >=lg, Fraunces, weight
 // 600, tracking-tight text-balance.
@@ -96,50 +104,69 @@ const QUIET_LINK_CLASSES =
   "inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-sm text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground";
 const NAV_QUIET_LINK_CLASSES = "hidden sm:inline-flex";
 
-// The hero visual frame (UI-SPEC S1): radius + hairline ring (never a
-// border+shadow pair, never a drawn browser/device frame), the 16/10 mobile
-// reserve, the >=lg fill height, and the exact right-bleed margin calc
-// against the padded container (overflow-x: clip on html/base absorbs the
-// scrollbar rounding — no horizontal scrollbar at 1440/1920).
+// The hero visual frame (Ledge showcase plate): crisp bg-card mat + radius +
+// hairline ring (never a drawn browser/device frame, never a card-in-card),
+// keeping the entire 4-column campus feed un-sliced inside the container
+// without viewport bleed clipping.
 const HERO_FRAME_CLASSES =
-  "overflow-hidden rounded-xl ring-1 ring-foreground/10 aspect-[16/10] lg:aspect-auto lg:min-h-[520px] lg:mr-[calc(50%-50vw)]";
+  "overflow-hidden rounded-xl bg-card p-1.5 ring-1 ring-foreground/10 sm:p-2.5";
 
 // The MOTION-07 unloaded-wash class triple, held as ONE contiguous literal
-// OUTSIDE the cn() call (the ListingCard census discipline: the Tailwind
-// class sorter reorders cn() string arguments, and the suite pins this
-// exact contiguous string). The pulse's keyframes override the declared
-// opacity, so the wash stays visibly breathing while unloaded.
+// OUTSIDE the cn() call (the ListingCard census discipline).
 const HERO_IMG_UNLOADED_CLASSES = "bg-muted animate-pulse opacity-0";
 
-// The trust band's address chips (UI-SPEC S2): the 2px stamp-radius
-// silhouette echo; mono because a literal address is measured material
-// (plain spans — the Badge stamp variant is the sanctioned-but-skipped
-// option).
+// The trust band's address chips: 2px stamp-radius silhouette in mono.
+// dark:bg-accent lifts chips above the darker-mode band well so surface
+// elevation stays lighter than its surrounding container in both themes, and
+// dark:border-input/50 keeps hairlines crisp against the dark band.
 const TRUST_CHIP_CLASSES =
-  "rounded-xs border border-border bg-card px-3 py-2 font-mono text-sm text-foreground";
+  "rounded-xs border border-border bg-card px-3 py-2 font-mono text-sm text-foreground dark:border-input/50 dark:bg-accent";
 
 // Footer links ride the quiet-link hover recipe at body weight (UI-SPEC S5).
 const FOOTER_LINK_CLASSES =
   "text-muted-foreground transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:text-foreground";
 
-// The session-aware CTA row, shared by the hero (S1) and the closing
-// statement (S4) — same labels, same targets, size="lg" (UI-SPEC S4: the
-// close mirrors the hero's actions; parity is structural, not coincidental).
-function LandingCtaRow({ signedIn }: { signedIn: boolean }) {
+// The session-aware CTA row, shared by hero (filled primary = ONE filled
+// accent CTA page-wide per Finish F4) and closing statement (outlined primary
+// beside borderless ghost secondary so hierarchy holds without a second
+// filled primary or extra paper-change band).
+function LandingCtaRow({
+  signedIn,
+  className,
+  primaryVariant = "default",
+  secondaryVariant = "outline",
+}: {
+  signedIn: boolean;
+  className?: string;
+  primaryVariant?: "default" | "outline";
+  secondaryVariant?: "outline" | "ghost";
+}) {
   return (
-    <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+    <div className={cn("mt-5 flex flex-wrap gap-2.5 sm:gap-3", className)}>
       {signedIn ? (
-        <Link to="/browse" className={cn(buttonVariants({ size: "lg" }))}>
+        <Link
+          to="/browse"
+          className={cn(
+            buttonVariants({ size: "lg", variant: primaryVariant }),
+          )}
+        >
           {OPEN_CTA_LABEL}
         </Link>
       ) : (
         <>
-          <Link to="/auth" className={cn(buttonVariants({ size: "lg" }))}>
+          <Link
+            to="/auth"
+            className={cn(
+              buttonVariants({ size: "lg", variant: primaryVariant }),
+            )}
+          >
             {JOIN_CTA_LABEL}
           </Link>
           <Link
             to="/browse"
-            className={cn(buttonVariants({ size: "lg", variant: "outline" }))}
+            className={cn(
+              buttonVariants({ size: "lg", variant: secondaryVariant }),
+            )}
           >
             {BROWSE_CTA_LABEL}
           </Link>
@@ -149,18 +176,17 @@ function LandingCtaRow({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-export function LandingPage() {
-  const status = useSession((s) => s.status);
-  useDocumentTitle(LANDING_TITLE);
-  // Session branch (UI-SPEC Route Arrangement): needs-profile users can
-  // browse, so the signed-in variant covers authenticated AND needs-profile;
-  // anything else (anonymous — "loading" is owned by the boot splash) gets
-  // the signed-out pair. CTAs are Links carrying the Button variants' exact
-  // classes — real hrefs for the suite's role+href pins; the nav's actions
-  // are quieter than the hero's (default vs lg, same variants).
-  const signedIn = status === "authenticated" || status === "needs-profile";
+type HeroAsset = typeof HERO_IMAGE;
+
+function HeroPicture({
+  desktopAsset,
+  mobileAsset,
+}: {
+  desktopAsset: HeroAsset;
+  mobileAsset: HeroAsset;
+}) {
   // MOTION-07 hero fade state (the ListingCard idiom, one boolean per load —
-  // the hero src never changes at runtime, so one flip is one fade).
+  // keying HeroPicture on desktopAsset.src resets cleanly on theme toggle).
   const [heroLoaded, setHeroLoaded] = useState(false);
   const [heroFailed, setHeroFailed] = useState(false);
   // MOTION-07 buried-raster consult: the callback ref fires during commit
@@ -171,22 +197,78 @@ export function LandingPage() {
       setHeroLoaded(true);
     }
   };
-  const heroShown = Boolean(HERO_IMAGE.src) && !heroFailed;
+  const heroShown = Boolean(desktopAsset.src) && !heroFailed;
+
+  if (!heroShown) {
+    return <div className={cn(HERO_IMG_UNLOADED_CLASSES, "h-full w-full")} />;
+  }
+
   return (
-    <>
-      {/* S0 nav (chrome, not a section — UI-SPEC S0): the shell header's
-          exact geometry with the ONE landing container inside as the flex
-          row; wordmark left (self-linking the root path via Logo's optional
-          `to` prop from 21-01), session-aware actions right. */}
-      <header className="sticky top-0 z-40 h-14 border-b border-border bg-card">
+    <picture className="block h-full w-full">
+      {mobileAsset.src && (
+        <source
+          media="(max-width: 639px)"
+          srcSet={mobileAsset.src}
+          width={mobileAsset.width}
+          height={mobileAsset.height}
+        />
+      )}
+      <img
+        ref={consultHeroCache}
+        src={desktopAsset.src}
+        width={desktopAsset.width}
+        height={desktopAsset.height}
+        fetchPriority="high"
+        decoding="async"
+        alt={HERO_IMAGE_ALT}
+        onLoad={() => setHeroLoaded(true)}
+        onError={() => setHeroFailed(true)}
+        className={cn(
+          "h-full w-full object-cover",
+          "transition-[opacity] duration-(--motion-base) ease-(--ease-standard)",
+          heroLoaded ? "opacity-100" : HERO_IMG_UNLOADED_CLASSES,
+        )}
+      />
+    </picture>
+  );
+}
+
+export function LandingPage() {
+  const status = useSession((s) => s.status);
+  const resolvedTheme = useTheme((s) => s.resolved);
+  useDocumentTitle(LANDING_TITLE);
+  // Session branch (UI-SPEC Route Arrangement): needs-profile users can
+  // browse, so the signed-in variant covers authenticated AND needs-profile;
+  // anything else (anonymous — "loading" is owned by the boot splash) gets
+  // the signed-out pair. CTAs are Links carrying the Button variants' exact
+  // classes — real hrefs for the suite's role+href pins; the nav's actions
+  // are quieter than the hero's (default vs lg, same variants).
+  const signedIn = status === "authenticated" || status === "needs-profile";
+  const desktopAsset =
+    resolvedTheme === "dark" && HERO_IMAGE.src && HERO_IMAGE_DARK.src
+      ? HERO_IMAGE_DARK
+      : HERO_IMAGE;
+  const mobileAsset =
+    resolvedTheme === "dark" && HERO_IMAGE_MOBILE_DARK.src
+      ? HERO_IMAGE_MOBILE_DARK
+      : HERO_IMAGE_MOBILE;
+  return (
+    <div className="landing-page">
+      {/* S0 nav (editorial masthead — non-sticky so it never stacks over the
+          feed screenshot's own navbar; outline nav action keeps hero as the
+          page's single filled primary CTA). */}
+      <header className="h-14 border-b border-border bg-background">
         <div
           className={cn(
             LANDING_CONTAINER_CLASSES,
-            "flex h-full items-center justify-between",
+            "flex h-full items-center justify-between gap-2",
           )}
         >
-          <Logo to="/" />
-          <div className="flex items-center gap-4">
+          <Logo
+            to="/"
+            className="gap-1.5 text-xs sm:gap-2.5 sm:text-base [&_[data-slot=logo-mark]]:size-7 sm:[&_[data-slot=logo-mark]]:size-8"
+          />
+          <div className="flex shrink-0 items-center gap-3 sm:gap-4">
             {!signedIn && (
               <Link
                 to="/browse"
@@ -198,14 +280,20 @@ export function LandingPage() {
             {signedIn ? (
               <Link
                 to="/browse"
-                className={cn(buttonVariants({ size: "default" }))}
+                className={cn(
+                  buttonVariants({ size: "default", variant: "outline" }),
+                  "px-2.5 text-xs sm:text-sm",
+                )}
               >
                 {OPEN_CTA_LABEL}
               </Link>
             ) : (
               <Link
                 to="/auth"
-                className={cn(buttonVariants({ size: "default" }))}
+                className={cn(
+                  buttonVariants({ size: "default", variant: "outline" }),
+                  "px-2.5 text-xs sm:text-sm",
+                )}
               >
                 {JOIN_CTA_LABEL}
               </Link>
@@ -214,132 +302,142 @@ export function LandingPage() {
         </div>
       </header>
       <main>
-        {/* S1 hero (the Stage posture — UI-SPEC S1): the section fills the
-            first screen under the nav at >=lg; the 5fr/7fr grid is the
-            Stage two-track. The ONE mount settle (P20 MOTION-02 enter
-            recipe, UI-SPEC Motion row 1) rides the copy block AND the
-            visual frame with identical classes — no delay, no stagger; it
-            is the page's ONLY entrance animation. */}
-        <section className="pt-10 pb-16 lg:min-h-[calc(100dvh-3.5rem)]">
+        {/* S1 hero (Stage posture — 4fr/8fr asymmetric split inside the capped
+            max-w-7xl container so the full un-cropped 16:10 feed plate sits
+            beside the copy stack with zero horizontal bleed slicing and fits
+            completely inside both 1280x800 and 1440x900). */}
+        <section className="pt-8 pb-12 sm:pt-10 sm:pb-14 lg:flex lg:min-h-[calc(100dvh-3.5rem)] lg:items-center lg:py-12">
           <div className={LANDING_CONTAINER_CLASSES}>
-            <div className="grid gap-8 pt-10 lg:grid-cols-[5fr_7fr] lg:items-center lg:gap-12 lg:pt-16">
-              <div className="animate-in duration-(--motion-enter) ease-(--ease-standard) fade-in slide-in-from-bottom-2">
-                <h1 className="min-w-0 font-heading text-[2.5rem] leading-[1.1] font-semibold tracking-tight text-balance break-words lg:text-[3.5rem]">
+            <div className="grid gap-8 lg:grid-cols-[4fr_8fr] lg:items-center lg:gap-10">
+              <div className="duration-(--motion-enter) ease-(--ease-standard) fade-in slide-in-from-bottom-2 motion-safe:animate-in">
+                <h1 className="min-w-0 font-heading text-[2.25rem] leading-[1.08] font-semibold tracking-tight text-balance break-words sm:text-[2.75rem] lg:text-[3.125rem] lg:leading-[1.06]">
                   {LANDING_HEADLINE}
                 </h1>
-                <p className="mt-4 text-lg leading-[1.5] text-muted-foreground">
+                <p className="mt-4 max-w-[38ch] text-base leading-[1.5] text-muted-foreground sm:text-lg">
                   {LANDING_LEAD}
                 </p>
-                <LandingCtaRow signedIn={signedIn} />
+                <LandingCtaRow signedIn={signedIn} className="mt-6" />
               </div>
-              {/* The visual 7-track: the reserved frame holds the muted
-                  wash while the capture is pending (the HERO_IMAGE seam's
-                  empty fields) or after an image error — no broken-image
-                  chrome, no collapse; a truthy src mounts the real img
-                  instead. */}
-              <div
+              {/* Framed product plate: theme-matched desktop (16:10) and mobile
+                  (65:94) feed captures inside a bg-card noticeboard bezel so
+                  both light and dark canvases harmonize without header echo. */}
+              <figure
+                data-slot="hero-frame"
                 className={cn(
                   HERO_FRAME_CLASSES,
-                  "animate-in duration-(--motion-enter) ease-(--ease-standard) fade-in slide-in-from-bottom-2",
+                  "duration-(--motion-enter) ease-(--ease-standard) fade-in slide-in-from-bottom-2 motion-safe:animate-in",
                 )}
               >
-                {heroShown ? (
-                  <img
-                    ref={consultHeroCache}
-                    src={HERO_IMAGE.src}
-                    width={HERO_IMAGE.width}
-                    height={HERO_IMAGE.height}
-                    fetchPriority="high"
-                    decoding="async"
-                    alt={HERO_IMAGE_ALT}
-                    onLoad={() => setHeroLoaded(true)}
-                    onError={() => setHeroFailed(true)}
-                    className={cn(
-                      "h-full w-full object-cover",
-                      "transition-[opacity] duration-(--motion-base) ease-(--ease-standard)",
-                      heroLoaded ? "opacity-100" : HERO_IMG_UNLOADED_CLASSES,
-                    )}
+                <div className="aspect-[65/94] w-full overflow-hidden rounded-lg sm:aspect-[16/10]">
+                  <HeroPicture
+                    key={desktopAsset.src}
+                    desktopAsset={desktopAsset}
+                    mobileAsset={mobileAsset}
                   />
-                ) : (
-                  <div
-                    className={cn(HERO_IMG_UNLOADED_CLASSES, "h-full w-full")}
+                </div>
+                <figcaption className="px-1 pt-2 text-xs text-muted-foreground">
+                  {HERO_FIGCAPTION}
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+        {/* S2 trust band (LAND-03): the page's ONLY edge-to-edge paper-change
+            band, split across 12 columns so head/lead anchor left and the
+            institute address specimens + verified echo balance the right. */}
+        <section className="border-y border-border bg-secondary py-12 lg:py-16 dark:border-input/50">
+          <div className={LANDING_CONTAINER_CLASSES}>
+            <div className="grid gap-8 md:grid-cols-12 md:items-center md:gap-10 lg:gap-12">
+              <div className="md:col-span-6">
+                <h2 className={SECTION_HEAD_CLASSES}>{TRUST_HEAD}</h2>
+                <p className="mt-4 max-w-[44ch] text-base leading-[1.5] text-muted-foreground sm:text-lg">
+                  {TRUST_LEAD}
+                </p>
+              </div>
+              <div className="md:col-span-6 md:border-l md:border-border md:pl-10 lg:pl-12 dark:md:border-input/50">
+                <div className="flex flex-wrap gap-3">
+                  <span className={TRUST_CHIP_CLASSES}>{TRUST_CHIP_ROOT}</span>
+                  <span className={TRUST_CHIP_CLASSES}>
+                    {TRUST_CHIP_BRANCH}
+                  </span>
+                </div>
+                <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+                  {/* The page's ONE sanctioned accent echo — verified-stamp ink. */}
+                  <BadgeCheck
+                    className="size-4 shrink-0 text-primary"
+                    aria-hidden="true"
                   />
-                )}
+                  {TRUST_CAPTION}
+                </p>
               </div>
             </div>
           </div>
         </section>
-        {/* S2 trust band (LAND-03 — UI-SPEC S2): the page's ONLY edge-to-edge
-            paper change. Head block left-aligned (this body is asymmetric —
-            never centred over it); no eyebrow label — the band opens with
-            air. */}
-        <section className="bg-secondary py-12 lg:py-16">
+        {/* S3 how-it-works (LAND-02): editorial index split — left head
+            column beside full-measure hairline-divided ordered list rows. */}
+        <section className="py-16 lg:py-24">
           <div className={LANDING_CONTAINER_CLASSES}>
-            <h2 className={SECTION_HEAD_CLASSES}>{TRUST_HEAD}</h2>
-            <p className="mt-4 text-lg leading-[1.5] text-muted-foreground">
-              {TRUST_LEAD}
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <span className={TRUST_CHIP_CLASSES}>{TRUST_CHIP_ROOT}</span>
-              <span className={TRUST_CHIP_CLASSES}>{TRUST_CHIP_BRANCH}</span>
+            <div className="grid gap-8 lg:grid-cols-12 lg:items-start lg:gap-12">
+              <div className="lg:col-span-4">
+                <h2 className={SECTION_HEAD_CLASSES}>{STEPS_HEAD}</h2>
+              </div>
+              <ol className="divide-y divide-border border-y border-border lg:col-span-8">
+                {STEPS.map((step, index) => (
+                  <li
+                    key={step.title}
+                    className="grid gap-2 py-6 sm:grid-cols-[2.5rem_minmax(0,15rem)_minmax(0,1fr)] sm:items-baseline sm:gap-6 sm:py-7"
+                  >
+                    <span className="font-mono text-lg font-semibold text-muted-foreground tabular-nums">
+                      {index + 1}
+                    </span>
+                    <h3 className="min-w-0 font-heading text-lg leading-[1.25] font-semibold sm:text-xl">
+                      {step.title}
+                    </h3>
+                    <p className="min-w-0 text-base leading-[1.5] text-muted-foreground">
+                      {step.line}
+                    </p>
+                  </li>
+                ))}
+              </ol>
             </div>
-            <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-              {/* The page's ONE sanctioned accent echo — the verified-stamp
-                  ink (UI-SPEC §Color reserved-for list). */}
-              <BadgeCheck className="size-4 text-primary" aria-hidden="true" />
-              {TRUST_CAPTION}
-            </p>
           </div>
         </section>
-        {/* S3 how-it-works (LAND-02 — UI-SPEC S3): a REAL ordered list with
-            exactly the three CONTEXT-locked stages; no icon tiles, no
-            connector lines, no arrows. */}
-        <section className="py-12 lg:py-24">
+        {/* S4 closing statement: unboxed asymmetric statement anchored by a
+            top hairline rule (144px+ seam from S3; never a second paper-change
+            band and never a white card on tinted ground). */}
+        <section className="pt-12 pb-16 lg:pt-16 lg:pb-24">
           <div className={LANDING_CONTAINER_CLASSES}>
-            <h2 className={SECTION_HEAD_CLASSES}>{STEPS_HEAD}</h2>
-            <ol className="mt-8 grid gap-8 sm:grid-cols-3 lg:mt-12">
-              {STEPS.map((step, index) => (
-                <li key={step.title}>
-                  <div className="font-mono text-[28px] font-semibold text-muted-foreground">
-                    {index + 1}
-                  </div>
-                  <h3 className="mt-3 font-heading text-xl leading-[1.2] font-semibold">
-                    {step.title}
-                  </h3>
-                  <p className="mt-2 text-base text-muted-foreground">
-                    {step.line}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-        {/* S4 closing statement (UI-SPEC S4): board paper — NOT a second
-            paper-change band (the trust band already spent it). The close is
-            the job: no email field, no form. */}
-        <section className="py-12 lg:py-16">
-          <div className={LANDING_CONTAINER_CLASSES}>
-            <h2 className={cn(SECTION_HEAD_CLASSES, "max-w-[30ch]")}>
-              {CLOSING_STATEMENT}
-            </h2>
-            <p className="mt-4 text-lg leading-[1.5] text-muted-foreground">
-              {CLOSING_SUPPORT}
-            </p>
-            <LandingCtaRow signedIn={signedIn} />
+            <div className="grid gap-6 border-t border-border pt-12 lg:grid-cols-[7fr_5fr] lg:items-center lg:gap-10 lg:pt-16">
+              <div>
+                <h2 className={cn(SECTION_HEAD_CLASSES, "max-w-[24ch]")}>
+                  {CLOSING_STATEMENT}
+                </h2>
+                <p className="mt-3 max-w-[44ch] text-base leading-[1.5] text-muted-foreground sm:text-lg">
+                  {CLOSING_SUPPORT}
+                </p>
+              </div>
+              <div className="lg:flex lg:justify-end">
+                <LandingCtaRow
+                  signedIn={signedIn}
+                  className="mt-0"
+                  primaryVariant="outline"
+                  secondaryVariant="ghost"
+                />
+              </div>
+            </div>
           </div>
         </section>
       </main>
-      {/* S5 footer (colophon — UI-SPEC S5): wordmark + tagline, the page's
-          real links, one campus line under a hairline. The Sign in link
-          follows the same session branch as the CTAs (signed-out ONLY). */}
-      <footer className="border-t border-border">
+      {/* S5 footer (colophon): stacked wordmark + tagline left, quiet links
+          right, symmetric hairline separator above campus line. */}
+      <footer className="border-t border-border bg-background">
         <div className={cn(LANDING_CONTAINER_CLASSES, "py-8 lg:py-12")}>
-          <div className="flex flex-wrap items-center justify-between gap-6">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex flex-col gap-2">
               <Logo to="/" />
               <p className="text-sm text-muted-foreground">{FOOTER_TAGLINE}</p>
             </div>
-            <div className="flex flex-wrap gap-6 text-sm">
+            <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
               <Link to="/browse" className={FOOTER_LINK_CLASSES}>
                 {BROWSE_CTA_LABEL}
               </Link>
@@ -353,13 +451,11 @@ export function LandingPage() {
               )}
             </div>
           </div>
-          <Separator />
-          <p className="mt-8 text-sm text-muted-foreground">
-            {FOOTER_CAMPUS_LINE}
-          </p>
+          <Separator className="my-6" />
+          <p className="text-sm text-muted-foreground">{FOOTER_CAMPUS_LINE}</p>
         </div>
       </footer>
-    </>
+    </div>
   );
 }
 

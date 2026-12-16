@@ -32,7 +32,8 @@ body {
   display: none !important;
 }
 
-.listing-dossier a {
+.listing-dossier a,
+.landing-page a {
   color: inherit;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.16em;
@@ -40,36 +41,47 @@ body {
 
 .listing-dossier h1,
 .listing-dossier h2,
-.listing-dossier h3 {
+.listing-dossier h3,
+.landing-page h1,
+.landing-page h2,
+.landing-page h3 {
   font-synthesis: none;
   overflow-wrap: break-word;
   min-width: 0;
   text-wrap: balance;
 }
 
-.listing-dossier p {
+.listing-dossier p,
+.landing-page p {
   text-wrap: pretty;
 }
 
-.listing-dossier p:not([class]) {
+.listing-dossier p:not([class]),
+.landing-page p:not([class]) {
   max-width: 65ch;
 }
 
 .listing-dossier .num,
-.listing-dossier .figure {
+.listing-dossier .figure,
+.landing-page .num,
+.landing-page .figure {
   font-variant-numeric: tabular-nums;
 }
 
 .listing-dossier button:focus-visible,
-.listing-dossier a:focus-visible {
+.listing-dossier a:focus-visible,
+.landing-page button:focus-visible,
+.landing-page a:focus-visible {
   transition: none;
 }
 
-.listing-dossier button:not(:disabled):active {
+.listing-dossier button:not(:disabled):active,
+.landing-page button:not(:disabled):active {
   opacity: 0.88;
 }
 
-.listing-dossier button:disabled {
+.listing-dossier button:disabled,
+.landing-page button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

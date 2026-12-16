@@ -1,5 +1,5 @@
-/* Hallmark · theme: Campus-Noticeboard (by request, pinned to DESIGN.md) · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, item gallery echoes standard square box; stepped thumb rail with paper plate and sticky right dossier rail · Phase 21 edit ledger: the ONE sanctioned index.css edit (21-UI-SPEC standing rule 1) re-homed the display face to the preloaded public asset — the @font-face below is the package latin block verbatim with the url() re-pointed, the fraunces fontsource import + dep retired */
-/* Hallmark · finish-review: subagent · 8 findings · 7 resolved 1 constrained by existing tests · gap: render tier skipped (no puppeteer-core) · Phase 21: no new critique owed — font-load plumbing only, zero visual deltas (token blocks byte-untouched) */
+/* Hallmark · theme: Campus-Noticeboard (by request, pinned to DESIGN.md) · genre: editorial · mode: redesign · redesign: full · modes: light+dark · posture: restrained · shape: Workbench · hero: Stage · nav: masthead · footer: colophon · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: none, theme-matched light/dark desktop and mobile captures */
+/* Hallmark · hero-review: fix · 5 findings · 4 resolved 1 copy-pinned · finish-review: fix · 8 findings · 8 resolved · landing redesign token blocks untouched per DESIGN.md */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";

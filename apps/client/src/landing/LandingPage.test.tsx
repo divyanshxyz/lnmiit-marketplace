@@ -14,9 +14,15 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSession } from "../stores/session";
+import { useTheme } from "../stores/theme";
 // 21-01 GREEN: the module is minted in the adjacent feat commit — the RED
 // caught-dynamic-import idiom (16-02) re-pins to the plain static import.
-import { HERO_IMAGE } from "./heroImage";
+import {
+  HERO_IMAGE,
+  HERO_IMAGE_DARK,
+  HERO_IMAGE_MOBILE,
+  HERO_IMAGE_MOBILE_DARK,
+} from "./heroImage";
 import { LandingPage } from "./LandingPage";
 
 const LANDING_HEADLINE = "The campus marketplace, verified.";
@@ -24,18 +30,22 @@ const LANDING_TITLE = "LNMIIT Marketplace — the campus marketplace, verified";
 const HERO_ALT =
   "The LNMIIT Marketplace feed — real listings from the campus board.";
 
-// 21-05 GREEN literals: the real capture asset's upload-response values —
-// public_id site/mn3zhdmd9sv5ugb7m6zn, REAL source dimensions 2880x1800 (the
-// 2x-DPR 1440x900 viewport capture of the seeded feed), uploaded to the
-// Cloudinary "site" folder; the in-page src rides the browser-grade
-// automatic format/quality negotiation (the og:image row hand-authors the
-// deterministic crop instead — RESEARCH Pitfall 4). The mutation-based
-// 21-03 cases restore THESE fields afterEach — the module baseline retired
-// with the plan-03 empty seam.
+// Theme-matched desktop (2880x1800) + mobile (780x1128) captures of the
+// seeded CYCLES feed uploaded to Cloudinary "site" folder; in-page srcs ride
+// f_auto,q_auto while og:image in index.html uses w_1200,h_630,c_fill of
+// the light desktop capture.
 const REAL_HERO_SRC =
-  "https://res.cloudinary.com/eja6wua5/image/upload/f_auto,q_auto/v1795854196/site/mn3zhdmd9sv5ugb7m6zn.png";
+  "https://res.cloudinary.com/eja6wua5/image/upload/f_auto,q_auto/v1797418751/site/zsundgubmpvicrear4vi.png";
+const REAL_HERO_DARK_SRC =
+  "https://res.cloudinary.com/eja6wua5/image/upload/f_auto,q_auto/v1797418756/site/mmlzinoc6uezxlqlefez.png";
+const REAL_HERO_MOBILE_SRC =
+  "https://res.cloudinary.com/eja6wua5/image/upload/f_auto,q_auto/v1797418757/site/aobtv02wug0xq2xiqare.png";
+const REAL_HERO_MOBILE_DARK_SRC =
+  "https://res.cloudinary.com/eja6wua5/image/upload/f_auto,q_auto/v1797418758/site/o0ks0pfiaijbbampdhvy.png";
 const REAL_HERO_WIDTH = 2880;
 const REAL_HERO_HEIGHT = 1800;
+const REAL_HERO_MOBILE_WIDTH = 780;
+const REAL_HERO_MOBILE_HEIGHT = 1128;
 
 // Source-scan anchors (the tokenHygiene INDEX_HTML idiom): cwd-based
 // resolution, not import.meta.url — `npm test` and the quick-run both
@@ -92,15 +102,9 @@ function renderLanding() {
   );
 }
 
-// The hero visual frame is the one main div carrying the hairline-ring
-// utility (no stable role on a decorative frame — class-scoped seam).
+// The hero visual frame carries the explicit data-slot="hero-frame" seam.
 function queryHeroFrame(): HTMLElement | null {
-  for (const el of document.querySelectorAll<HTMLElement>("main div")) {
-    if (el.classList.contains("ring-foreground/10")) {
-      return el;
-    }
-  }
-  return null;
+  return document.querySelector<HTMLElement>('main [data-slot="hero-frame"]');
 }
 
 // Session-branch CTA shapes (LAND-05) + the landing title pin, asserted with
@@ -300,14 +304,17 @@ describe("S1 Stage hero — frame, wash, fade (21-03)", () => {
     expect(screen.queryByRole("img")).toBeNull();
     const frame = queryHeroFrame();
     expect(frame).not.toBeNull();
-    // The UI-SPEC S1 geometry, class-for-class.
+    // The Stage showcase plate geometry (un-cropped 16:10, no right-bleed).
     expect(frame?.className).toContain("rounded-xl");
+    expect(frame?.className).toContain("bg-card");
     expect(frame?.className).toContain("ring-foreground/10");
-    expect(frame?.className).toContain("aspect-[16/10]");
-    expect(frame?.className).toContain("lg:aspect-auto");
-    expect(frame?.className).toContain("lg:min-h-[520px]");
-    expect(frame?.className).toContain("lg:mr-[calc(50%-50vw)]");
     expect(frame?.className).toContain("overflow-hidden");
+    expect(frame?.className).not.toContain("lg:mr-[calc(50%-50vw)]");
+    const cropBox = frame?.firstElementChild;
+    expect(cropBox?.className).toContain("aspect-[65/94]");
+    expect(cropBox?.className).toContain("sm:aspect-[16/10]");
+    expect(cropBox?.className).toContain("overflow-hidden");
+    expect(cropBox?.className).toContain("rounded-lg");
     // The wash fills the frame (the pulse's keyframes override the declared
     // opacity — the wash stays visibly breathing while unloaded).
     const wash = frame?.querySelector(".bg-muted.animate-pulse.opacity-0");
@@ -317,7 +324,7 @@ describe("S1 Stage hero — frame, wash, fade (21-03)", () => {
   it("the mount settle rides exactly the hero copy block and the visual frame (the page's ONLY entrance)", () => {
     seedSession("anonymous");
     renderLanding();
-    const settled = document.querySelectorAll("main .animate-in");
+    const settled = document.querySelectorAll("main .motion-safe\\:animate-in");
     expect(settled).toHaveLength(2);
     for (const el of settled) {
       expect(el.classList.contains("fade-in")).toBe(true);
@@ -328,15 +335,9 @@ describe("S1 Stage hero — frame, wash, fade (21-03)", () => {
   });
 
   it("the one mount settle: the MOTION-02 enter recipe appears exactly twice in the module (copy block + frame)", () => {
-    // The plan's literal grep pattern (`animate-in fade-in
-    // slide-in-from-bottom-2`) cannot survive the format gate: prettier's
-    // Tailwind sorter canonicalizes the recipe with the duration/ease tokens
-    // interleaved (21-01 prefetch-line precedent — the working mechanism
-    // wins). The pin targets the FULL sorter-canonical recipe contiguously,
-    // exactly twice — a strictly stronger census.
     const hits =
       LANDING_SOURCE.match(
-        /animate-in duration-\(--motion-enter\) ease-\(--ease-standard\) fade-in slide-in-from-bottom-2/g,
+        /duration-\(--motion-enter\) ease-\(--ease-standard\) fade-in slide-in-from-bottom-2 motion-safe:animate-in/g,
       ) ?? [];
     expect(hits).toHaveLength(2);
   });
@@ -466,9 +467,11 @@ describe("S1 hero visual — populated HERO_IMAGE seam (21-03)", () => {
 describe("S1 hero visual — the real capture asset (21-05)", () => {
   beforeEach(() => {
     document.title = "";
+    useTheme.setState({ resolved: "light" });
   });
 
   afterEach(() => {
+    useTheme.setState({ resolved: "light" });
     cleanup();
   });
 
@@ -496,10 +499,50 @@ describe("S1 hero visual — the real capture asset (21-05)", () => {
     expect(img?.getAttribute("alt")).toBe(HERO_ALT);
   });
 
-  it("the module values are the real upload-response literals (public_id site/mn3zhdmd9sv5ugb7m6zn, 2880x1800 source capture)", () => {
+  it("the module values are the real upload-response literals (public_id site/zsundgubmpvicrear4vi, 2880x1800 source capture)", () => {
     expect(HERO_IMAGE.src).toBe(REAL_HERO_SRC);
     expect(HERO_IMAGE.width).toBe(REAL_HERO_WIDTH);
     expect(HERO_IMAGE.height).toBe(REAL_HERO_HEIGHT);
+  });
+
+  it("wires dark desktop (2880x1800) and light/dark mobile (780x1128) captures via theme state and <picture> <source>", () => {
+    expect(HERO_IMAGE_DARK).toEqual({
+      src: REAL_HERO_DARK_SRC,
+      width: REAL_HERO_WIDTH,
+      height: REAL_HERO_HEIGHT,
+    });
+    expect(HERO_IMAGE_MOBILE).toEqual({
+      src: REAL_HERO_MOBILE_SRC,
+      width: REAL_HERO_MOBILE_WIDTH,
+      height: REAL_HERO_MOBILE_HEIGHT,
+    });
+    expect(HERO_IMAGE_MOBILE_DARK).toEqual({
+      src: REAL_HERO_MOBILE_DARK_SRC,
+      width: REAL_HERO_MOBILE_WIDTH,
+      height: REAL_HERO_MOBILE_HEIGHT,
+    });
+
+    seedSession("anonymous");
+    const view = renderLanding();
+    const lightSource = document.querySelector("main picture source");
+    expect(lightSource?.getAttribute("media")).toBe("(max-width: 639px)");
+    expect(lightSource?.getAttribute("srcset")).toBe(HERO_IMAGE_MOBILE.src);
+    expect(document.querySelector("main img")?.getAttribute("src")).toBe(
+      HERO_IMAGE.src,
+    );
+
+    useTheme.setState({ resolved: "dark" });
+    view.rerender(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>,
+    );
+    const darkSource = document.querySelector("main picture source");
+    expect(darkSource?.getAttribute("media")).toBe("(max-width: 639px)");
+    expect(darkSource?.getAttribute("srcset")).toBe(HERO_IMAGE_MOBILE_DARK.src);
+    expect(document.querySelector("main img")?.getAttribute("src")).toBe(
+      HERO_IMAGE_DARK.src,
+    );
   });
 });
 
