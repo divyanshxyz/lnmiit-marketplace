@@ -43,5 +43,9 @@ jobs:
             VITE_CLOUDINARY_CLOUD_NAME=${{ vars.VITE_CLOUDINARY_CLOUD_NAME || secrets.VITE_CLOUDINARY_CLOUD_NAME }}
 
       - name: Trigger Azure App Service webhook (if configured)
-        if: ${{ secrets.AZURE_WEBHOOK_URL != '' }}
-        run: curl -fsS -X POST "${{ secrets.AZURE_WEBHOOK_URL }}"
+        env:
+          AZURE_WEBHOOK_URL: ${{ secrets.AZURE_WEBHOOK_URL }}
+        run: |
+          if [ -n "$AZURE_WEBHOOK_URL" ]; then
+            curl -fsS -X POST "$AZURE_WEBHOOK_URL"
+          fi
