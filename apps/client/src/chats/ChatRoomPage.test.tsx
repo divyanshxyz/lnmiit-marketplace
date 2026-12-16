@@ -1587,3 +1587,16 @@ describe("ChatRoomPage — MOTION-04 offer-send aria-busy (20-03)", () => {
     expect(busy.getAttribute("aria-busy")).toBe("true");
   });
 });
+
+// 19-06 G-19-6: dynamic height inside AppShell flex-col so OfflineBanner
+// shrinks the room instead of pushing Composer off-screen.
+describe("ChatRoomPage — G-19-6 dynamic room height (19-06)", () => {
+  it("carries data-slot='chat-room' with min-h-0 and flex-1 on <main> instead of hardcoded 100vh", async () => {
+    mount(offerRoomHandlers(() => jsonRes(page([]))));
+    const main = await screen.findByRole("main");
+    expect(main.getAttribute("data-slot")).toBe("chat-room");
+    expect(main.className).toContain("min-h-0");
+    expect(main.className).toContain("flex-1");
+    expect(main.className).not.toContain("h-[calc(100vh-3.5rem)]");
+  });
+});

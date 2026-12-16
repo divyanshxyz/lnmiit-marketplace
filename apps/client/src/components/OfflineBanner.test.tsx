@@ -34,8 +34,11 @@ describe("OfflineBanner (the shell's offline strip)", () => {
     expect(strip.className).toContain("sticky");
     expect(strip.className).toContain("top-14");
     expect(strip.className).toContain("z-30");
+    expect(strip.className).toContain("shrink-0");
     expect(strip.className).toContain("border-warning/30");
+    expect(strip.className).toContain("bg-background");
     expect(strip.className).toContain("bg-warning/10");
+    expect(strip.className).toContain("before:bg-warning/10");
     expect(strip.className).toContain("px-4");
     expect(strip.className).toContain("py-2");
     expect(strip.className).toContain("text-sm");

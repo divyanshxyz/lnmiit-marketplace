@@ -197,8 +197,8 @@ function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-card px-4">
+    <div className="flex min-h-screen flex-col bg-background text-foreground has-[[data-slot=chat-room]]:h-dvh has-[[data-slot=chat-room]]:overflow-hidden">
+      <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4">
         <Logo />
         <div className="flex items-center gap-2 sm:gap-3">
           {status === "authenticated" ? (

@@ -1042,7 +1042,7 @@ export function ChatRoomPage() {
   return (
     // Full-height column under the h-14 shell: header pinned -> banner ->
     // list (the scroll container) -> composer bar pinned.
-    <main className="flex h-[calc(100vh-3.5rem)] flex-col">
+    <main data-slot="chat-room" className="flex min-h-0 flex-1 flex-col">
       <RoomHeader
         room={room.data ?? null}
         pending={room.isPending}

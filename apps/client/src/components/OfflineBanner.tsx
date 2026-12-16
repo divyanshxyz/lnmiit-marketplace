@@ -33,10 +33,10 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      className="sticky top-14 z-30 flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning"
+      className="sticky top-14 z-30 flex shrink-0 items-center gap-2 border-b border-warning/30 bg-background px-4 py-2 text-sm text-warning before:pointer-events-none before:absolute before:inset-0 before:bg-warning/10"
     >
-      <WifiOff aria-hidden="true" className="size-4" />
-      <p>{BANNER_COPY}</p>
+      <WifiOff aria-hidden="true" className="relative size-4 shrink-0" />
+      <p className="relative">{BANNER_COPY}</p>
     </div>
   );
 }

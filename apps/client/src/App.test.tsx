@@ -849,6 +849,10 @@ describe("App offline banner (19-02 STATES-03)", () => {
     // Strictly between </header> and {children}: the strip's previous
     // sibling IS the shell header element.
     expect(strip.previousElementSibling?.tagName).toBe("HEADER");
+    expect(strip.parentElement?.className).toContain("flex-col");
+    expect(strip.parentElement?.className).toContain(
+      "has-[[data-slot=chat-room]]:h-dvh",
+    );
     expect(strip.textContent).toBe(BANNER_COPY);
     act(() => {
       onlineManager.setOnline(true);
