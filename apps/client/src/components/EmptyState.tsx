@@ -6,11 +6,12 @@ import type { ReactNode } from "react";
 // re-house into; the geometry formalizes the inline FeedPage empty divs
 // (`flex flex-col items-center gap-3 py-16 text-center` → heading → body →
 // one Button). Contract class-for-class: the root div carries
-// data-slot="empty-state"; the heading is an H2 (`font-heading text-xl
+// data-slot="empty-state"; the heading is an H2 (`max-w-full font-heading text-xl
 // font-semibold break-words` — page-scope emptiness never claims the h1; the
-// WR-02 wrap guard, 19 fix leg: echo consumers interpolate untrusted
-// URL-carried text — the feed no-results q has NO parser or length bound — so
-// the heading wraps long unbroken values instead of forcing horizontal
+// WR-02 wrap guard, 19 fix leg + G-19-3 max-w-full constraint: echo consumers
+// interpolate untrusted URL-carried text — the feed no-results q has NO parser
+// or length bound — so max-w-full caps h2 inside flex-col items-center and
+// break-words wraps long unbroken values instead of forcing horizontal
 // overflow), the body a `p`
 // (`max-w-sm text-sm text-muted-foreground`), and exactly ONE optional action
 // (the default or outline Button the 10-UI-SPEC §Copywriting Contract copy
@@ -51,7 +52,7 @@ export function EmptyState({
       className="flex flex-col items-center gap-3 py-16 text-center"
     >
       {illustration != null ? illustration : null}
-      <h2 className="font-heading text-xl font-semibold break-words">
+      <h2 className="max-w-full font-heading text-xl font-semibold break-words">
         {heading}
       </h2>
       <p className="max-w-sm text-sm text-muted-foreground">{body}</p>

@@ -25,9 +25,11 @@ describe("EmptyState (10-UI-SPEC §6 empty geometry)", () => {
     expect(h2.className).toContain("font-heading");
     expect(h2.className).toContain("text-xl");
     expect(h2.className).toContain("font-semibold");
-    // WR-02 (19 fix leg): echo consumers interpolate untrusted URL-carried
-    // text (the feed no-results q) — the heading wraps long unbroken values
-    // instead of forcing horizontal overflow.
+    // WR-02 (19 fix leg) + G-19-3: echo consumers interpolate untrusted
+    // URL-carried text (the feed no-results q) — max-w-full caps h2 inside
+    // flex-col items-center so break-words wraps long unbroken values instead
+    // of forcing horizontal overflow.
+    expect(h2.className).toContain("max-w-full");
     expect(h2.className).toContain("break-words");
   });
 
