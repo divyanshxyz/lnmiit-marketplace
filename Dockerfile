@@ -27,6 +27,8 @@ COPY . .
 # Client build is env-free in the image: vite bakes VITE_CLOUDINARY_CLOUD_NAME from the
 # HOST build env (07-RESEARCH Pitfall 9 — a build without it ships /undefined/ delivery
 # URLs; a local sanity build bakes an empty value, which is expected here).
+ARG VITE_CLOUDINARY_CLOUD_NAME=""
+ENV VITE_CLOUDINARY_CLOUD_NAME=${VITE_CLOUDINARY_CLOUD_NAME}
 RUN npm run build -w @lnm/client
 
 EXPOSE 3000
